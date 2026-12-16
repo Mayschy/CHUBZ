@@ -72,6 +72,9 @@ func run() -> void:
 		workshop.layout.append(rail)
 		workshop.layout.append(workshop.item("tank",Vector3(1.64*side,1.9,0)))
 		workshop.layout.append(workshop.item("engine",Vector3(1.64*side,.5,0)))
+	for side in [-1,1]:
+		workshop.layout.append(workshop.item("lamp",Vector3(2.47*side,1.9,0),2 if side<0 else 0))
+	workshop.toggle_lights()
 	check(workshop.valid(),"Twin radial boosters")
 	current_scene._launch()
 	await scene_changed
@@ -82,6 +85,11 @@ func run() -> void:
 	var fuel: float = flight.rocket.fuel
 	flight.rocket.angular_velocity = Vector3.UP*.5
 	flight._ignite()
+	for booster in flight.detached:
+		var beams = booster.find_children("*","SpotLight3D",true,false)
+		check(beams.size()==1 and beams[0].visible,"Lamp follows separated booster")
+	workshop.toggle_lights()
+	check(not flight.detached[0].find_children("*","SpotLight3D",true,false)[0].visible,"L switches detached lamp")
 	var remaining: float = flight.rocket.fuel
 	for booster in flight.detached:
 		remaining += booster.fuel
