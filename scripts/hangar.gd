@@ -127,6 +127,7 @@ func refresh() -> void:
 	var mass := 0.0
 	var fuel := 0.0
 	var thrust := 0.0
+	var liftoff := 0.0
 	var moment := Vector3.ZERO
 	for entry in Workshop.layout:
 		var part := Workshop.part(entry)
@@ -135,9 +136,11 @@ func refresh() -> void:
 		mass += wet
 		fuel += part.propellant
 		thrust += part.thrust * entry.limit / 100.0
+		if entry.stage==0:
+			liftoff += part.thrust*entry.limit/100.0
 	var center := moment / mass if mass > 0 else Vector3.ZERO
-	var twr := thrust / (mass * RocketForces.STANDARD_GRAVITY) if fuel else 0.0
-	info.text = "%s\nMass   %.0f kg    Fuel   %.0f kg\nCoM   %.2f / %.2f / %.2f m\nThrust   %.1f kN    TWR   %.2f" % [
+	var twr := liftoff / (mass * RocketForces.STANDARD_GRAVITY) if fuel else 0.0
+	info.text = "%s\nMass   %.0f kg    Fuel   %.0f kg\nCoM   %.2f / %.2f / %.2f m\nTotal   %.1f kN    Pad TWR   %.2f" % [
 		Workshop.part(Workshop.layout[selected]).title if selected >= 0 else "All parts",
 		mass,fuel,center.x,center.y,center.z,thrust/1000,twr]
 	launch.disabled = dragging or not Workshop.valid()
@@ -158,7 +161,7 @@ func add_part(id: String) -> void:
 	var pos := camera.position - camera.basis.z * 4 + camera.basis.x * 1.55
 	pos.y = maxf(pos.y,1)
 	var added := Workshop.item(id,pos)
-	if Workshop.part(added).action() in ["Split","Arm"]:
+	if Workshop.stages<256 and Workshop.part(added).action() in ["Split","Arm"]:
 		added.stage = Workshop.stages
 		Workshop.stages += 1
 	Workshop.layout.append(added)
@@ -171,7 +174,7 @@ func rotate_part() -> void:
 	if selected >= 0:
 		var old := Workshop.snapshot()
 		var entry: Dictionary = Workshop.layout[selected]
-		entry.turn = (entry.turn + 1) % 4
+		entry.turn = fposmod(entry.turn+1,4)
 		record(old)
 		rebuild()
 
@@ -327,6 +330,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_F: focus()
+			KEY_2,KEY_3,KEY_4: symmetry(event.physical_keycode-KEY_0)
 			KEY_DELETE: remove_part()
 			KEY_R: rotate_part()
 			KEY_Z:
@@ -367,6 +371,7 @@ func update_markers() -> void:
 		var marker := markers.get_child(i) as MeshInstance3D
 		var socket: Dictionary = sockets[i]
 		marker.position = socket.pos
+		marker.visible = socket.kind!="mount" or int(socket.name)%3==0 or socket.occupied
 		var tint := Color("#9eaab7")
 		var proximity := 0.0
 		if socket.uid!=moving.uid and not socket.occupied:
@@ -377,6 +382,7 @@ func update_markers() -> void:
 				var target: Vector3 = moving.pos+socket.pos-port.pos
 				if target.y<Workshop.part(moving).height/2-.001 or not free_at(target):
 					continue
+				marker.visible = true
 				proximity = 1.0-smoothstep(.001,.42,target.distance_to(moving.pos))
 				tint = Color("#36cd76").lerp(Color("#a6ff97"),proximity)
 				break
@@ -384,3 +390,31 @@ func update_markers() -> void:
 		marker.material_override.albedo_color = tint
 		var size := clampf(camera.position.distance_to(marker.position)*.017,.05,.22)
 		marker.scale = Vector3.ONE*size*(1+proximity*.68)
+
+func symmetry(count: int) -> void:
+	if selected<0:
+		return
+	var moving: Dictionary = Workshop.layout[selected]
+	if moving.id not in ["fin","wing","brace","ejector"]:
+		return
+	var axis := Vector3.RIGHT.rotated(Vector3.UP,moving.turn*PI/2)
+	for host in Workshop.layout:
+		if host.id not in ["wide","tank"]:
+			continue
+		var arm := axis*(Workshop.part(host).radius+Workshop.part(moving).radius)
+		if moving.pos.distance_to(host.pos+arm)>.001:
+			continue
+		var old := Workshop.snapshot()
+		for n in range(1,count):
+			var pos: Vector3 = host.pos+arm.rotated(Vector3.UP,n*TAU/count)
+			if not free_at(pos):
+				Workshop.restore(old)
+				status.text = "Symmetry blocked"
+				return
+			var copy := Workshop.item(moving.id,pos,fposmod(moving.turn+4.0*n/count,4))
+			copy.stage = moving.stage
+			Workshop.layout.append(copy)
+		record(old)
+		rebuild()
+		return
+	status.text = "Attach to a tank first"

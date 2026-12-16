@@ -5,7 +5,20 @@ var camera := Camera3D.new()
 var telemetry: Label
 var crew: Label
 var ignition: Button
-var exhaust := preload("res://scripts/flight/exhaust.gd").new()
+var exhaust: Node3D:
+	get:
+		return rocket.engines.values()[0] if not rocket.engines.is_empty() else null
+var stage := 0
+var detached := []
+var ceiling := 0.0
+var peak := 0.0
+var duration := 0.0
+var finished := false
+var success := false
+var distance := 0.0
+var stage_info: Label
+var conditions: Label
+@export var separation_impulse := 520.0
 var portrait := preload("res://scenes/pip_cam.tscn").instantiate()
 var debris := []
 var framing := Vector3.ZERO
@@ -27,9 +40,7 @@ func _ready() -> void:
 	rocket.configure(Workshop.flight_stack())
 	add_child(rocket)
 	rocket.reset_physics_interpolation()
-	rocket.shattered.connect(_crash)
-	rocket.add_child(exhaust)
-	exhaust.reset_physics_interpolation()
+	rocket.shattered.connect(_crash.bind(rocket))
 	camera.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
 	_setup_portrait()
 	add_child(camera)
@@ -37,7 +48,9 @@ func _ready() -> void:
 	SetDressing.label(rows, "CHUBZ  /  FLIGHT", 36)
 	telemetry = SetDressing.label(rows, "", 25)
 	crew = SetDressing.label(rows, "Pip · Harness snug.", 23)
-	ignition = SetDressing.button(rows, "Ignite [Space]", _ignite)
+	stage_info = SetDressing.label(rows,"",21)
+	conditions = SetDressing.label(rows,"",20)
+	ignition = SetDressing.button(rows, "Stage 1 [Space]", _ignite)
 	ignition.disabled = rocket.fuel <= 0.0
 	if ignition.disabled:
 		crew.text = "Pip · Did we pack a tank?"
@@ -59,7 +72,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if not launched or rocket.broken:
+	if not launched or rocket.broken or finished:
+		return
+	duration += delta
+	ceiling = maxf(ceiling,rocket.position.y)
+	peak = maxf(peak,rocket.linear_velocity.length())
+	if ceiling>1 and rocket.on_ground:
+		_finish(rocket.touchdown<=9 and rocket.basis.y.y>.78 and not rocket.recovery.damaged)
 		return
 	throttle_command = clampf(throttle_command + delta * _axis(KEY_SHIFT, KEY_CTRL), 0.0, 1.0)
 	rocket.throttle = throttle_command
@@ -68,11 +87,24 @@ func _physics_process(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_follow_camera(1.0 - exp(-10.0 * delta))
-	exhaust.drive(rocket.delivered_thrust / RocketStack.ENGINE.thrust, delta)
+	var recovery = rocket.recovery
+	conditions.text = recovery.status
+	if recovery.heat>90 or recovery.has_shield:
+		conditions.text += "\nTemperature %.0f °C   Heat load %.0f%%" % [recovery.heat,recovery.heat_load*100]
+		if recovery.has_shield:
+			conditions.text += "\nAblator %.0f%%" % (recovery.shield_left*100)
+		if recovery.warning:
+			conditions.text += "\n"+recovery.warning
+	stage_info.text = "Stage %d / %d    Engines %d\n%s" % [stage,Workshop.stages,rocket.active_count(),remaining()]
+	ignition.disabled = stage>=Workshop.stages or finished or rocket.broken
+	ignition.text = "Stage %d [Space]" % (stage+1) if stage<Workshop.stages else "Sequence complete"
 	portrait.react(rocket,launched,delta)
 	if rocket.broken:
 		telemetry.text = "Vehicle lost   /   %.1f m/s impact" % rocket.impact_speed
-		crew.text = "Pip - I found the ground."
+		crew.text = "Pip · I found the ground."
+		if recovery.damaged:
+			telemetry.text = "Vehicle lost   /   Heat damage"
+			crew.text = "Pip · A little too toasty."
 		return
 	var altitude := maxf(rocket.position.y, 0)
 	var speed := rocket.linear_velocity.length()
@@ -81,7 +113,11 @@ func _process(delta: float) -> void:
 		"ON" if rocket.stabilization else "OFF"
 	]
 	if launched:
-		if rocket.fuel <= 0.0:
+		if finished:
+			crew.text = "Pip · Back on solid ground." if success else "Pip · That was a rough one."
+		elif recovery.inflation > 0:
+			crew.text = "Pip · Nice and slow."
+		elif rocket.fuel <= 0.0:
 			crew.text = "Pip · It got very quiet."
 		elif rocket.angular_velocity.length() > 0.85:
 			crew.text = "Pip · Which way was up?"
@@ -95,14 +131,133 @@ func _axis(positive: Key, negative: Key) -> float:
 	return float(Input.is_physical_key_pressed(positive)) - float(Input.is_physical_key_pressed(negative))
 
 
+func remaining() -> String:
+	var pending := []
+	for row in rocket.stack.entries:
+		var action := Workshop.part(row).action()
+		if action and row.stage>=stage:
+			pending.append("%d %s" % [row.stage+1,action])
+		if row.stop>=stage:
+			pending.append("%d Stop" % (row.stop+1))
+	pending.sort_custom(func(a,b): return a.naturalnocasecmp_to(b)<0)
+	if pending.is_empty():
+		return "No actions left"
+	return "%d left   %s" % [pending.size()," · ".join(pending.slice(0,3))]
+
+
 func _ignite() -> void:
-	if rocket.broken or launched or rocket.fuel <= 0.0:
+	if rocket.broken or finished or stage>=Workshop.stages:
 		return
-	launched = true
-	throttle_command = 1.0
-	rocket.throttle = 1.0
-	rocket.freeze = false
-	ignition.disabled = true
+	if not launched:
+		launched = true
+		throttle_command = 1.0
+		rocket.throttle = 1.0
+		rocket.freeze = false
+	var cuts := []
+	var arm := false
+	for row in rocket.stack.entries:
+		if row.stop==stage:
+			row.active = false
+		if row.stage!=stage:
+			continue
+		match Workshop.part(row).action():
+			"Start": row.active = true
+			"Split": cuts.append(row.uid)
+			"Arm": arm = true
+	stage += 1
+	if cuts:
+		separate(cuts)
+	if arm:
+		rocket.recovery.arm()
+
+
+func separate(cuts: Array) -> void:
+	var old := rocket
+	var groups := Workshop.groups(old.stack.entries,cuts)
+	if groups.size()<2:
+		return
+	var fraction := old.fuel/old.stack.fuel_capacity if old.stack.fuel_capacity>0 else 0.0
+	var bodies := []
+	var former_neighbors := old.get_collision_exceptions()
+	var previous_center := old.transform*old.center_of_mass
+	var old_frame := old.get_global_transform_interpolated()*(Vector3.UP*old.stack.height*.5)+framing
+	old.collision_layer = 0
+	old.collision_mask = 0
+	old.hide()
+	for rows in groups:
+		var body := RocketBody.new()
+		var stack := RocketStack.from_rows(rows,Workshop.CATALOG)
+		body.configure(stack)
+		body.fuel = stack.fuel_capacity*fraction
+		body._update_mass()
+		body.transform = old.transform.translated_local(stack.origin-old.stack.origin)
+		body.controlled = stack.parts.has(RocketStack.CAPSULE)
+		body.stabilization = old.stabilization
+		body.throttle = old.throttle
+		body.angular_velocity = old.angular_velocity
+		var arm := body.transform*body.center_of_mass-previous_center
+		body.linear_velocity = old.linear_velocity+old.angular_velocity.cross(arm)
+		body.incoming = body.linear_velocity
+		body.incoming_spin = body.angular_velocity
+		body.shattered.connect(_crash.bind(body))
+		add_child(body)
+		body.reset_physics_interpolation()
+		bodies.append(body)
+		for neighbor in former_neighbors:
+			if is_instance_valid(neighbor):
+				body.add_collision_exception_with(neighbor)
+				neighbor.add_collision_exception_with(body)
+				get_tree().create_timer(.45).timeout.connect(restore_contact.bind(body,neighbor))
+		if body.controlled:
+			rocket = body
+			framing = old_frame-body.transform*(Vector3.UP*stack.height*.5)
+			body.recovery.chute_state = old.recovery.chute_state
+			body.recovery.inflation = old.recovery.inflation
+		else:
+			detached.append(body)
+	for i in bodies.size():
+		var body: RocketBody = bodies[i]
+		for j in i:
+			var other: RocketBody = bodies[j]
+			body.add_collision_exception_with(other)
+			other.add_collision_exception_with(body)
+			get_tree().create_timer(.45).timeout.connect(restore_contact.bind(body,other))
+		if body==rocket:
+			continue
+		var delta_pos := body.stack.origin-rocket.stack.origin
+		var radial := Vector3(delta_pos.x,0,delta_pos.z)
+		var axis := radial.normalized() if radial.length()>.1 else Vector3.DOWN
+		var impulse := old.basis*axis*separation_impulse
+		body.apply_central_impulse(impulse)
+		rocket.apply_central_impulse(-impulse)
+	old.queue_free()
+	portrait.separation = 1.5
+
+
+func restore_contact(a,b) -> void:
+	if is_instance_valid(a) and is_instance_valid(b):
+		a.remove_collision_exception_with(b)
+		b.remove_collision_exception_with(a)
+
+
+func _finish(ok: bool) -> void:
+	if finished:
+		return
+	finished = true
+	success = ok
+	portrait.landed = ok
+	throttle_command = 0
+	rocket.throttle = 0
+	rocket.steering = Vector3.ZERO
+	for row in rocket.stack.entries:
+		row.active = false
+	var summary := SetDressing.console(self,Vector2(700,300))
+	SetDressing.label(summary,"Mission Successful" if ok else "Mission Failed",37)
+	SetDressing.label(summary,"SAFE LANDING" if ok else "CRASH LANDING",25)
+	SetDressing.label(summary,"Peak altitude   %.1f m\nPeak speed   %.1f m/s\nFlight time   %.1f s\nCrew   %s" % [
+		ceiling,peak,duration,"Safe" if ok else "Rescue needed"],24)
+	SetDressing.button(summary,"Relaunch",get_tree().reload_current_scene)
+	SetDressing.button(summary,"Return to Workshop",_return_to_hangar)
 
 
 func _return_to_hangar() -> void:
@@ -114,10 +269,12 @@ func _follow_camera(weight: float) -> void:
 	var center := pose * (Vector3.UP * rocket.stack.height * .5)
 	if not rocket.broken:
 		# Interpolate translation once. Filter only the bounded framing offset.
-		var offset := -pose.basis.y * exhaust.power * .85
+		var offset := Vector3.UP*rocket.recovery.inflation*5.0
+		if rocket.delivered_thrust>0:
+			offset -= pose.basis.y*.85
 		framing = framing.lerp(offset,weight)
 		camera_target = center + framing
-	var distance := maxf(7.5, rocket.stack.height * 1.26)
+	distance = lerpf(distance,maxf(7.5, rocket.stack.height * 1.26)+rocket.recovery.inflation*10,weight)
 	camera.position = camera_target + Vector3(.56,.24,1) * distance
 	camera.look_at(camera_target - Vector3.RIGHT * .75)
 
@@ -136,10 +293,14 @@ func _setup_portrait() -> void:
 	border.border_color = Color("#58bcba")
 	border.set_border_width_all(3)
 	frame.add_theme_stylebox_override("panel",border)
-	var view := SubViewportContainer.new()
+	var view := TextureRect.new()
 	frame.add_child(view)
-	view.stretch = true
-	view.add_child(portrait)
+	view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	view.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	portrait.size = Vector2i(512,512)
+	portrait.msaa_3d = Viewport.MSAA_4X
+	add_child(portrait)
+	view.texture = portrait.get_texture()
 	portrait.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
 	var label := Label.new()
 	layer.add_child(label)
@@ -149,21 +310,23 @@ func _setup_portrait() -> void:
 	label.add_theme_font_size_override("font_size",22)
 
 
-func _crash() -> void:
-	ignition.disabled = true
-	rocket.freeze = true
-	rocket.collision_layer = 0
-	rocket.collision_mask = 0
-	rocket.hide()
-	throttle_command = 0
-	var stack := rocket.stack
+func _crash(body: RocketBody) -> void:
+	if body==rocket:
+		_finish(false)
+		ignition.disabled = true
+		throttle_command = 0
+	body.freeze = true
+	body.collision_layer = 0
+	body.collision_mask = 0
+	body.hide()
+	var stack := body.stack
 	for i in stack.parts.size():
 		var part := stack.parts[i]
 		var piece := RigidBody3D.new()
 		piece.physics_material_override = PhysicsMaterial.new()
 		piece.physics_material_override.friction = .12
 		piece.physics_material_override.bounce = .13
-		piece.mass = part.dry_mass + part.propellant * rocket.fuel / stack.fuel_capacity
+		piece.mass = part.dry_mass + part.propellant * body.fuel / maxf(1,stack.fuel_capacity)
 		var model := part.model.instantiate() as Node3D
 		model.rotation.y = stack.turns[i] * PI/2
 		piece.add_child(model)
@@ -173,29 +336,35 @@ func _crash() -> void:
 		var collision := CollisionShape3D.new()
 		collision.shape = shape
 		piece.add_child(collision)
-		var arm := rocket.basis.y * (stack.centers[i] - rocket.center_of_mass.y)
-		piece.transform = rocket.transform.translated_local(Vector3.UP * stack.centers[i])
-		piece.linear_velocity = rocket.incoming + rocket.incoming_spin.cross(arm)
-		piece.angular_velocity = rocket.incoming_spin
+		var arm := body.basis * (stack.positions[i]-body.center_of_mass)
+		piece.transform = body.transform.translated_local(stack.positions[i])
+		piece.linear_velocity = body.incoming + body.incoming_spin.cross(arm)
+		piece.angular_velocity = body.incoming_spin
 		piece.continuous_cd = true
 		add_child(piece)
 		piece.reset_physics_interpolation()
-		var kick := clampf(rocket.impact_speed * .22,2.0,6.0)
-		var direction := rocket.basis.x * (1 if i%2 else -1)
+		var kick := clampf(body.impact_speed * .22,2.0,6.0)
+		var direction := body.basis.x * (1 if i%2 else -1)
 		piece.linear_velocity += direction * kick
 		piece.angular_velocity += direction.cross(Vector3.UP) * kick * .55
 		debris.append(piece)
 		get_tree().create_timer(15).timeout.connect(piece.queue_free)
-	var burst := exhaust.particles(true)
+	var source := preload("res://scripts/flight/exhaust.gd").new()
+	add_child(source)
+	var burst := source.particles(true)
 	burst.reparent(self)
-	burst.global_position = rocket.impact_point
+	source.queue_free()
+	if body!=rocket:
+		detached.erase(body)
+		body.queue_free()
+	burst.global_position = body.impact_point
 	burst.one_shot = true
 	burst.explosiveness = .94
 	burst.finished.connect(burst.queue_free)
 	burst.emitting = true
 	var flash := OmniLight3D.new()
 	add_child(flash)
-	flash.position = rocket.impact_point + Vector3.UP
+	flash.position = body.impact_point + Vector3.UP
 	flash.light_color = Color("#ffb566")
 	flash.light_energy = 12
 	var fade := create_tween()

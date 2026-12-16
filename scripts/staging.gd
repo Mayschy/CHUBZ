@@ -19,12 +19,12 @@ func setup(hangar: Node) -> void:
 	add_child(limiter)
 	limiter.drag_started.connect(func(): slider_start = Workshop.snapshot())
 	limiter.value_changed.connect(change_limit)
-	limiter.drag_ended.connect(func(_changed): editor.record(slider_start))
+	limiter.drag_ended.connect(finish_limit)
 	stop = SetDressing.button(self,"",toggle_stop)
 	SetDressing.label(self,"STAGING",27)
 	SetDressing.label(self,"Drag actions between stages",18)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(365,490)
+	scroll.custom_minimum_size = Vector2(365,532)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(scroll)
 	list = VBoxContainer.new()
@@ -34,12 +34,17 @@ func setup(hangar: Node) -> void:
 	SetDressing.button(self,"Load recovery demo",demo)
 
 
+func finish_limit(_changed: bool) -> void:
+	editor.record(slider_start)
+	slider_start = []
+
+
 func change_limit(value: float) -> void:
 	if editor.selected < 0:
 		return
 	var old := Workshop.snapshot()
 	Workshop.layout[editor.selected].limit = int(value)
-	if not limiter.is_dragging():
+	if slider_start.is_empty():
 		editor.record(old)
 	editor.refresh()
 
@@ -60,6 +65,8 @@ func properties() -> void:
 	stop.visible = limiter.visible
 	props.text = "Select a part to inspect" if not spec else "%s   /   %d kg dry\n%s" % [
 		spec.title,spec.dry_mass,"Side rail" if row.id in ["fin","wing","brace","ejector"] else spec.diameter(false)+" to "+spec.diameter(true)]
+	if row and row.id in ["fin","wing","brace","ejector"]:
+		props.text += "\nSymmetry   2 / 3 / 4"
 	if limiter.visible:
 		limiter.set_value_no_signal(row.limit)
 		props.text += "\n%.1f kN   %.2f kg/s   Isp %d s\nThrust Limiter    %d%%" % [
@@ -70,6 +77,8 @@ func properties() -> void:
 func toggle_stop() -> void:
 	var old := Workshop.snapshot()
 	var row: Dictionary = Workshop.layout[editor.selected]
+	if row.stop<0 and row.stage>=255:
+		return
 	row.stop = row.stage+1 if row.stop<0 else -1
 	Workshop.stages = maxi(Workshop.stages,row.stop+1)
 	commit(old)

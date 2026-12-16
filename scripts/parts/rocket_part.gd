@@ -42,8 +42,8 @@ func sockets(entry: Dictionary) -> Array:
 			result.append(port(entry,"top",Vector3.UP,height/2,kind,diameter(true),
 				["base","bell"] if kind == "release" else ["base"]))
 	if id in ["wide","tank"]:
-		for n in 4:
-			result.append(port(entry,str(n),Vector3.RIGHT.rotated(Vector3.UP,n*PI/2),
+		for n in 12:
+			result.append(port(entry,str(n),Vector3.RIGHT.rotated(Vector3.UP,n*PI/6),
 				radius,"mount","Rail",["foot","clamp"]))
 	if radial:
 		result.append(port(entry,"inner",Vector3.LEFT,radius,"foot","Rail",["mount"]))

@@ -9,6 +9,11 @@ var incoming := Vector3.ZERO
 var incoming_spin := Vector3.ZERO
 var impact_speed := 0.0
 var impact_point := Vector3.ZERO
+var recovery := preload("res://scripts/flight/reentry.gd").new()
+var engines := {}
+var on_ground := false
+var touchdown := 0.0
+var controlled := true
 var stack: RocketStack
 var fuel := 0.0
 var throttle := 0.0
@@ -22,6 +27,16 @@ func configure(design: RocketStack) -> void:
 	stack = design
 	fuel = stack.fuel_capacity
 	stack.assemble(self, true)
+	add_child(recovery)
+	for i in stack.parts.size():
+		var part := stack.parts[i]
+		if part.thrust<=0:
+			continue
+		var plume := preload("res://scripts/flight/exhaust.gd").new()
+		plume.position = stack.positions[i] - Vector3.UP*part.height/2
+		plume.scale = Vector3.ONE * (1.5 if part.id=="heavy" else 1.0)
+		add_child(plume)
+		engines[i] = plume
 	center_of_mass_mode = CENTER_OF_MASS_MODE_CUSTOM
 	_update_mass()
 	continuous_cd = true
@@ -33,11 +48,15 @@ func configure(design: RocketStack) -> void:
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if broken:
 		return
+	on_ground = false
 	for i in state.get_contact_count():
 		var normal := state.get_contact_local_normal(i)
 		var point := state.get_contact_local_position(i)
 		var velocity := incoming + incoming_spin.cross(point - state.center_of_mass)
 		var relative := velocity - state.get_contact_collider_velocity_at_position(i)
+		if state.get_contact_collider_object(i) is StaticBody3D:
+			on_ground = true
+			touchdown = maxf(touchdown,relative.length())
 		impact_speed = maxf(impact_speed,-relative.dot(normal))
 		if impact_speed >= crash_speed:
 			impact_point = point
@@ -49,17 +68,44 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			return
 	incoming = state.linear_velocity
 	incoming_spin = state.angular_velocity
-	var engine := stack.parts[0]
-	var burn := RocketForces.fuel_burn(
-		engine.thrust * throttle, engine.specific_impulse, fuel, state.step
-	)
-	fuel -= burn
-	delivered_thrust = burn * engine.specific_impulse * RocketForces.STANDARD_GRAVITY / state.step
-	# All nozzles and tank masses in this stack lie on the thrust axis.
-	state.apply_central_force(state.transform.basis.y * delivered_thrust)
-	state.apply_central_force(RocketForces.drag(state.linear_velocity, state.transform.origin.y, 0.75))
+	recovery.step(self,state)
+	if recovery.damaged:
+		broken = true
+		delivered_thrust = 0
+		throttle = 0
+		impact_point = state.transform.origin
+		shattered.emit.call_deferred()
+		return
+	var demand := 0.0
+	for i in engines:
+		var spec := stack.parts[i]
+		var row: Dictionary = stack.entries[i]
+		row.power = throttle*row.limit/100.0 if row.get("active",false) else 0.0
+		demand += spec.thrust*row.power*state.step/(spec.specific_impulse*RocketForces.STANDARD_GRAVITY)
+	var supply := minf(1.0,fuel/demand) if demand>0 else 0.0
+	fuel = maxf(0,fuel-demand)
+	delivered_thrust = 0.0
+	for i in engines:
+		var row: Dictionary = stack.entries[i]
+		row.power *= supply
+		var force: float = stack.parts[i].thrust*row.power
+		delivered_thrust += force
+		state.apply_force(state.transform.basis.y*force,state.transform.basis*stack.positions[i])
+	var area := .75
+	var fins := 0.0
+	for part in stack.parts:
+		if part.id in ["wide","heavy","adapter"]:
+			area = 1.65
+		if part.id in ["wing","fin"]:
+			fins += .34 if part.id=="wing" else .13
+	state.apply_central_force(RocketForces.drag(state.linear_velocity,state.transform.origin.y,area+fins*.2))
+	if fins>0:
+		var axis := state.transform.basis.y
+		var airflow := state.linear_velocity.normalized()
+		var q := RocketForces.drag(state.linear_velocity,state.transform.origin.y,fins).length()
+		state.apply_torque((axis.cross(airflow)*axis.dot(airflow)-state.angular_velocity*.3)*q)
 	state.apply_torque(state.transform.basis * steering * mass * 2.5)
-	if stabilization:
+	if controlled and stabilization:
 		state.apply_torque(-state.angular_velocity * mass * 1.8)
 
 
@@ -70,4 +116,22 @@ func _physics_process(_delta: float) -> void:
 
 func _update_mass() -> void:
 	mass = stack.dry_mass + fuel
-	center_of_mass = Vector3.UP * stack.center_y(fuel)
+	var moment := Vector3.ZERO
+	var fraction := fuel/stack.fuel_capacity if stack.fuel_capacity>0 else 0.0
+	for i in stack.parts.size():
+		var part := stack.parts[i]
+		moment += stack.positions[i]*(part.dry_mass+part.propellant*fraction)
+	center_of_mass = moment/mass
+
+
+func _process(delta: float) -> void:
+	for i in engines:
+		engines[i].drive(0.0 if broken else stack.entries[i].get("power",0.0),delta)
+
+
+func active_count() -> int:
+	var count := 0
+	for i in engines:
+		if fuel>0 and stack.entries[i].get("active",false) and stack.entries[i].limit>0:
+			count += 1
+	return count

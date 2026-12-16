@@ -11,6 +11,10 @@ const POSES = {
 	"NO_FUEL": [1.27,.68,.87,-.25,-.18,.01],
 	"CRASH": [.11,1.34,.41,-.43,.34,-.008]
 }
+var landed := false
+var separation := 0.0
+var hands := []
+var suit: Node3D
 var mood := "IDLE"
 var held := 0.0
 var time := 0.0
@@ -35,10 +39,21 @@ func _ready() -> void:
 				Color("#6ed2d3") if i!=2 else Color("#ff9d59"))
 	var pip := preload("res://assets/models/pip.glb").instantiate()
 	room.add_child(pip)
+	suit = pip
+	for side in [-1,1]:
+		var belt := Vector3(side*.31,.63,.351)
+		SetDressing.box(room,Vector3(.069,.52,.039),belt,Color("#314044"))
+		SetDressing.box(room,Vector3(.09,.066,.049),belt,Color("#9aaba7"))
+	var fill := OmniLight3D.new()
+	fill.position = Vector3(-.72,1.52,1.0)
+	fill.light_energy = .42
+	room.add_child(fill)
 	room.add_child(head)
 	head.position.y = 1.14
 	for mesh in pip.find_children("*","MeshInstance3D",true,false):
 		var id := String(mesh.name).get_slice(".",0).get_slice("_",0)
+		if id in ["Glove","Thumb","Finger","Hand","Cuff","Sleeve"]:
+			hands.append([mesh,mesh.position])
 		if id in ["Face","Eye","Catchlight","Cheek","Mouth","Brow"]:
 			mesh.reparent(head)
 			features.append([mesh,id,mesh.scale,mesh.position])
@@ -69,15 +84,26 @@ func react(body: RocketBody, flying: bool, delta: float) -> void:
 	var force := body.basis.y * body.delivered_thrust + drag
 	load_g = lerpf(load_g,force.length() / (body.mass*9.80665),weight)
 	var next := "IDLE"
+	separation = maxf(0,separation-delta)
 	if body.broken:
 		crash_time += delta
 		next = "CRASH" if crash_time < 1.35 else "NERVOUS"
+	elif landed:
+		next = "EXCITED"
 	elif flying:
-		if spin > 1.35 or body.linear_velocity.y < -15:
+		if body.recovery.heat_load>.72:
+			next = "SCARED"
+		elif body.recovery.chute_state=="Deployed":
+			next = "ZERO_G"
+		elif separation>1.0:
+			next = "NO_FUEL"
+		elif separation>0:
+			next = "EXCITED"
+		elif spin > 1.35 or body.linear_velocity.y < -15:
 			next = "SCARED"
 		elif load_g > 2.45:
 			next = "HIGH_G"
-		elif body.fuel <= 0:
+		elif body.fuel <= 0 and body.stack.fuel_capacity>0:
 			next = "NO_FUEL"
 		elif spin > .48 or body.basis.y.y < .8:
 			next = "NERVOUS"
@@ -99,6 +125,11 @@ func animate(delta: float) -> void:
 	head.rotation.z = lerpf(head.rotation.z,pose[4]+sin(time*2)*.025,w)
 	head.rotation.y = sin(time*1.6)*.07
 	head.position.y = lerpf(head.position.y,1.14+pose[5]+sin(time*3)*.008,w)
+	suit.scale.y = 1+.007*sin(time*2.7)
+	for hand in hands:
+		var rest: Vector3 = hand[1]
+		var lift := .085 if mood=="EXCITED" or mood=="SCARED" else .0
+		hand[0].position = hand[0].position.lerp(rest+Vector3.UP*(lift+.009*sin(time*3+rest.x)),w)
 	var blink := smoothstep(.0,.09,absf(fmod(time,3.8)-1.9))
 	var happy := mood in ["EXCITED","ZERO_G"]
 	smile.scale = smile.scale.lerp(Vector3.ONE if happy else Vector3.ONE*.002,w)
@@ -107,6 +138,7 @@ func animate(delta: float) -> void:
 		var size: Vector3 = feature[2]
 		match feature[1]:
 			"Eye","Catchlight":
+				mesh.position.x = feature[3].x+.009*sin(time*1.32)
 				size.y *= pose[0]*maxf(.08,blink)
 			"Brow":
 				mesh.rotation.z = lerpf(mesh.rotation.z,signf(mesh.position.x)*pose[3],w)

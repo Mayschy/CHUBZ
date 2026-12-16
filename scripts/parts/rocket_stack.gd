@@ -6,7 +6,7 @@ const TANK = preload("res://data/parts/tank.tres")
 const ENGINE = preload("res://data/parts/engine.tres")
 
 var parts: Array[RocketPart] = []
-var turns: Array[int] = []
+var turns: Array[float] = []
 var entries := []
 var positions: Array[Vector3] = []
 var origin := Vector3.ZERO

@@ -21,7 +21,7 @@ var layout := [item("engine",Vector3(0,.5,0)),item("tank",Vector3(0,1.9,0)),
 	item("capsule",Vector3(0,3.42,0))]
 
 
-func item(id: String,pos: Vector3,turn := 0) -> Dictionary:
+func item(id: String,pos: Vector3,turn := 0.0) -> Dictionary:
 	serial += 1
 	return {"id":id,"pos":pos,"turn":turn,"uid":serial,"limit":100,"stage":0,"stop":-1}
 
@@ -46,10 +46,13 @@ func example() -> void:
 	for id in ["heavy","wide","adapter","ring","engine","tank","ring","shield","capsule","chute"]:
 		var height: float = CATALOG[id].height
 		var row := item(id,Vector3.UP*(y+height/2))
+		if id == "heavy":
+			row.stop = 1
 		if id == "ring":
 			row.stage = 1 if layout.size()==3 else 2
 		if id == "engine":
 			row.stage = 1
+			row.stop = 2
 		if id == "chute":
 			row.stage = 3
 		layout.append(row)
@@ -112,6 +115,8 @@ func valid() -> bool:
 		cabins += int(entry.id=="capsule")
 		engines += int(spec.thrust>0 and entry.stage==0 and entry.limit>0)
 		tanks += int(spec.propellant>0)
+		if entry.stage>=stages or entry.stop>=stages:
+			return false
 		if entry.stop >= 0 and entry.stop <= entry.stage:
 			return false
 		for j in i:
@@ -159,9 +164,9 @@ func decode(raw: String) -> bool:
 		for n in row.slice(1,4):
 			if not n is float or not is_finite(n) or absf(n)>10000:
 				return false
-		if not integer(row[4],0,3):
+		if not row[4] is float or not integer(roundf(row[4]*3),0,11) or absf(row[4]*3-roundf(row[4]*3))>.00001:
 			return false
-		var entry := item(row[0],Vector3(row[1],row[2],row[3]),int(row[4]))
+		var entry := item(row[0],Vector3(row[1],row[2],row[3]),float(row[4]))
 		if not legacy:
 			if not integer(row[5],1,2147483647) or ids.has(row[5]) or not integer(row[6],0,100):
 				return false
@@ -177,3 +182,9 @@ func decode(raw: String) -> bool:
 	layout = parsed
 	stages = count
 	return true
+
+func _ready() -> void:
+	if "--verify-return" in OS.get_cmdline_user_args():
+		var runner = load("res://scripts/verify_return.gd").new()
+		add_child(runner)
+		runner.call_deferred("run")
