@@ -108,7 +108,7 @@ func _run() -> void:
 		"Debris separates on ground without duplicate spawning")
 	flight._return_to_hangar()
 	await scene_changed
-	check(current_scene.name == &"Hangar", "Return to hangar")
+	check(current_scene.name == &"Hall", "Return to hall")
 	current_scene._launch()
 	await scene_changed
 	flight = current_scene

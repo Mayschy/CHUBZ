@@ -5,6 +5,7 @@ signal changed
 const MENU := "res://scenes/menu.tscn"
 const PAD := "res://scenes/launch.tscn"
 const HANGAR := "res://scenes/hangar.tscn"
+const HALL := "res://scenes/hall.tscn"
 var config_path := "user://visual_test.cfg" if "--visual-test" in OS.get_cmdline_user_args() else "user://graphics.cfg"
 const TIMES := ["Dawn", "Day", "Sunset", "Night"]
 const RESOLUTIONS := [Vector2i(1280,720), Vector2i(1600,900), Vector2i(1920,1080), Vector2i(2560,1440), Vector2i(3840,2160)]
@@ -219,16 +220,24 @@ func button(parent: Container, title: String, action: Callable, primary := false
 func pause_game() -> void:
 	var scene := get_tree().current_scene
 	var workshop := scene.scene_file_path == HANGAR
+	var hall := scene.scene_file_path == HALL
+	if hall:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		scene.player.active = false
+		if scene.carried:
+			scene.end_carry()
+		scene.stop_hold()
+		scene.end_tow()
 	if workshop:
 		scene.camera.release_mouse()
 		if scene.dragging:
 			scene.finish_drag(true)
 	var rows := _panel("pause","Paused")
 	button(rows,"Resume",resume,true)
-	if workshop:
+	if workshop or hall:
 		button(rows,"Go to Launch Pad",go.bind(PAD)).disabled = not Workshop.valid()
 	else:
-		button(rows,"Return to Workshop",leave.bind(HANGAR))
+		button(rows,"Return to Workshop",leave.bind(HALL))
 		button(rows,"Restart Flight",leave.bind(PAD))
 	button(rows,"Settings",settings)
 	button(rows,"Main Menu",leave.bind(MENU))

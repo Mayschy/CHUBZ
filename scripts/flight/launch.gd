@@ -69,7 +69,7 @@ func _ready() -> void:
 	if ignition.disabled:
 		crew.text = "Pip · Did we pack a tank?"
 	SetDressing.label(rows, "W / S  Pitch     A / D  Yaw\nQ / E  Roll      Shift / Ctrl  Throttle\nT  Stability assist    L  Lights\nRMB  Orbit   C  Mode   F  Focus", 21)
-	SetDressing.button(rows, "Return to Workshop", Navigation.leave.bind(Navigation.HANGAR))
+	SetDressing.button(rows, "Return to Workshop", Navigation.leave.bind(Navigation.HALL))
 	var map_layer := CanvasLayer.new()
 	map_layer.layer = 10
 	add_child(map_layer)
@@ -416,7 +416,7 @@ func _finish(ok: bool) -> void:
 
 
 func _return_to_hangar() -> void:
-	get_tree().change_scene_to_file("res://scenes/hangar.tscn")
+	get_tree().change_scene_to_file(Navigation.HALL)
 
 
 func _follow_camera(weight: float) -> void:

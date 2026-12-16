@@ -8,6 +8,9 @@ const TIMES = [
 ]
 @onready var settings := get_node("/root/Navigation")
 var indoor := false
+var hall_scale := 1.0
+var hall_model := ""
+var structure: Node3D
 var sun := DirectionalLight3D.new()
 var sky_mat := ShaderMaterial.new()
 var fixtures := []
@@ -51,11 +54,13 @@ func _ready() -> void:
 	env.ssil_intensity = .56
 	env.volumetric_fog_density = .004 if indoor else .00065
 	env.volumetric_fog_length = 36 if indoor else 130
-	sun.directional_shadow_max_distance = 55 if indoor else 180
+	sun.directional_shadow_max_distance = (55*hall_scale) if indoor else 180
 	sun.light_angular_distance = .62
 	add_child(sun)
-	var site := load("res://assets/models/hall.glb" if indoor else "res://assets/models/range.glb") as PackedScene
-	var structure := site.instantiate()
+	var site := load((hall_model if hall_model != "" else "res://assets/models/hall.glb") if indoor else "res://assets/models/range.glb") as PackedScene
+	structure = site.instantiate()
+	if indoor and hall_model == "":
+		structure.scale = Vector3.ONE*hall_scale
 	add_child(structure)
 	for node in structure.find_children("*","MeshInstance3D",true,false):
 		for i in node.mesh.get_surface_count():
@@ -73,8 +78,8 @@ func _ready() -> void:
 	for x in [-1,1]:
 		for z in [-1,1]:
 			var lamp := OmniLight3D.new()
-			lamp.position = Vector3(5*x,7,5*z) if indoor else Vector3(8*x,8,7*z)
-			lamp.omni_range = 23
+			lamp.position = Vector3(5*x,7,5*z)*hall_scale if indoor else Vector3(8*x,8,7*z)
+			lamp.omni_range = 23*hall_scale if indoor else 23
 			lamp.light_color = Color("#ceeaff") if x<0 else Color("#ffdfb6")
 			add_child(lamp)
 			fixtures.append(lamp)
@@ -88,9 +93,9 @@ func _ready() -> void:
 			fixtures.append(lamp)
 	if indoor:
 		probe = ReflectionProbe.new()
-		probe.size = Vector3(31,20,31)
-		probe.origin_offset = Vector3.DOWN*6
-		probe.position.y = 10
+		probe.size = Vector3(31,20,31)*hall_scale
+		probe.origin_offset = Vector3.DOWN*6*hall_scale
+		probe.position.y = 10*hall_scale
 		probe.box_projection = true
 		probe.interior = true
 		add_child(probe)

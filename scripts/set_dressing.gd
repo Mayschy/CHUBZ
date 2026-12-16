@@ -2,14 +2,16 @@ class_name SetDressing
 extends RefCounted
 
 
-static func sky(parent: Node3D, indoor: bool) -> void:
+static func sky(parent: Node3D, indoor: bool, hall_scale := 1.0, hall_model := "") -> Node:
 	if not parent.get_viewport() is SubViewport and parent.get_script()!=null:
 		var site := preload("res://scripts/daylight.gd").new()
 		site.indoor = indoor
+		site.hall_scale = hall_scale
+		site.hall_model = hall_model
 		parent.add_child(site)
 		if not indoor and parent.scene_file_path.ends_with("menu.tscn"):
 			box(parent,Vector3(4000,1,4000),Vector3.DOWN*.5,Color("#6d824d"))
-		return
+		return site
 	var environment := Environment.new()
 	var atmosphere := ProceduralSkyMaterial.new()
 	atmosphere.sky_top_color = Color("#132f48") if indoor else Color("#2677b3")
@@ -31,6 +33,7 @@ static func sky(parent: Node3D, indoor: bool) -> void:
 	sun.light_energy = 0.72 if indoor else 1.25
 	sun.shadow_enabled = true
 	parent.add_child(sun)
+	return world
 
 
 static func box(parent: Node3D, dimensions: Vector3, origin: Vector3, color: Color) -> void:

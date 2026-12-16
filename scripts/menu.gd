@@ -86,7 +86,7 @@ func _interface() -> void:
 	message.modulate = Color("#ffd397")
 	if FileAccess.file_exists(Workshop.SAVE) and saved.is_empty():
 		message.text = "Saved design could not be read."
-	workshop_button = Navigation.button(actions,"Open Workshop",Navigation.go.bind(Navigation.HANGAR))
+	workshop_button = Navigation.button(actions,"Open Workshop",Navigation.go.bind(Navigation.HALL))
 	example_button = Navigation.button(actions,"Launch Test Rocket",_launch_example)
 	workshop_button.hide()
 	example_button.hide()
@@ -96,7 +96,7 @@ func _interface() -> void:
 
 func continue_game() -> void:
 	if Navigation.has_session:
-		Navigation.go(Navigation.HANGAR)
+		Navigation.go(Navigation.HALL)
 	else:
 		load_rocket()
 
@@ -104,12 +104,12 @@ func continue_game() -> void:
 func load_rocket() -> void:
 	if not saved.is_empty():
 		Workshop.restore(saved.duplicate(true))
-		Navigation.go(Navigation.HANGAR)
+		Navigation.go(Navigation.HALL)
 
 
 func new_rocket() -> void:
 	Workshop.restore(Navigation.starter.duplicate(true))
-	Navigation.go(Navigation.HANGAR)
+	Navigation.go(Navigation.HALL)
 
 
 func launch_pad() -> void:
