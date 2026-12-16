@@ -336,6 +336,34 @@ def engine():
              .43 * math.cos(angle), .43 * math.sin(angle))
 
 def pip():
+    # Service pack, pressure gauge, locking lugs and articulated mitts.
+    panel("Life pack",(0,.348,.615),(.52,.245,.532),graphite,.055)
+    panel("Service hatch",(0,.477,.615),(.425,.05,.403),teal,.024)
+    for i in range(5):
+        panel("Vent",(0,.508,.54+i*.038),(.294,.018,.017),metal,.006)
+    for side in (-1,1):
+        tube("Reserve",.614,.082,.082,.366,orange,side*.319,.295)
+        for z in (.47,.74):
+            ring("Pack band",z,.083,.012,metal,side*.319,.295)
+        for i in range(4):
+            panel("Receiver fin",(side*.557,-.024,.107*10+i*.029),(.017,.095,.013),copper,.005)
+        for z in (.188,.224):
+            panel("Boot strap",(side*.23,-.286,z),(.188,.032,.029),graphite,.012)
+        panel("Boot buckle",(side*.286,-.307,.207),(.054,.025,.056),metal,.009)
+        for i in range(3):
+            ball("Finger pad",(side*(.463+i*.05),-.159,.427),(.027,.024,.036),orange)
+        ring("Cuff lock",.554,.144,.012,copper,side*.514,-.012)
+        for i in range(4):
+            x = side*(.226+i*.039)
+            panel("Pocket stitch",(x,-.33+i*.023,.445),(.023,.018,.012),enamel,.004)
+    for i in range(16):
+        a = i*math.tau/16
+        ball("Dial lug",(.135*math.cos(a),-.391,.655+.135*math.sin(a)),(.009,)*3,edge)
+    ring("Dial gasket",.655,.099,.009,teal,0,-.394).rotation_euler.x=math.pi/2
+    for i in range(12):
+        a = math.tau*i/12
+        ball("Latch",(.467*math.sin(a),.467*math.cos(a),.956),(.019,.019,.016),graphite)
+
     lens = material("Ink", (.004,.009,.014), .18,.097)
     for side in (-1,1):
         ball("Toe guard",(side*.23,-.261,.119),(.147,.084,.085),teal)
@@ -347,7 +375,7 @@ def pip():
             ball("Panel stud",(side*.257,-.307,z),(.015,)*3,edge)
     blush = material("Peach", (1,.19,.09), 0,.49)
     for side in (-1,1):
-        ball("Cheek",(side*.191,-.302,1.121),(.044,.018,.029),blush)
+        ball("Cheek",(side*.191,-.302,1.121),(.054,.021,.036),blush)
         ball("Catchlight",(side*.105-.009,-.353,1.188),(.012,.008,.013),enamel)
         ball("Sole",(side*.23,-.09,.06),(.17,.225,.06),graphite)
         ball("Shoulder",(side*.433,0,.757),(.151,.182,.137),orange)
@@ -388,7 +416,7 @@ def pip():
     tube("Helmet seal", .94, .46, .48, .12, orange)
     ball("Face", (0, 0, 1.14), (.398, .345, .374), yellow)
     for x in (-.105, .105):
-        ball("Eye", (x, -.328, 1.17), (.048, .028, .054), lens)
+        ball("Eye", (x, -.328, 1.17), (.052, .031, .059), lens)
     ball("Mouth", (0, -.342, 1.071), (.042, .021, .038), graphite)
     ball("Helmet", (0, 0, 1.18), (.463, .449, .46), glass)
     for side in (-1,1):
@@ -579,6 +607,12 @@ builders = {
     "fin": lambda: stabilizer(.32,.85), "wing": lambda: stabilizer(.52,1.45),
     "shield": shield, "lamp": lamp,
 }
+import sys
+if "--pip-only" in sys.argv:
+    export("pip", pip)
+    bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE / "pip.blend"))
+    raise SystemExit(0)
+
 for model, builder in builders.items():
     export(model, builder)
 

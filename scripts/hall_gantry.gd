@@ -23,6 +23,8 @@ var steps := MultiMeshInstance3D.new()
 var rail_meshes: Array[MeshInstance3D] = []
 var deck_mesh := MeshInstance3D.new()
 var posts: Array[MeshInstance3D] = []
+var uprights := []
+var midrails := []
 var amber := StandardMaterial3D.new()
 var steel := StandardMaterial3D.new()
 var navy := StandardMaterial3D.new()
@@ -53,6 +55,17 @@ func _ready() -> void:
 	navy.roughness = .5
 	rubber.albedo_color = Color("#151d24")
 	rubber.roughness = .9
+	for paint in [steel,amber,navy]:
+		get_parent().site.finish_surface(paint)
+		paint.uv1_world_triplanar = false
+		paint.uv1_scale = Vector3.ONE*.72
+	for side in [-1,1]:
+		for k in 10:
+			uprights.append(add_box(Vector3.ZERO,Vector3(.059,1.1,.059),amber))
+		for k in 2:
+			midrails.append(add_box(Vector3.ZERO,Vector3.ONE,amber))
+		for k in 7:
+			add_box(Vector3(-2.2+k*1.44,.45,side*1.41),Vector3(.42,.095,.03),amber)
 	# chassis (only under the deck end, the stair foot rests on the floor)
 	var chassis := CollisionShape3D.new()
 	var chassis_box := BoxShape3D.new()
@@ -74,6 +87,14 @@ func _ready() -> void:
 			wheel.position = Vector3(x,.3,z * 1.08)
 			wheel.material_override = rubber
 			add_child(wheel)
+			for r in [.206,.119,.054]:
+				var hub := MeshInstance3D.new()
+				hub.mesh = CylinderMesh.new()
+				hub.mesh.top_radius = r
+				hub.mesh.bottom_radius = r
+				hub.mesh.height = .38-r*.64
+				hub.material_override = amber if r==.119 else steel
+				wheel.add_child(hub)
 	# tow bar at the foot
 	add_box(Vector3(FOOT + .5,.9,WIDTH / 2 + .35),Vector3(1.4,.08,.08),amber)
 	add_box(Vector3(FOOT + .5,.6,WIDTH / 2 + .18),Vector3(.08,.6,.4),steel)
@@ -109,7 +130,22 @@ func _ready() -> void:
 		rail_meshes.append(mesh)
 	var step_mesh := BoxMesh.new()
 	step_mesh.size = Vector3(.3,.06,WIDTH - .3)
-	step_mesh.material = steel
+	var tread := steel.duplicate() as StandardMaterial3D
+	var relief := Image.create_empty(128,128,false,Image.FORMAT_RGBA8)
+	for y in 128:
+		for x in 128:
+			var u := x%32-16
+			var v := y%32-16
+			var side := 1 if (x/32+y/32)%2 else -1
+			var ridge := smoothstep(0,3,1.0*(12-abs(u+side*v)))*smoothstep(0,3,1.0*(5-abs(u-side*v)))
+			relief.set_pixel(x,y,Color(ridge,ridge,ridge))
+	relief.bump_map_to_normal_map(1.7)
+	relief.generate_mipmaps()
+	tread.normal_enabled = true
+	tread.normal_texture = ImageTexture.create_from_image(relief)
+	tread.uv1_scale = Vector3.ONE*2
+	tread.albedo_color = Color("#86969e")
+	step_mesh.material = tread
 	var multi := MultiMesh.new()
 	multi.transform_format = MultiMesh.TRANSFORM_3D
 	multi.mesh = step_mesh
@@ -117,7 +153,7 @@ func _ready() -> void:
 	steps.multimesh = multi
 	add_child(steps)
 	deck_mesh.mesh = BoxMesh.new()
-	deck_mesh.material_override = steel
+	deck_mesh.material_override = tread
 	add_child(deck_mesh)
 	for i in 4:
 		var post := MeshInstance3D.new()
@@ -132,7 +168,8 @@ func _ready() -> void:
 	var sign := Label3D.new()
 	sign.text = "MOBILE STAIR\nQ / E height"
 	sign.font_size = 48
-	sign.pixel_size = .01
+	sign.pixel_size = .0038
+	sign.visibility_range_end = 12
 	sign.position = Vector3(FOOT - .2,1.4,0)
 	sign.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	sign.position = Vector3(FOOT + .5,1.6,WIDTH / 2 + .4)
@@ -176,6 +213,9 @@ func set_height(value: float) -> void:
 			var mesh := rail_meshes[index]
 			(mesh.mesh as BoxMesh).size = Vector3((pair[1] - pair[0]).length(),.08,.08)
 			mesh.transform = Transform3D(rails[index].transform.basis,rails[index].transform.origin + rails[index].transform.basis.y * .55)
+			var mid: MeshInstance3D = midrails[index]
+			mid.mesh.size = Vector3(mesh.mesh.size.x,.052,.052)
+			mid.transform = mesh.transform.translated(Vector3.DOWN*.51)
 			index += 1
 	slab(front,Vector3(DECK_END - .05,height + 1.1,-WIDTH / 2),Vector3(DECK_END - .05,height + 1.1,WIDTH / 2),.08,1.1)
 	(front_mesh.mesh as BoxMesh).size = Vector3(.08,.08,WIDTH)
@@ -188,7 +228,13 @@ func set_height(value: float) -> void:
 		stringers[k].transform = Transform3D(ramp.transform.basis,ramp.transform.origin + ramp.transform.basis.z * z + ramp.transform.basis.y * .02)
 	# steps
 	var run := top - foot
-	var count := mini(int(height / .2),80)
+	for k in uprights.size():
+		var j := k%10
+		var x := lerpf(FOOT,DECK_START,j/7.0) if j<=7 else DECK_START+(j-7)*1.4
+		var y := lerpf(.07,height,minf(1,j/7.0))
+		uprights[k].position = Vector3(x,y+.55,-1.5 if k<10 else 1.5)
+	var count := maxi(30,ceili(height/.2))
+	steps.multimesh.mesh.size.x = run.x/count+.012
 	steps.multimesh.visible_instance_count = count
 	for i in count:
 		var t := (i + .5) / count

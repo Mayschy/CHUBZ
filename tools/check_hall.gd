@@ -314,6 +314,17 @@ func _run() -> void:
 	var h2 := current_scene
 	h2.tests = true
 	check(workshop.layout.size() == 3 and h2.hanging and h2.free_count() == 30, "Starter rocket hangs, parts on the floor")
+	var start_angle: float = h2.player.rotation.y
+	var sensitivity: int = nav.options.sensitivity
+	nav.options.sensitivity = 0
+	h2.player.turn(Vector2(30,0))
+	check(h2.player.rotation.y!=start_angle,"Slow mouse setting")
+	nav.options.sensitivity = sensitivity
+	for index in range(1,5):
+		h2.player.emote(index)
+		await settle(2)
+		check(h2.player.emotion==index,"Emotion "+str(index))
+	check(h2.pull_velocity(Vector3.RIGHT,2).x>h2.pull_velocity(Vector3.RIGHT,55).x,"Heavy parts follow more slowly")
 	nav.pause_game()
 	check(nav.page == "pause" and not h2.player.active, "Pause releases Chubz in the hall")
 	nav.resume()

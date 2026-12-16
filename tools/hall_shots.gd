@@ -1,13 +1,15 @@
 extends SceneTree
 ## Renders screenshots of the hall (needs a real renderer: xvfb + lavapipe is enough).
 var workshop: Node
-const OUT := "/home/claude/work/shots/"
+const OUT := "res://docs/renders/v009/"
 
 func shot(name: String) -> void:
 	for i in 8:
 		await process_frame
 	await RenderingServer.frame_post_draw
-	root.get_texture().get_image().save_png(OUT + name + ".png")
+	var image := root.get_texture().get_image()
+	image.resize(960,540)
+	image.save_png(OUT + name + ".png")
 	print("shot ",name)
 
 func view(hall, pos: Vector3, target: Vector3) -> void:
@@ -33,6 +35,7 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
+	root.size = Vector2i(1280,720)
 	workshop = root.get_node("Workshop")
 	workshop.layout = []
 	workshop.stages = 1
@@ -47,6 +50,24 @@ func _run() -> void:
 	await shot("h_parts")
 	view(hall,Vector3(-30,0,30),Vector3(10,16,-10))
 	await shot("h_wide")
+	view(hall,Vector3(6,0,14.15),Vector3(6,1.14,13))
+	for mood in range(1,5):
+		hall.player.emote(mood)
+		for frame in 20: await process_frame
+		await shot("mood%d"%mood)
+	view(hall,Vector3(0,0,17),Vector3(0,-6,16))
+	await shot("boots")
+	view(hall,Vector3(0,0,17),Vector3(0,1.5,0))
+	var held = part(hall,"capsule")
+	held.global_position = Vector3(0,1.8,11)
+	hall.begin_carry(held)
+	for frame in 70: await process_frame
+	await shot("hands")
+	hall.end_carry()
+	view(hall,Vector3(-21,0,16),Vector3(-12,2,7))
+	await shot("stair")
+	view(hall,Vector3(1,0,5),Vector3(0,hall.hook_y+1,0))
+	await shot("hook")
 	# assemble capsule + tank + engine on the crane
 	await put(hall,"capsule",Vector3.ZERO)
 	hall.hook_goal = 16.0

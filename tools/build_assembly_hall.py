@@ -411,6 +411,21 @@ def crane():
         for y in (-2.22, 2.22):
             for k in range(4):
                 box(amber if k % 2 else dark, (x - .53 + k * .35, y, .55), (.35, .02, .66))
+        # Bolted feet, laced power conduits and hoist inspection plates
+        for dx in (-.8,.8):
+            for dy in (-.8,.8):
+                box(steel,(x+dx,dy,1.08),(.44,.44,.16))
+                for u in (-.15,.15):
+                    for v in (-.15,.15):
+                        rod(alloy,(x+dx+u,dy+v,1.15),(x+dx+u,dy+v,1.23),.042,6)
+                for k in range(1,23):
+                    rod(navy,(x+dx,dy,k*2+.93),(x+dx,dy,k*2+1.07),.139,12)
+        for j in range(3):
+            rod(steel,(x+.12*j,0,1),(x+.12*j,0,45),.048,12)
+        for face in (-1,1):
+            box(navy,(x,face*.936,8),(2.36,.1,1.24))
+            box(amber,(x,face*.94,7.4),(2.36,.115,.074))
+            box(lamp,(x,face*.99,8.63),(2.1,.12,.044))
         # lattice column 1.6 x 1.6
         c = .8
         for dx in (-c, c):
@@ -440,7 +455,7 @@ def crane():
         for k in range(6):
             box(amber if k % 2 == 0 else dark, (x, 0, 1.3 + k * .3), (1.8, 1.8, .3)) if False else None
         box(red, (x, 0, 2.2), (1.75, 1.75, .06))
-        text(ivory, 'CRANE  40 t', (x, -c - .09, 8.0), .7, .03)
+        text(ivory, '40 T', (x, -1.01, 8.0), .58, .03)
     # main girder (box beam) and trolley rails
     gx = CRANE_X + 1.5
     box(amber, (0, -.75, BEAM_Z + 1.0), (2 * gx, .12, 2.0))
@@ -586,6 +601,8 @@ def finish(site):
             bevel.segments = 1
             bevel.use_clamp_overlap = False
             bevel.harden_normals = True
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT / "source" / "assembly_hall.blend"))
     bpy.ops.export_scene.gltf(filepath=str(ROOT / 'models' / f'{site}.glb'), use_selection=True,
                               export_apply=True, export_yup=True)
     print('exported', site, {k: len(v[0]) for k, v in batches.items()})

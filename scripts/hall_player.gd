@@ -10,6 +10,15 @@ const GRAVITY := 22.0
 const EYE := 1.45
 const BODY_LAYER := 1 << 19
 
+var suit: Node3D
+var arms := []
+var feet := []
+var features := []
+var lips := []
+var emotion := 0
+var mood_time := 0.0
+var phase := 0.0
+var stretch := 0.0
 var head := Node3D.new()
 var camera := Camera3D.new()
 var active := true
@@ -40,24 +49,118 @@ func _ready() -> void:
 	camera.cull_mask = 0xFFFFF & ~BODY_LAYER
 	head.add_child(camera)
 	camera.current = true
-	# The Chubz body exists for other players (and shadows) but is hidden from our own camera.
-	var body := PIP.instantiate() as Node3D
-	body.rotation.y = PI
-	add_child(body)
-	for mesh in body.find_children("*","MeshInstance3D",true,false):
-		(mesh as MeshInstance3D).layers = BODY_LAYER
+	suit = PIP.instantiate()
+	suit.rotation.y = PI
+	add_child(suit)
+	for side in [-1,1]:
+		var arm := Node3D.new()
+		arm.position = Vector3(side*.44,.77,0)
+		suit.add_child(arm)
+		arms.append(arm)
+		var foot := Node3D.new()
+		foot.position = Vector3(side*.23,.26,0)
+		suit.add_child(foot)
+		feet.append(foot)
+	for mesh in suit.find_children("*","MeshInstance3D",true,false):
+		var id := String(mesh.name).split(".")[0].split("_")[0].split(" ")[0]
+		var side := int(mesh.position.x>0)
+		if id in ["Shoulder","Sleeve","Glove","Hand","Cuff","Finger","Thumb"]:
+			mesh.reparent(arms[side])
+		elif id in ["Toe","Boot","Tread","Sole"]:
+			mesh.reparent(feet[side])
+		else:
+			mesh.layers = BODY_LAYER
+		if id in ["Eye","Brow","Cheek","Mouth","Catchlight"]:
+			features.append([mesh,id,mesh.scale,mesh.position,mesh.rotation.z])
 
+	# A segmented lip follows the curve of the face under the visor.
+	var ink := StandardMaterial3D.new()
+	ink.albedo_color = Color("#171a27")
+	var lip := SphereMesh.new()
+	lip.radius = .013
+	lip.height = .026
+	lip.radial_segments = 10
+	lip.rings = 5
+	lip.material = ink
+	for i in 19:
+		var bead := MeshInstance3D.new()
+		bead.mesh = lip
+		bead.layers = BODY_LAYER
+		suit.add_child(bead)
+		lips.append(bead)
+
+func emote(index: int):
+	emotion = index
+	mood_time = 3.2
+
+func _process(dt: float):
+	mood_time = maxf(0,mood_time-dt)
+	if mood_time<=0: emotion = 0
+	var speed := Vector2(velocity.x,velocity.z).length()
+	var step := minf(1,speed/WALK) if is_on_floor() else 0.0
+	phase = fmod(phase+dt*(6+speed*1.12),TAU)
+	var hall := get_parent()
+	var pulling: bool = hall.carried!=null or hall.towing
+	var weight := 1-exp(-14*dt)
+	stretch = lerpf(stretch,float(pulling),weight)
+	var bounce := absf(sin(phase))*step*.065
+	var joy := float(emotion==3)*absf(sin(mood_time*6))
+	var giggle := float(emotion==1)*sin(mood_time*21)
+	suit.position.y = bounce+.105*joy+.016*giggle
+	suit.rotation.z = .085*sin(phase)*step+.05*giggle+.085*float(emotion==2)
+	head.position.y = EYE+bounce*.32
+	for i in 2:
+		var side := i*2-1
+		var stride := side*sin(phase)*step
+		var foot: Node3D = feet[i]
+		foot.position.z = .13*stride+.075
+		foot.position.y = .26+.11*maxf(0,side*cos(phase))*step
+		foot.rotation.x = -.32*stride
+		var arm: Node3D = arms[i]
+		var swing := .72*stride-.25-.45*joy-.25*giggle
+		arm.rotation.x = lerpf(swing,-2.14-head.rotation.x,stretch)
+		arm.rotation.z = side*lerpf(.18+joy*1.35,.04,stretch)
+		arm.scale.y = 1+stretch*.56
+		arm.position.y = .77+stretch*.16
+		arm.position.z = stretch*.27
+	for i in lips.size():
+		var x := (i-9)/9.0
+		var curve: float = [.006,.034,-.033,.046,-.012][emotion]
+		lips[i].position = Vector3(.076*x,1.065+curve*x*x,.349-.006*x*x)
+	for item in features:
+		var mesh: MeshInstance3D = item[0]
+		var side := signf(mesh.position.x)
+		var target: Vector3 = item[2]
+		var pos: Vector3 = item[3]
+		var roll: float = item[4]
+		match item[1]:
+			"Eye","Catchlight":
+				target.y *= [1.,.28,1.14,.72,.68][emotion]
+				if emotion==2: pos.y -= .019
+			"Brow":
+				roll += side*[0.,.2,-.55,.13,.61][emotion]
+				pos.y += [0.,.013,0.,.03,-.023][emotion]
+			"Mouth":
+				mesh.visible = emotion==1
+				target.x *= 1.62
+				target.y *= [0.31,1.18,.55,.72,.34][emotion]
+			"Cheek": target *= 1.24 if emotion in [1,3,4] else 1.
+		mesh.scale = mesh.scale.lerp(target,weight)
+		mesh.position = mesh.position.lerp(pos,weight)
+		mesh.rotation.z = lerpf(mesh.rotation.z,roll,weight)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not active or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_1,KEY_2,KEY_3,KEY_4]:
+		emote(event.keycode-KEY_1+1)
 	if event is InputEventMouseMotion:
 		turn(event.relative)
 
 
 func turn(relative: Vector2) -> void:
 	var nav := get_node_or_null("/root/Navigation")
-	var sens: float = nav.options.sensitivity if nav else 1.0
+	var sens: float = [.55,1.,1.6,2.4][nav.options.sensitivity] if nav else 1.0
 	var flip: float = -1.0 if nav and nav.options.invert else 1.0
 	rotation.y -= relative.x * .0026 * sens
 	look_x = clampf(look_x - relative.y * .0026 * sens * flip,-1.45,1.45)

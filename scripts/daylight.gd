@@ -67,6 +67,14 @@ func _ready() -> void:
 			var mat = node.get_active_material(i)
 			if mat and mat.resource_name in ["Floor","Precast","Tarmac","Cladding"]:
 				finish_surface(mat)
+			if hall_model!="" and mat:
+				if mat.resource_name in ["Safety","Steel","Navy","Grating","Alloy","Enamel"]:
+					finish_surface(mat)
+					mat.uv1_scale = Vector3.ONE*.4
+				if mat.resource_name=="Tint":
+					mat.emission_enabled = true
+					mat.emission = Color("#82c8e8")
+					mat.emission_energy_multiplier = .68
 			if mat and mat.resource_name.begins_with("Beacon"):
 				var window = mat.duplicate()
 				node.set_surface_override_material(i,window)

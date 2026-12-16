@@ -110,6 +110,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		chart.queue_redraw()
 		return
 	match event.physical_keycode:
+		KEY_1,KEY_2,KEY_3,KEY_4: portrait.emote(event.physical_keycode-KEY_1+1)
 		KEY_G:
 			if guided_design and not finished:
 				pilot.toggle(self)

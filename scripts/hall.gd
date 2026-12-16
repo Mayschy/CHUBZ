@@ -97,7 +97,7 @@ class Ring extends Control:
 
 	func _draw() -> void:
 		var center := size / 2
-		draw_arc(center,38,0,TAU,48,Color(0,0,0,.35),7.0,true)
+		if progress<=0: return
 		if progress > 0.0:
 			draw_arc(center,38,-PI/2,-PI/2 + TAU*progress,48,color,7.0,true)
 
@@ -128,6 +128,7 @@ func _ready() -> void:
 	spawn_all()
 	add_child(player)
 	player.respawn()
+	add_child(preload("res://scripts/hall_mirror.gd").new())
 	build_hud()
 	build_console_ui()
 	capture()
@@ -183,19 +184,45 @@ func build_lights() -> void:
 			light.rotation.x = -PI / 2
 			light.spot_range = 60.0
 			light.spot_angle = 52.0
-			light.light_energy = 6.0
+			light.light_energy = 4.5
+			light.shadow_enabled = z==0 and Navigation.options.shadows>0
+			light.shadow_bias = .035
 			light.spot_attenuation = .6
 			light.light_color = Color("#fff3df")
 			add_child(light)
+	var stair_light := SpotLight3D.new()
+	stair_light.position = Vector3(-18,13,14)
+	add_child(stair_light)
+	stair_light.look_at(Vector3(-12,1,6))
+	stair_light.spot_range = 28
+	stair_light.spot_angle = 43
+	stair_light.shadow_enabled = Navigation.options.shadows>0
+	stair_light.shadow_bias = .028
+	stair_light.light_energy = 9
+	stair_light.light_color = Color("#ffe4be")
 	var key := SpotLight3D.new()
-	key.position = Vector3(0,40,6)
-	key.rotation.x = deg_to_rad(-82)
+	key.position = Vector3(5,25,11)
+	key.rotation.x = deg_to_rad(-65)
 	key.spot_range = 55.0
-	key.spot_angle = 28.0
-	key.light_energy = 9.0
+	key.spot_angle = 52.0
+	key.light_energy = 14.0
+	key.shadow_bias = .025
+	key.shadow_normal_bias = .6
 	key.shadow_enabled = true
 	key.light_color = Color("#fff8ea")
 	add_child(key)
+	site.environment.fog_density = .00135
+	for x in [-26,26]:
+		var fill := SpotLight3D.new()
+		fill.position = Vector3(x,16,-5)
+		add_child(fill)
+		fill.look_at(Vector3(0,0,-8))
+		fill.light_color = Color("#91d7ff")
+		fill.light_energy = 11
+		fill.spot_range = 48
+		fill.spot_angle = 49
+		fill.shadow_enabled = Navigation.options.shadows>=2
+		fill.shadow_bias = .035
 
 
 func build_dressing() -> void:
@@ -231,7 +258,9 @@ func build_dressing() -> void:
 			var id: String = ROWS[r][i]
 			sign.text = Workshop.CATALOG[id].title
 			sign.font_size = 96
-			sign.pixel_size = .009
+			sign.pixel_size = .005
+			sign.visibility_range_end = 19
+			sign.visibility_range_end_margin = 3
 			sign.outline_size = 14
 			sign.position = Vector3(slot_x(i,0.5),(Workshop.CATALOG[id].height * K + 1.8) if r < 2 else 4.2,ROW_Z[r])
 			sign.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
@@ -278,8 +307,8 @@ func build_console_model() -> void:
 	var title := Label3D.new()
 	title.text = "ASSEMBLY CONSOLE\nStages / Launch"
 	title.font_size = 72
-	title.pixel_size = .012
-	title.position = Vector3(0,2.6,-.1)
+	title.pixel_size = .005
+	title.position = Vector3(0,2.6,-.09)
 	title.rotation.x = deg_to_rad(-14)
 	title.modulate = Color("#b8fff4")
 	desk.add_child(title)
@@ -310,6 +339,32 @@ func build_crane() -> void:
 	block.position.y = 1.0
 	block.material_override = yellow
 	hook.add_child(block)
+	var alloy := StandardMaterial3D.new()
+	alloy.albedo_color = Color("#a6bac2")
+	alloy.metallic = .72
+	for paint in [yellow,steel,alloy]:
+		site.finish_surface(paint)
+		paint.uv1_world_triplanar = false
+		paint.uv1_scale = Vector3.ONE*.65
+	for side in [-1,1]:
+		for i in 5:
+			var band := MeshInstance3D.new()
+			band.mesh = BoxMesh.new()
+			band.mesh.size = Vector3(.126,.38,.014)
+			band.position = Vector3((i-2)*.253,.69,side*.356)
+			band.rotation.z = -.48
+			band.material_override = steel
+			hook.add_child(band)
+		for radius in [.34,.19,.085]:
+			var hub := MeshInstance3D.new()
+			hub.mesh = CylinderMesh.new()
+			hub.mesh.top_radius = radius
+			hub.mesh.bottom_radius = radius
+			hub.mesh.height = .98-radius*.4
+			hub.rotation.x = PI/2
+			hub.position.y = 1.4
+			hub.material_override = yellow if radius==.19 else alloy
+			hook.add_child(hub)
 	var sheave := MeshInstance3D.new()
 	var sm := CylinderMesh.new()
 	sm.top_radius = .45
@@ -783,6 +838,10 @@ func detach(uid: int) -> bool:
 	return true
 
 
+static func pull_velocity(offset: Vector3, mass_kg: float) -> Vector3:
+	var effort := clampf(sqrt(mass_kg/55.0),0,1)
+	return (offset*lerpf(16,10,effort)).limit_length(lerpf(46,27,effort))
+
 func carry_step() -> void:
 	if not carried:
 		return
@@ -790,8 +849,7 @@ func carry_step() -> void:
 	var part: RocketPart = Workshop.CATALOG[carried.get_meta("id")]
 	var target: Vector3 = camera.global_position - camera.global_basis.z * carry_distance
 	target.y = maxf(target.y,part.height * K / 2 + .4)
-	var velocity: Vector3 = (target - carried.global_position) * 14.0
-	carried.linear_velocity = velocity.limit_length(48.0)
+	carried.linear_velocity = pull_velocity(target-carried.global_position,carried.mass)
 	carried.angular_velocity = Vector3.ZERO
 	snap_hit = best_snap(carried)
 	ghost.visible = false
@@ -908,6 +966,8 @@ func _input(event: InputEvent) -> void:
 		elif event.keycode == KEY_E and not console_open and near_console() and not on_gantry():
 			open_console()
 			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_L and not console_open:
+			Workshop.toggle_lights()
 		elif event.keycode == KEY_R and carried:
 			carried.rotation.y += PI / 2
 
@@ -1096,7 +1156,7 @@ func build_hud() -> void:
 	help_box = VBoxContainer.new()
 	help_box.position = Vector2(24,1040)
 	root.add_child(help_box)
-	var help := SetDressing.label(help_box,"WASD move   Shift run   Space jump   LMB hold: grab / pull stair   Wheel: distance   RMB hold: detach   Q/E: crane or stair   E: console   Esc: menu",20)
+	var help := SetDressing.label(help_box,"WASD move   Shift run   Space jump   LMB hold: grab / pull stair   Wheel: distance   RMB hold: detach   Q/E: crane or stair   E: console   1-4: emotions   Esc: menu",20)
 	help.add_theme_color_override("font_outline_color",Color.BLACK)
 	help.add_theme_constant_override("outline_size",5)
 

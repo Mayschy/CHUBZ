@@ -2,6 +2,10 @@ extends SubViewport
 
 # Eye height, mouth width, mouth height, brow tilt, head roll, lift.
 const POSES = {
+	"LAUGH": [.22,1.58,1.38,.22,.11,.056],
+	"SAD": [1.12,.8,.42,-.49,-.18,-.025],
+	"JOY": [.73,1.68,1.2,.35,.13,.084],
+	"ANGRY": [.55,1.31,.28,.69,-.04,.018],
 	"AWE": [1.32,.68,1.35,.17,.13,.054],
 	"ORBIT": [.72,1.55,1.15,.42,-.22,.085],
 	"RELIEF": [.53,1.26,.55,.18,-.045,.02],
@@ -17,6 +21,8 @@ const POSES = {
 var space_time := 0.0
 var orbit_time := 0.0
 var stable := false
+var manual := ""
+var manual_time := 0.0
 var landed := false
 var separation := 0.0
 var hands := []
@@ -89,6 +95,10 @@ func _ready() -> void:
 	room.add_child(camera)
 
 
+func emote(index: int):
+	manual = ["LAUGH","SAD","JOY","ANGRY"][index-1]
+	manual_time = 3.2
+
 func react(body: RocketBody, flying: bool, delta: float) -> void:
 	var weight := 1.0-exp(-9*delta)
 	spin = lerpf(spin,body.angular_velocity.length(),weight)
@@ -133,6 +143,9 @@ func react(body: RocketBody, flying: bool, delta: float) -> void:
 			next = "ZERO_G"
 		elif body.delivered_thrust > 0:
 			next = "EXCITED"
+	manual_time = maxf(0,manual_time-delta)
+	if manual_time>0 and not body.broken and not landed:
+		next = manual
 	held += delta
 	if next != mood and (held > .55 or next == "CRASH"):
 		mood = next
@@ -150,10 +163,10 @@ func animate(delta: float) -> void:
 	suit.scale.y = 1+.007*sin(time*2.7)
 	for hand in hands:
 		var rest: Vector3 = hand[1]
-		var lift := .085 if mood in ["EXCITED","SCARED","ORBIT","AWE"] else .0
+		var lift := .085 if mood in ["EXCITED","SCARED","ORBIT","AWE","JOY","LAUGH"] else .0
 		hand[0].position = hand[0].position.lerp(rest+Vector3.UP*(lift+.009*sin(time*3+rest.x)),w)
 	var blink := smoothstep(.0,.09,absf(fmod(time,3.8)-1.9))
-	var happy := mood in ["EXCITED","ZERO_G","ORBIT","RELIEF"]
+	var happy := mood in ["EXCITED","ZERO_G","ORBIT","RELIEF","JOY"]
 	smile.scale = smile.scale.lerp(Vector3.ONE if happy else Vector3.ONE*.002,w)
 	for feature in features:
 		var mesh: MeshInstance3D = feature[0]
