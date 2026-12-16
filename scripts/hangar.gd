@@ -2,64 +2,308 @@ extends Node3D
 
 const PIP = preload("res://assets/models/pip.glb")
 
-var preview: Node3D
-var camera := Camera3D.new()
-var readout: Label
-var add_tank: Button
-var remove_tank: Button
+var camera := preload("res://scripts/free_camera.gd").new()
+var preview := Node3D.new()
+var selected := -1
+var dragging := false
+var plane: Plane
+var offset: Vector3
+var before: Array
+var history := []
+var future := []
+var info: Label
+var status: Label
+var launch: Button
+var highlight := StandardMaterial3D.new()
 
 
 func _ready() -> void:
 	SetDressing.sky(self, true)
-	SetDressing.ground(self, 34, Color("#354958"))
-	SetDressing.box(self, Vector3(30, 13, 0.4), Vector3(0, 6, -6), Color("#263c4b"))
-	for index in range(-4, 5):
-		SetDressing.box(self, Vector3(0.17, 13, 0.65),
-			Vector3(index * 3, 6, -5.7), Color("#536d77"))
-	SetDressing.box(self, Vector3(4, 0.2, 4), Vector3(1.7, 0.1, 0), Color("#53676f"))
-	for side in [-1, 1]:
-		SetDressing.box(self, Vector3(0.12, 0.02, 4.1),
-			Vector3(1.7 + side * 2, 0.21, 0), Color("#db8e43"))
+	SetDressing.ground(self, 80, Color("#374951"))
+	for i in range(-10, 11):
+		SetDressing.box(self, Vector3(.018,.006,44), Vector3(i*2,0,0), Color("#1c3038"))
+		SetDressing.box(self, Vector3(44,.006,.018), Vector3(0,0,i*2), Color("#1c3038"))
+	for side in [-1,1]:
+		SetDressing.box(self, Vector3(.09,.01,18), Vector3(side*3,0,0), Color("#e9a646"))
+		SetDressing.box(self, Vector3(.4,22,32), Vector3(side*16,10,0), Color("#425663"))
+	for i in range(-5,6):
+		SetDressing.box(self, Vector3(2.98,22,.3), Vector3(i*3,10,-10), Color("#304550"))
+		SetDressing.box(self, Vector3(.18,22,.6), Vector3(i*3,10,-10), Color("#536d77"))
+		SetDressing.box(self, Vector3(2.5,.18,.4), Vector3(i*3,5,-9.6), Color("#c4efff"))
+	for x in [-4,4]:
+		var light := OmniLight3D.new()
+		light.position = Vector3(x,5,2)
+		light.omni_range = 14
+		light.light_energy = 2.4
+		light.light_color = Color("#d3f6ff") if x < 0 else Color("#ffdfbb")
+		add_child(light)
 	var pip := PIP.instantiate() as Node3D
-	pip.position = Vector3(3.35, 0, 2.15)
+	pip.position = Vector3(2.1,0,.7)
 	add_child(pip)
 	add_child(camera)
-
-	var rows := SetDressing.console(self, Vector2(48, 48))
-	SetDressing.label(rows, "CHUBZ  /  WORKSHOP", 36)
-	SetDressing.label(rows, "Scout Capsule  ·  Feed Tank  ·  Copperbell", 23)
-	readout = SetDressing.label(rows, "", 25)
-	add_tank = SetDressing.button(rows, "Add tank", _change_tanks.bind(1))
-	remove_tank = SetDressing.button(rows, "Remove tank", _change_tanks.bind(-1))
-	SetDressing.button(rows, "Go to launch pad", _launch)
-	_rebuild()
-
-
-func _change_tanks(amount: int) -> void:
-	Workshop.tank_count = clampi(Workshop.tank_count + amount, 0, Workshop.MAX_TANKS)
-	_rebuild()
-
-
-func _rebuild() -> void:
-	if is_instance_valid(preview):
-		remove_child(preview)
-		preview.queue_free()
-	preview = Node3D.new()
-	preview.position = Vector3(1.7, 0.21, 0)
+	camera.fov = 52
 	add_child(preview)
-	var stack := RocketStack.new(Workshop.tank_count)
-	stack.assemble(preview, false)
-	camera.position = Vector3(6, stack.height * 0.52 + 1.2, maxf(8, stack.height * 1.35))
-	camera.look_at(Vector3(-0.2, stack.height * 0.5, 0))
-	var wet_mass := stack.dry_mass + stack.fuel_capacity
-	var twr := RocketStack.ENGINE.thrust / (wet_mass * RocketForces.STANDARD_GRAVITY)
-	readout.text = "Tanks    %d\nWet mass    %.0f kg\nFuel    %.0f kg\nCenter of mass    %.2f m\nMax thrust    %.0f kN\nThrust / weight    %.2f" % [
-		Workshop.tank_count, wet_mass, stack.fuel_capacity, stack.center_y(stack.fuel_capacity),
-		RocketStack.ENGINE.thrust / 1000.0, twr if stack.fuel_capacity > 0 else 0.0
-	]
-	add_tank.disabled = Workshop.tank_count == Workshop.MAX_TANKS
-	remove_tank.disabled = Workshop.tank_count == 0
+	highlight.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	highlight.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	highlight.albedo_color = Color(0.1,.95,.9,.29)
+	var rows := SetDressing.console(self, Vector2(32,32))
+	SetDressing.label(rows, "CHUBZ   /   WORKSHOP", 30)
+	for id in ["capsule","tank","engine"]:
+		SetDressing.button(rows, "+   " + Workshop.CATALOG[id].title, add_part.bind(id))
+	info = SetDressing.label(rows, "", 22)
+	for pair in [[["Rotate  R",rotate_part],["Delete",remove_part]],
+			[["Undo",undo],["Redo",redo]],[["Save",save_design],["Load",load_design]]]:
+		var line := HBoxContainer.new()
+		rows.add_child(line)
+		for action in pair:
+			var button := SetDressing.button(line,action[0],action[1])
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status = SetDressing.label(rows, "", 20)
+	launch = SetDressing.button(rows, "Go to launch pad", _launch)
+	SetDressing.label(rows,"Drag to snap   /   F focus\nRMB look   /   WASD move\nQ E height   /   Shift boost\nWheel speed   /   Ctrl Z / Y",19)
+	rebuild()
+	focus()
+	camera.position = camera.destination
+	camera.rotation = camera.angles
+
+
+func rebuild() -> void:
+	for child in preview.get_children():
+		preview.remove_child(child)
+		child.queue_free()
+	for entry in Workshop.layout:
+		var part := Workshop.part(entry)
+		var body := StaticBody3D.new()
+		body.collision_layer = 2
+		body.position = entry.pos
+		body.rotation.y = entry.turn * PI / 2
+		body.add_child(part.model.instantiate())
+		var shape := CylinderShape3D.new()
+		shape.height = part.height
+		shape.radius = part.radius
+		var collider := CollisionShape3D.new()
+		collider.shape = shape
+		body.add_child(collider)
+		preview.add_child(body)
+	select_part(selected)
+
+
+func select_part(index: int) -> void:
+	selected = index
+	for body in preview.get_children():
+		for mesh in body.find_children("*","MeshInstance3D",true,false):
+			mesh.material_overlay = highlight if body.get_index() == selected else null
+	refresh()
+
+
+func refresh() -> void:
+	var mass := 0.0
+	var fuel := 0.0
+	var thrust := 0.0
+	var moment := Vector3.ZERO
+	for entry in Workshop.layout:
+		var part := Workshop.part(entry)
+		var wet := part.dry_mass + part.propellant
+		moment += entry.pos * wet
+		mass += wet
+		fuel += part.propellant
+		thrust += part.thrust
+	var center := moment / mass if mass > 0 else Vector3.ZERO
+	var twr := thrust / (mass * RocketForces.STANDARD_GRAVITY) if fuel else 0.0
+	info.text = "%s\nMass   %.0f kg    Fuel   %.0f kg\nCoM   %.2f / %.2f / %.2f m\nThrust   %.1f kN    TWR   %.2f" % [
+		Workshop.part(Workshop.layout[selected]).title if selected >= 0 else "All parts",
+		mass,fuel,center.x,center.y,center.z,thrust/1000,twr]
+	launch.disabled = dragging or not Workshop.valid()
+	status.text = "Connect engine, tank(s), capsule" if launch.disabled else "Ready" if twr > 1 else "Too heavy for lift-off"
+	status.modulate = Color("#ffc574") if launch.disabled or twr <= 1 else Color("#81ead8")
+
+
+func record(snapshot: Array) -> void:
+	if snapshot != Workshop.layout:
+		history.append(snapshot)
+		future.clear()
+
+
+func add_part(id: String) -> void:
+	var old := Workshop.layout.duplicate(true)
+	var pos := camera.position - camera.basis.z * 4 + camera.basis.x * 1.55
+	pos.y = maxf(pos.y,1)
+	Workshop.layout.append(Workshop.item(id,pos))
+	selected = Workshop.layout.size()-1
+	record(old)
+	rebuild()
+
+
+func rotate_part() -> void:
+	if selected >= 0:
+		var old := Workshop.layout.duplicate(true)
+		var entry: Dictionary = Workshop.layout[selected]
+		entry.turn = (entry.turn + 1) % 4
+		record(old)
+		rebuild()
+
+
+func remove_part() -> void:
+	if selected >= 0:
+		var old := Workshop.layout.duplicate(true)
+		Workshop.layout.remove_at(selected)
+		selected = -1
+		record(old)
+		rebuild()
+
+
+func restore(source: Array, target: Array) -> void:
+	if source.is_empty():
+		return
+	target.append(Workshop.layout)
+	Workshop.layout = source.pop_back()
+	selected = -1
+	rebuild()
+
+
+func undo() -> void:
+	restore(history,future)
+
+
+func redo() -> void:
+	restore(future,history)
+
+
+func save_design(path := Workshop.SAVE) -> void:
+	var file := FileAccess.open(path + ".tmp", FileAccess.WRITE)
+	status.text = "Save failed"
+	if file:
+		file.store_string(Workshop.encode())
+		file.flush()
+		var result := file.get_error()
+		file.close()
+		if result == OK and DirAccess.rename_absolute(path + ".tmp",path) == OK:
+			status.text = "Design saved"
+
+
+func load_design(path := Workshop.SAVE) -> void:
+	var old := Workshop.layout
+	if not FileAccess.file_exists(path) or not Workshop.decode(FileAccess.get_file_as_string(path)):
+		status.text = "Missing or invalid design"
+		return
+	record(old)
+	selected = -1
+	rebuild()
+	focus()
+
+
+func focus() -> void:
+	if selected >= 0:
+		var entry: Dictionary = Workshop.layout[selected]
+		camera.focus(entry.pos,Workshop.part(entry).height * .8)
+		return
+	var bounds := AABB(Vector3.ZERO,Vector3.ZERO)
+	if not Workshop.layout.is_empty():
+		bounds.position = Workshop.layout[0].pos
+	for entry in Workshop.layout:
+		bounds = bounds.expand(entry.pos + Vector3.UP * Workshop.part(entry).height / 2)
+		bounds = bounds.expand(entry.pos - Vector3.UP * Workshop.part(entry).height / 2)
+	camera.focus(bounds.get_center(),maxf(2.5,bounds.size.length() * .57))
+
+
+func snap(pos: Vector3, mouse: Vector2) -> Vector3:
+	var moving: Dictionary = Workshop.layout[selected]
+	var best := 84.0
+	var result := pos
+	for i in Workshop.layout.size():
+		if i == selected:
+			continue
+		var fixed: Dictionary = Workshop.layout[i]
+		for above in [true,false]:
+			var lower: Dictionary = fixed if above else moving
+			var upper: Dictionary = moving if above else fixed
+			if lower.id == "capsule" or upper.id == "engine":
+				continue
+			var distance := (Workshop.part(lower).height + Workshop.part(upper).height) / 2
+			var candidate: Vector3 = fixed.pos + Vector3.UP * distance * (1 if above else -1)
+			if candidate.y < Workshop.part(moving).height / 2 - .001 or camera.is_position_behind(candidate):
+				continue
+			var gap := camera.unproject_position(candidate - offset).distance_to(mouse)
+			if gap < best and free_at(candidate):
+				best = gap
+				result = candidate
+	return result
+
+
+func free_at(pos: Vector3) -> bool:
+	var moving := Workshop.part(Workshop.layout[selected])
+	for i in Workshop.layout.size():
+		if i == selected:
+			continue
+		var entry: Dictionary = Workshop.layout[i]
+		var other := Workshop.part(entry)
+		var delta: Vector3 = pos - entry.pos
+		if absf(delta.y) < (moving.height + other.height)/2 - .001 and Vector2(delta.x,delta.z).length() < moving.radius + other.radius:
+			return false
+	return true
+
+
+func _input(event: InputEvent) -> void:
+	if camera.looking:
+		camera.handle(event)
+		get_viewport().set_input_as_handled()
+	elif dragging:
+		if event is InputEventMouseMotion:
+			var hit = plane.intersects_ray(camera.project_ray_origin(event.position),camera.project_ray_normal(event.position))
+			if hit != null:
+				var pos: Vector3 = hit + offset
+				pos.y = maxf(pos.y,Workshop.part(Workshop.layout[selected]).height / 2)
+				pos = snap(pos,event.position)
+				Workshop.layout[selected].pos = pos
+				preview.get_child(selected).position = pos
+				refresh()
+		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+			finish_drag(false)
+		elif event is InputEventKey and event.keycode == KEY_ESCAPE:
+			finish_drag(true)
+		get_viewport().set_input_as_handled()
+
+
+func finish_drag(cancel: bool) -> void:
+	dragging = false
+	camera.set_process(true)
+	if cancel:
+		Workshop.layout = before
+		rebuild()
+	else:
+		record(before)
+		refresh()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT and dragging:
+		finish_drag(true)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	camera.handle(event)
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		var origin := camera.project_ray_origin(event.position)
+		var ray := PhysicsRayQueryParameters3D.create(origin, origin + camera.project_ray_normal(event.position)*500,2)
+		var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+		select_part(-1 if hit.is_empty() else hit.collider.get_index())
+		if selected >= 0:
+			plane = Plane(camera.basis.z,hit.position)
+			offset = Workshop.layout[selected].pos - hit.position
+			before = Workshop.layout.duplicate(true)
+			dragging = true
+			camera.set_process(false)
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.physical_keycode:
+			KEY_F: focus()
+			KEY_DELETE: remove_part()
+			KEY_R: rotate_part()
+			KEY_Z:
+				if event.ctrl_pressed: undo()
+			KEY_Y:
+				if event.ctrl_pressed: redo()
 
 
 func _launch() -> void:
-	get_tree().change_scene_to_file("res://scenes/launch.tscn")
+	if Workshop.valid() and not dragging:
+		get_tree().change_scene_to_file("res://scenes/launch.tscn")

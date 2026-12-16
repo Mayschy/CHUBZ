@@ -20,7 +20,7 @@ func _ready() -> void:
 	rocket = RocketBody.new()
 	rocket.position.y = 0.02
 	rocket.freeze = true
-	rocket.configure(RocketStack.new(Workshop.tank_count))
+	rocket.configure(Workshop.flight_stack())
 	add_child(rocket)
 	_make_flame()
 	add_child(camera)
@@ -60,7 +60,7 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	_follow_camera(1.0 - exp(-8.0 * delta))
 	flame.visible = rocket.delivered_thrust > 0.0
-	flame.scale.y = maxf(0.01, rocket.delivered_thrust / RocketStack.ENGINE.thrust)
+	flame.get_parent().scale.y = maxf(0.01, rocket.delivered_thrust / RocketStack.ENGINE.thrust)
 	var altitude := maxf(rocket.position.y, 0)
 	var speed := rocket.linear_velocity.length()
 	telemetry.text = "Altitude    %7.1f m\nSpeed       %7.1f m/s\nFuel        %7.1f kg\nThrottle    %7.0f %%\nStability   %s" % [

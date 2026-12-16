@@ -6,6 +6,7 @@ const TANK = preload("res://data/parts/tank.tres")
 const ENGINE = preload("res://data/parts/engine.tres")
 
 var parts: Array[RocketPart] = []
+var turns: Array[int] = []
 var centers: Array[float] = []
 var height := 0.0
 var dry_mass := 0.0
@@ -38,6 +39,8 @@ func assemble(parent: Node3D, collidable: bool) -> void:
 		var part := parts[index]
 		var model := part.model.instantiate() as Node3D
 		model.position.y = centers[index]
+		if not turns.is_empty():
+			model.rotation.y = turns[index] * PI / 2
 		parent.add_child(model)
 		if collidable:
 			var shape := CylinderShape3D.new()

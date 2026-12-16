@@ -21,7 +21,7 @@ static func sky(parent: Node3D, indoor: bool) -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48, -32, 0)
 	sun.light_color = Color("#fff1d6")
-	sun.light_energy = 1.25
+	sun.light_energy = 0.72 if indoor else 1.25
 	sun.shadow_enabled = true
 	parent.add_child(sun)
 
@@ -34,7 +34,8 @@ static func box(parent: Node3D, dimensions: Vector3, origin: Vector3, color: Col
 	panel.position = origin
 	var paint := StandardMaterial3D.new()
 	paint.albedo_color = color
-	paint.roughness = 0.72
+	paint.roughness = 0.44
+	paint.metallic = 0.21
 	panel.material_override = paint
 	parent.add_child(panel)
 
@@ -83,8 +84,9 @@ static func label(rows: VBoxContainer, title: String, size: int) -> Label:
 	return field
 
 
-static func button(rows: VBoxContainer, title: String, action: Callable) -> Button:
+static func button(rows: BoxContainer, title: String, action: Callable) -> Button:
 	var control := Button.new()
+	control.focus_mode = Control.FOCUS_NONE
 	control.text = title
 	control.add_theme_font_size_override("font_size", 23)
 	control.custom_minimum_size.y = 43
