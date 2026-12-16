@@ -32,10 +32,11 @@ func _ready():
 
 func update_panel(delta: float):
 	var b: RocketBody = flight.rocket
-	height = b.position.y
+	up = b.up()
+	height = b.altitude()
 	altitude = lerpf(altitude,height,1-exp(-25*delta))
 	density = 1.225*exp(-height/8500)
-	load_g = 1 if b.freeze or b.on_ground else (b.basis.y*b.delivered_thrust+RocketForces.drag(b.linear_velocity,height,.75)).length()/b.mass/9.81
+	load_g = 1 if b.freeze or b.on_ground else b.proper_g
 	var pose := b.get_global_transform_interpolated().basis.orthonormalized()
 	var east := Vector3.FORWARD.cross(up).normalized()
 	if east.is_zero_approx():

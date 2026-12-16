@@ -4,6 +4,16 @@ extends RigidBody3D
 signal shattered
 
 @export var crash_speed := 12.0
+var world := preload("res://scripts/flight/world.gd").new()
+var residual := Vector3.ZERO
+var proper_g := 0.0
+
+func altitude() -> float:
+	return world.altitude(position)
+
+func up() -> Vector3:
+	return world.radial(position).normalized()
+
 var broken := false
 var incoming := Vector3.ZERO
 var incoming_spin := Vector3.ZERO
@@ -23,6 +33,7 @@ var delivered_thrust := 0.0
 
 
 func configure(design: RocketStack) -> void:
+	gravity_scale = 0
 	max_contacts_reported = 8
 	stack = design
 	fuel = stack.fuel_capacity
@@ -68,6 +79,12 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			return
 	incoming = state.linear_velocity
 	incoming_spin = state.angular_velocity
+	# Compensated kick before Jolt drifts the local position.
+	var dv := world.gravity(state.transform.origin)*state.step+residual
+	var initial := state.linear_velocity
+	state.linear_velocity = initial+dv
+	residual = dv-(state.linear_velocity-initial)
+	var height := world.altitude(state.transform.origin)
 	recovery.step(self,state)
 	if recovery.damaged:
 		broken = true
@@ -98,11 +115,13 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			area = 1.65
 		if part.id in ["wing","fin"]:
 			fins += .34 if part.id=="wing" else .13
-	state.apply_central_force(RocketForces.drag(state.linear_velocity,state.transform.origin.y,area+fins*.2))
+	var drag := RocketForces.drag(state.linear_velocity,height,area+fins*.2)
+	state.apply_central_force(drag)
+	proper_g = (drag+state.transform.basis.y*delivered_thrust+recovery.braking).length()/mass/RocketForces.STANDARD_GRAVITY
 	if fins>0:
 		var axis := state.transform.basis.y
 		var airflow := state.linear_velocity.normalized()
-		var q := RocketForces.drag(state.linear_velocity,state.transform.origin.y,fins).length()
+		var q := RocketForces.drag(state.linear_velocity,height,fins).length()
 		state.apply_torque((axis.cross(airflow)*axis.dot(airflow)-state.angular_velocity*.3)*q)
 	state.apply_torque(state.transform.basis * steering * mass * 2.5)
 	if controlled and stabilization:

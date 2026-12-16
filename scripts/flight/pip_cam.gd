@@ -86,7 +86,7 @@ func _ready() -> void:
 func react(body: RocketBody, flying: bool, delta: float) -> void:
 	var weight := 1.0-exp(-9*delta)
 	spin = lerpf(spin,body.angular_velocity.length(),weight)
-	var drag := RocketForces.drag(body.linear_velocity,body.position.y,.75)
+	var drag := RocketForces.drag(body.linear_velocity,body.altitude(),.75)
 	var force := body.basis.y * body.delivered_thrust + drag
 	load_g = lerpf(load_g,force.length() / (body.mass*9.80665),weight)
 	var next := "IDLE"
@@ -105,15 +105,15 @@ func react(body: RocketBody, flying: bool, delta: float) -> void:
 			next = "NO_FUEL"
 		elif separation>0:
 			next = "EXCITED"
-		elif spin > 1.35 or body.linear_velocity.y < -15:
+		elif spin > 1.35 or body.linear_velocity.dot(body.up()) < -15:
 			next = "SCARED"
 		elif load_g > 2.45:
 			next = "HIGH_G"
 		elif body.fuel <= 0 and body.stack.fuel_capacity>0:
 			next = "NO_FUEL"
-		elif spin > .48 or body.basis.y.y < .8:
+		elif spin > .48 or body.basis.y.dot(body.up()) < .8:
 			next = "NERVOUS"
-		elif body.position.y > 3 and load_g < .16:
+		elif body.altitude() > 3 and load_g < .16:
 			next = "ZERO_G"
 		elif body.delivered_thrust > 0:
 			next = "EXCITED"

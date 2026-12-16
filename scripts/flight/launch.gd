@@ -1,5 +1,7 @@
 extends Node3D
 
+var world := preload("res://scripts/flight/world.gd").new()
+var site: WorldEnvironment
 var rocket: RocketBody
 var camera := Camera3D.new()
 var hud := preload("res://scripts/flight/instruments.gd").new()
@@ -29,10 +31,12 @@ var launched := false
 
 func _ready() -> void:
 	SetDressing.sky(self, false)
+	site = get_child(0) as WorldEnvironment
 	SetDressing.ground(self,4000,Color("#6d824d"))
 	rocket = RocketBody.new()
 	rocket.position.y = 0.02
 	rocket.freeze = true
+	rocket.world = world
 	rocket.configure(Workshop.flight_stack())
 	add_child(rocket)
 	rocket.reset_physics_interpolation()
@@ -93,13 +97,26 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var step := world.shift(rocket.position)
+	if not step.is_zero_approx():
+		for node in get_children():
+			if node is Node3D:
+				node.position -= step
+				node.reset_physics_interpolation()
+		for node in site.get_children():
+			if node is Node3D:
+				node.position -= step
+		camera_target -= step
+	for piece in debris:
+		if is_instance_valid(piece):
+			piece.apply_central_force(world.gravity(piece.position)*piece.mass)
 	if not launched or rocket.broken or finished:
 		return
 	duration += delta
-	ceiling = maxf(ceiling,rocket.position.y)
+	ceiling = maxf(ceiling,rocket.altitude())
 	peak = maxf(peak,rocket.linear_velocity.length())
 	if ceiling>1 and rocket.on_ground:
-		_finish(rocket.touchdown<=9 and rocket.basis.y.y>.78 and not rocket.recovery.damaged)
+		_finish(rocket.touchdown<=9 and rocket.basis.y.dot(rocket.up())>.78 and not rocket.recovery.damaged)
 		return
 	throttle_command = clampf(throttle_command + delta * _axis(KEY_SHIFT, KEY_CTRL), 0.0, 1.0)
 	rocket.throttle = throttle_command
@@ -199,6 +216,7 @@ func separate(cuts: Array) -> void:
 	for rows in groups:
 		var body := RocketBody.new()
 		var stack := RocketStack.from_rows(rows,Workshop.CATALOG)
+		body.world = world
 		body.configure(stack)
 		body.fuel = stack.fuel_capacity*fraction
 		body._update_mass()
@@ -304,7 +322,7 @@ func _follow_camera(weight: float) -> void:
 	var desired := (maxf(8.7,rocket.stack.height*1.48)+rocket.recovery.inflation*10)*zoom
 	distance = maxf(rocket.stack.height*.55+1.4,lerpf(distance,desired,weight))
 	camera.position = camera_target+offset*distance
-	camera.position += up*maxf(0,.6-camera.position.y)
+	camera.position += up*maxf(0,.6-world.altitude(camera.position))
 	camera.look_at(camera_target,up)
 
 
@@ -357,6 +375,7 @@ func _crash(body: RocketBody) -> void:
 		piece.physics_material_override = PhysicsMaterial.new()
 		piece.physics_material_override.friction = .12
 		piece.physics_material_override.bounce = .13
+		piece.gravity_scale = 0
 		piece.mass = part.dry_mass + part.propellant * body.fuel / maxf(1,stack.fuel_capacity)
 		var model := part.model.instantiate() as Node3D
 		model.rotation.y = stack.turns[i] * PI/2

@@ -30,10 +30,15 @@ func arm() -> void:
 		chute_state = "Armed"
 
 
+var vertical := Vector3.UP
+var braking := Vector3.ZERO
+
 func step(body: RocketBody, state: PhysicsDirectBodyState3D) -> void:
 	var stack := body.stack
 	var velocity := state.linear_velocity
-	var altitude := maxf(state.transform.origin.y, 0)
+	braking = Vector3.ZERO
+	vertical = body.up()
+	var altitude := maxf(body.altitude(),0)
 	var density := RocketForces.SEA_LEVEL_DENSITY * exp(-altitude / RocketForces.SCALE_HEIGHT)
 	var q := .5 * density * velocity.length_squared()
 	var chute := -1
@@ -58,7 +63,7 @@ func step(body: RocketBody, state: PhysicsDirectBodyState3D) -> void:
 func _recover(state: PhysicsDirectBodyState3D, density: float, q: float) -> void:
 	var velocity := state.linear_velocity
 	var safe := density > .05 and q <= LIMIT_PA and velocity.length() <= 110
-	if chute_state == "Armed" and safe and velocity.y < -1:
+	if chute_state == "Armed" and safe and velocity.dot(vertical) < -1:
 		chute_state = "Deploying"
 	if chute_state in ["Deploying", "Deployed"]:
 		if q > LIMIT_PA * 1.5 or heat > 600:
@@ -71,10 +76,11 @@ func _recover(state: PhysicsDirectBodyState3D, density: float, q: float) -> void
 			var area := AREA * smoothstep(.08, 1, inflation)
 			# Cap one tick's braking impulse to prevent a reversal at low tick rates.
 			var force := minf(q * area, .65 * velocity.length() / (state.inverse_mass * state.step))
-			state.apply_central_force(-velocity.normalized() * force)
+			braking = -velocity.normalized()*force
+			state.apply_central_force(braking)
 			var axis := state.transform.basis.y
-			var tilt := axis.cross(Vector3.UP)
-			if axis.y < -.999:
+			var tilt := axis.cross(vertical)
+			if axis.dot(vertical) < -.999:
 				tilt = state.transform.basis.x
 			var correction := tilt * 14 - state.angular_velocity * 6
 			state.apply_torque(correction * inflation / state.inverse_mass)

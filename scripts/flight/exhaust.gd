@@ -82,6 +82,9 @@ func drive(thrust: float, delta: float) -> void:
 	var quality: float = .28+.24*settings.options.particles
 	jet.amount_ratio = power*quality
 	jet.speed_scale = .42 + power*.58
-	steam.global_position = Vector3(global_position.x,.1,global_position.z)
-	steam.emitting = power > .05 and global_position.y < 3 and global_basis.y.y > .6
-	steam.amount_ratio = quality * power * clampf(1-global_position.y/3,0,1)
+	var body := get_parent() as RocketBody
+	var h := body.world.altitude(global_position) if body else global_position.y
+	var up := body.up() if body else Vector3.UP
+	steam.global_position = global_position-up*(h-.1)
+	steam.emitting = power > .05 and h < 3 and global_basis.y.dot(up) > .6
+	steam.amount_ratio = quality * power * clampf(1-h/3,0,1)

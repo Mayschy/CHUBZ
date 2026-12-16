@@ -1,0 +1,8 @@
+[gd_resource type="Resource" format=3]
+
+[resource]
+metadata/radius = 300000.0
+metadata/gravity = 9.81
+metadata/air_top = 60000.0
+metadata/scale_height = 8500.0
+metadata/layers = PackedFloat64Array(10000, 25000, 45000)
