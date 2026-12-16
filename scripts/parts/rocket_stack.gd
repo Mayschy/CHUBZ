@@ -7,19 +7,48 @@ const ENGINE = preload("res://data/parts/engine.tres")
 
 var parts: Array[RocketPart] = []
 var turns: Array[int] = []
+var entries := []
+var positions: Array[Vector3] = []
+var origin := Vector3.ZERO
 var centers: Array[float] = []
 var height := 0.0
 var dry_mass := 0.0
 var fuel_capacity := 0.0
 
 
+static func from_rows(rows: Array,catalog: Dictionary) -> RocketStack:
+	var stack := RocketStack.new(-1)
+	stack.entries = rows
+	stack.origin = rows[0].pos
+	for row in rows:
+		var spec: RocketPart = catalog[row.id]
+		stack.origin.y = minf(stack.origin.y,row.pos.y-spec.height/2)
+		if row.id=="capsule":
+			stack.origin.x = row.pos.x
+			stack.origin.z = row.pos.z
+	for row in rows:
+		var spec: RocketPart = catalog[row.id]
+		stack.parts.append(spec)
+		stack.turns.append(row.turn)
+		var pos: Vector3 = row.pos-stack.origin
+		stack.positions.append(pos)
+		stack.centers.append(pos.y)
+		stack.height = maxf(stack.height,pos.y+spec.height/2)
+		stack.dry_mass += spec.dry_mass
+		stack.fuel_capacity += spec.propellant
+	return stack
+
+
 func _init(tanks: int) -> void:
+	if tanks < 0:
+		return
 	parts.append(ENGINE)
 	for index in tanks:
 		parts.append(TANK)
 	parts.append(CAPSULE)
 	for part in parts:
 		centers.append(height - part.attachment_y(false))
+		positions.append(Vector3.UP*centers.back())
 		height += part.attachment_y(true) - part.attachment_y(false)
 		dry_mass += part.dry_mass
 		fuel_capacity += part.propellant
@@ -38,7 +67,9 @@ func assemble(parent: Node3D, collidable: bool) -> void:
 	for index in parts.size():
 		var part := parts[index]
 		var model := part.model.instantiate() as Node3D
-		model.position.y = centers[index]
+		model.position = positions[index]
+		if not entries.is_empty():
+			model.set_meta("part_uid",entries[index].uid)
 		if not turns.is_empty():
 			model.rotation.y = turns[index] * PI / 2
 		parent.add_child(model)
@@ -48,5 +79,5 @@ func assemble(parent: Node3D, collidable: bool) -> void:
 			shape.radius = part.radius
 			var collider := CollisionShape3D.new()
 			collider.shape = shape
-			collider.position.y = centers[index]
+			collider.position = positions[index]
 			parent.add_child(collider)

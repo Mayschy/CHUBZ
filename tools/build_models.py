@@ -15,7 +15,6 @@ bpy.ops.object.delete(use_global=False)
 def material(name, color, metal, rough, alpha=1):
     mat = bpy.data.materials.new(name)
     mat.diffuse_color = (*color, alpha)
-    mat.use_nodes = True
     shader = mat.node_tree.nodes.get("Principled BSDF")
     for key, value in {
         "Base Color": (*color, 1), "Metallic": metal,
@@ -54,7 +53,8 @@ def tube(name, z, lower, upper, depth, mat, x=0, y=0):
     return obj
 
 def ball(name, center, scale, mat):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=40, ring_count=24, location=center)
+    segments = 48 if max(scale) > .3 else 24 if max(scale) > .06 else 16
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=segments, ring_count=segments//2, location=center)
     obj = finish(name, mat)
     obj.scale = scale
     return obj
@@ -71,12 +71,22 @@ def export(name, build):
             old.objects.unlink(obj)
         group.objects.link(obj)
         obj.select_set(True)
-    bpy.ops.export_scene.gltf(
-        filepath=str(MODELS / f"{name}.glb"), use_selection=True, export_apply=True
-    )
+    # Batch static geometry for the runtime while keeping the original modifiers editable.
+    if name != "pip":
+        bpy.ops.object.duplicate()
+        bpy.context.view_layer.objects.active = min(bpy.context.selected_objects, key=lambda obj: obj.name)
+        bpy.ops.object.convert(target="MESH")
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+        bpy.ops.object.join()
+        bpy.context.object.name = name + " mesh"
+    pending = SOURCE / f"{name}.pending.glb"
+    bpy.ops.export_scene.gltf(filepath=str(pending), use_selection=True, export_apply=True)
+    pending.replace(MODELS / f"{name}.glb")
+    if name != "pip":
+        bpy.ops.object.delete(use_global=False)
 
 def ring(name, z, radius, thickness, mat, x=0, y=0):
-    bpy.ops.mesh.primitive_torus_add(major_segments=40, minor_segments=10,
+    bpy.ops.mesh.primitive_torus_add(major_segments=40 if radius > .25 else 24, minor_segments=8,
         major_radius=radius, minor_radius=thickness, location=(x,y,z))
     return finish(name, mat)
 
@@ -102,7 +112,7 @@ def panel(name, pos, size, mat, radius=.02):
     bpy.ops.object.transform_apply(location=False,rotation=False,scale=True)
     bevel = obj.modifiers.new("Rolled edge","BEVEL")
     bevel.width = radius
-    bevel.segments = 4
+    bevel.segments = 2 if radius < .016 else 4
     obj.modifiers.new("Face normals","WEIGHTED_NORMAL")
     return obj
 
@@ -126,6 +136,10 @@ def shell(name, profile, mat, depth=1):
     return obj
 
 def capsule():
+    ring("Upper seam",.347,.435,.009,metal)
+    for side in (-1,1):
+        panel("Window rail",(side*.326,-.477,.123),(.028,.073,.29),edge).rotation_euler.x=-.3
+        panel("Hatch grip",(side*.251,-.572,-.25),(.044,.075,.137),copper).rotation_euler.x=-.3
     for name,y,w,h,mat in [("Porthole",- .481,.67,.36,metal),
                            ("Seal",-.502,.625,.32,rubber),
                            ("Canopy",-.52,.563,.263,window)]:
@@ -153,6 +167,12 @@ def capsule():
     tube("Service line", -.1, .035, .035, .58, copper, .52, -.24)
 
 def tank():
+    for sign in (-1,1):
+        tube("Pipe collar",.26,.039,.039,.132,graphite,sign*.2,-.624)
+        for z in (.19,.33):
+            tube("Crimp nut",z,.042,.042,.025,edge,sign*.2,-.624)
+    tube("Capacity line",.359,.645,.645,.025,graphite)
+    ring("Service seam",-.507,.641,.009,metal)
     panel("Access cover",(0,-.634,-.216),(.291,.054,.4),paint)
     panel("Fuel gauge",(0,-.665,-.216),(.109,.026,.29),graphite)
     for i in range(5):
@@ -180,6 +200,10 @@ def tank():
         tube("Feed line", 0, .027, .027, 1.54, copper, x, -.624)
 
 def engine():
+    ring("Fuel header",.285,.491,.032,copper)
+    for z in (.177,.202,.227):
+        ring("Thermal insulation",z,.425+(z-.177)*.55,.018,steel)
+    ring("Nozzle stiffener",-.405,.553,.012,copper)
     profile = [(-.47,.554),(-.41,.551),(-.32,.527),(-.21,.48),(-.1,.412),
                (.02,.293),(.073,.247),(.14,.24)]
     shell("Bell",profile,steel)
@@ -208,6 +232,15 @@ def engine():
              .43 * math.cos(angle), .43 * math.sin(angle))
 
 def pip():
+    lens = material("Ink", (.005,.011,.021), .06,.156)
+    for side in (-1,1):
+        ball("Toe guard",(side*.23,-.261,.119),(.147,.084,.085),teal)
+        ring("Boot seam",.188,.17,.011,graphite,side*.23,-.09).scale.y = 1.37
+        ring("Glove seam",.533,.139,.014,edge,side*.51,-.012)
+        ball("Hand pad",(side*.52,-.126,.486),(.075,.023,.042),orange)
+        ball("Receiver",(side*.538,0,1.117),(.023,.059,.062),metal)
+        for z in (.42,.744):
+            ball("Panel stud",(side*.257,-.307,z),(.015,)*3,edge)
     blush = material("Peach", (1,.19,.09), 0,.49)
     for side in (-1,1):
         ball("Cheek",(side*.191,-.302,1.121),(.044,.018,.029),blush)
@@ -238,7 +271,7 @@ def pip():
         ball("Thumb",(side*.448,-.1,.482),(.055,.058,.068),metal)
         ball("Headset",(side*.454,0,1.117),(.081,.128,.131),graphite)
         ball("Ear cap",(side*.506,0,1.117),(.046,.092,.096),orange)
-        ball("Brow",(side*.114,-.309,1.269),(.051,.016,.012),graphite)
+        ball("Brow",(side*.114,-.309,1.269),(.053,.017,.016),lens)
     tube("Telemetry",1.336,.009,.009,.354,metal,-.48)
     ball("Beacon",(-.48,0,1.519),(.038,)*3,orange)
     ring("Retainer",1.014,.444,.012,edge)
@@ -249,9 +282,9 @@ def pip():
         ball("Sleeve", (x, 0, .64), (.16, .19, .23), teal)
         ball("Glove", (x * 1.13, -.015, .49), (.128, .125, .105), graphite)
     tube("Helmet seal", .94, .46, .48, .12, orange)
-    ball("Face", (0, 0, 1.14), (.392, .345, .36), yellow)
+    ball("Face", (0, 0, 1.14), (.398, .345, .374), yellow)
     for x in (-.105, .105):
-        ball("Eye", (x, -.328, 1.17), (.042, .026, .053), graphite)
+        ball("Eye", (x, -.328, 1.17), (.048, .028, .054), lens)
     ball("Mouth", (0, -.342, 1.071), (.042, .021, .038), graphite)
     ball("Helmet", (0, 0, 1.18), (.463, .449, .46), glass)
     for side in (-1,1):
@@ -262,11 +295,174 @@ def pip():
     for z in (.61, .67, .73):
         ball("Patch stripe", (0, -.389, z), (.10, .027, .017), orange)
 
-for model, builder in (("capsule", capsule), ("tank", tank), ("engine", engine), ("pip", pip)):
+def radial(name, count, radius, z, size, mat, offset=0):
+    for i in range(count):
+        a = i * math.tau / count + offset
+        location = (radius*math.sin(a), -radius*math.cos(a), z)
+        obj = panel(name, location, size, mat, .007)
+        obj.rotation_euler.z = a
+
+
+def dock(z, radius):
+    tube("Docking lip",z,radius,radius,.1,metal)
+    ring("Compression band",z,radius-.006,.006,edge)
+    radial("Lock",12,radius-.01,z,(.087,.02,.062),graphite)
+
+
+def heavy():
+    dock(.7,1.05)
+    tube("Mount",.558,.71,1.015,.198,graphite)
+    radial("Mount rib",16,.82,.59,(.061,.193,.144),metal)
+    tube("Thrust chamber",.3,.377,.495,.39,steel)
+    ring("Fuel header",.468,.715,.055,copper)
+    for i in range(8):
+        a = math.tau*(i+.5)/8
+        x,y = .61*math.cos(a), .61*math.sin(a)
+        tube("Pump jacket",.278,.103,.119,.434,metal,x,y)
+        for z in (.118,.367,.411):
+            tube("Pump flange",z,.125,.125,.03,edge,x,y)
+        tube("Downcomer",.248,.047,.047,.395,copper,x*1.25,y*1.25)
+        bend = ring("Feed elbow",.074,.095,.044,copper,x*1.12,y*1.12)
+        bend.rotation_euler = (math.pi/2,0,a)
+    profile = [(-.71,.898),(-.59,.881),(-.46,.843),(-.29,.772),(-.13,.669),
+               (.03,.504),(.114,.402),(.201,.37)]
+    shell("Thrust skirt",profile,steel)
+    shell("Ceramic layer",[(z,r-.05) for z,r in reversed(profile)],graphite)
+    for z,r in profile[1:-1]:
+        ring("Regenerative channel",z,r,.019,metal)
+        ring("Thermal lining",z,r-.056,.012,rubber)
+    ring("Exit reinforcement",-.71,.873,.04,edge)
+    tube("Distributor",.113,.37,.37,.032,graphite)
+    for r in (.105,.177,.244,.301):
+        ring("Injector",.093,r,.014,copper)
+
+
+def wide():
+    tube("Pressure skin",0,.99,.99,2.29,enamel)
+    for sign in (-1,1):
+        dock(sign*1.15,1.05)
+        tube("Rib belt",sign*1.018,1.015,1.015,.203,graphite)
+        radial("Stringer",40,1.017,sign*1.019,(.078,.031,.18),paint)
+        ring("Belt edge",sign*.918,1.006,.019,metal)
+        x = sign*.27
+        tube("Transfer line",0,.032,.032,2.21,copper,x,-.978)
+        for z in (-.875,-.4,.4,.875):
+            tube("Clamp",z,.049,.049,.056,metal,x,-.978)
+    for z in (-.7,.7):
+        tube("Identification band",z,.997,.997,.116,teal)
+    panel("Gauge housing",(0,-.979,0),(.38,.083,.696),metal)
+    panel("Gauge",(0,-1.022,0),(.25,.03,.537),graphite)
+    for i in range(8):
+        panel("Level",(0,-1.038,i*.061-.216),(.195,.011,.036),orange if i<2 else enamel)
+    radial("Vertical seam",8,.99,0,(.021,.013,1.265),paint,math.pi/8)
+
+
+def adapter():
+    dock(-.65,1.05)
+    dock(.65,.68)
+    tube("Taper",0,1.011,.638,1.32,enamel)
+    tube("Identification band",-.41,.98,.939,.145,teal)
+    tube("Cap seam",.42,.726,.707,.069,metal)
+    for i in range(8):
+        a = math.tau*(i+.5)/8
+        obj = panel("Axial stringer",(.828*math.sin(a),-.828*math.cos(a),0),
+                    (.063,.048,1.265),copper if i in (0,7) else paint)
+        obj.rotation_euler = (-.275,0,a)
+
+
+def separator(radius, height):
+    for sign in (-1,1):
+        z = sign*(height/2-.022)
+        shell("Load ring",[(z-.022,radius-.128),(z-.022,radius),(z+.022,radius),
+                           (z+.022,radius-.128),(z-.022,radius-.128)],metal)
+        ring("Retainer",z,radius-.008,.007,edge)
+    shell("Split band",[(-height*.36,radius-.12),(-height*.36,radius-.024),
+                        (height*.36,radius-.024),(height*.36,radius-.12),
+                        (-height*.36,radius-.12)],graphite)
+    count = 12 if radius < 1 else 18
+    radial("Release latch",count,radius-.023,0,(.136,.045,height*.6),orange)
+    radial("Lock pin",count,radius-.007,0,(.063,.014,.056),steel)
+    if radius > 1:
+        radial("Actuator",count,radius-.02,0,(.055,.035,.15),paint,math.pi/count)
+
+
+def coupling(detachable):
+    for side in (-1,1):
+        panel("Rail",(side*.113,0,0),(.054,.236,.96),metal)
+        for z in (-.414,.414):
+            panel("Keeper",(side*.111,-.116,z),(.05,.024,.075),graphite)
+    for z in (-.35,.35):
+        panel("Bridge",(0,0,z),(.23,.18,.182),orange if detachable else paint)
+        panel("Bolt",(0,-.092,z),(.073,.021,.076),graphite)
+    if detachable:
+        tube("Separator ram",0,.051,.051,.59,copper)
+        tube("Ram sleeve",-.07,.072,.072,.23,steel)
+    else:
+        panel("Web",(0,0,0),(.18,.064,.61),enamel)
+        panel("Spine",(0,-.039,0),(.067,.041,.65),teal)
+
+
+def stabilizer(r,h):
+    panel("Root plate",(-r+.032,0,0),(.064,.184,h),metal)
+    # A swept, tapered profile with a reinforced spar and high-visibility tip.
+    stations = [(-.94,.053,.46),(-.72,.05,.396),(.64,.026,-.058),(1,.018,-.179)]
+    verts = []
+    for x,width,top in stations:
+        for y,z in [(-width,-.46),(width,-.46),(width,top),(-width,top)]:
+            verts.append((x*r,y,z*h))
+    faces = [(3,2,1,0)]
+    for k in (0,4,8):
+        for i in range(4):
+            j = (i+1)%4
+            faces.append((k+i,k+j,k+j+4,k+i+4))
+    faces.append((12,13,14,15))
+    mesh = bpy.data.meshes.new("Swept foil")
+    mesh.from_pydata(verts,[],faces)
+    foil = bpy.data.objects.new("Stabilizer",mesh)
+    bpy.context.collection.objects.link(foil)
+    for mat in (teal,enamel,orange):
+        mesh.materials.append(mat)
+    for face in mesh.polygons:
+        face.material_index = 0 if face.index <= 4 else 1 if face.index <= 8 else 2
+    bevel = foil.modifiers.new("Edge radius","BEVEL")
+    bevel.width = .008
+    bevel.segments = 2
+
+
+def chute():
+    dock(-.16,.38)
+    tube("Canister",0,.361,.315,.302,enamel)
+    tube("Safety band",.055,.355,.343,.066,orange)
+    tube("Cap",.171,.328,.271,.078,graphite)
+    ring("Cap gasket",.134,.326,.012,edge)
+    radial("Loop",6,.34,-.03,(.051,.053,.168),metal)
+    tube("Release disc",.201,.132,.132,.018,orange)
+
+
+def shield():
+    tube("Seat",.075,.675,.645,.07,metal)
+    ring("Seal",.043,.673,.017,copper)
+    shell("Ablative face",[(-.11,0),(-.103,.242),(-.076,.496),(-.034,.64),
+                           (.003,.686),(.046,.682)],steel)
+    for z,r in [(-.096,.27),(-.083,.434),(-.061,.552),(-.025,.643)]:
+        ring("Tile boundary",z,r,.008,rubber)
+    radial("Thermal anchors",18,.674,.009,(.06,.029,.045),graphite)
+
+
+builders = {
+    "capsule": capsule, "tank": tank, "engine": engine, "pip": pip,
+    "heavy": heavy, "wide": wide, "adapter": adapter, "chute": chute,
+    "ring": lambda: separator(.68,.22), "wide_ring": lambda: separator(1.05,.26),
+    "brace": lambda: coupling(False), "ejector": lambda: coupling(True),
+    "fin": lambda: stabilizer(.32,.85), "wing": lambda: stabilizer(.52,1.45),
+    "shield": shield,
+}
+for model, builder in builders.items():
     export(model, builder)
 
 # Lay out the source collections for review after exporting local part origins.
-for offset, name in zip((-3, -1, 1, 3), ("capsule", "tank", "engine", "pip")):
+for index, name in enumerate(builders):
     for obj in bpy.data.collections[name].objects:
-        obj.location.x += offset
+        obj.location.x += (index%5-2)*2.65
+        obj.location.z -= (index//5-1)*2.82
 bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE / "workshop.blend"))

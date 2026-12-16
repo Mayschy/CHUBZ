@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="RocketPart" format=3]
+
+[ext_resource type="Script" path="res://scripts/parts/rocket_part.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/models/brace.glb" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = &"brace"
+title = "B-1 Fixed rail"
+model = ExtResource("2")
+height = 0.96
+radius = 0.14
+dry_mass = 26.0
+propellant = 0.0
+thrust = 0.0
+specific_impulse = 0.0

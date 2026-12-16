@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="RocketPart" format=3]
+
+[ext_resource type="Script" path="res://scripts/parts/rocket_part.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/models/shield.glb" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = &"shield"
+title = "H-1 Heat shield"
+model = ExtResource("2")
+height = 0.22
+radius = 0.69
+dry_mass = 68.0
+propellant = 0.0
+thrust = 0.0
+specific_impulse = 0.0

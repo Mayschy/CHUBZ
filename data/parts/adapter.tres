@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="RocketPart" format=3]
+
+[ext_resource type="Script" path="res://scripts/parts/rocket_part.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/models/adapter.glb" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = &"adapter"
+title = "T-21 Reducer"
+model = ExtResource("2")
+height = 1.4
+radius = 1.05
+dry_mass = 205.0
+propellant = 740.0
+thrust = 0.0
+specific_impulse = 0.0

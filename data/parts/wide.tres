@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="RocketPart" format=3]
+
+[ext_resource type="Script" path="res://scripts/parts/rocket_part.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/models/wide.glb" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = &"wide"
+title = "T-40 Reservoir"
+model = ExtResource("2")
+height = 2.4
+radius = 1.05
+dry_mass = 380.0
+propellant = 1950.0
+thrust = 0.0
+specific_impulse = 0.0
