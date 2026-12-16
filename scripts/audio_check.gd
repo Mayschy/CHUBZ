@@ -25,12 +25,37 @@ func run():
 		for i in range(0,pcm.size(),2):
 			peak = maxi(peak,absi(pcm.decode_s16(i)))
 		check(peak>1000 and peak<32767,kind+" PCM peak "+str(peak))
+		if kind in ["roar","hum"]:
+			var seam := absi(pcm.decode_s16(0)-pcm.decode_s16(pcm.size()-2))
+			var energy := 0.
+			var changes := 0.
+			for i in range(2,pcm.size(),2):
+				var sample := pcm.decode_s16(i)
+				energy += sample*sample
+				changes += pow(sample-pcm.decode_s16(i-2),2)
+			var rms_delta := sqrt(changes/(pcm.size()/2.-1))
+			check(seam<4*rms_delta and energy>0 and changes<.05*energy,
+				kind+" seam %d, RMS delta %.1f, relative change %.3f" % [seam,rms_delta,sqrt(changes/energy)])
+	var pitch: float = sound.roar.pitch_scale
+	sound.engine_mix(1.,1./60)
+	check(sound.roar.pitch_scale>pitch and sound.roar.pitch_scale<1.06 and sound.gains[sound.roar]<.05,"Smooth throttle attack")
+	var attack: float = sound.gains[sound.roar]
+	sound.engine_mix(0.,1./60)
+	check(sound.gains[sound.roar]>0 and sound.gains[sound.roar]<attack,"Smooth cutoff")
+	for i in 90: sound.engine_mix(0.,1./60)
+	check(sound.gains[sound.roar]==0,"Engine settles to silence")
 	change_scene_to_file(nav.HALL)
 	await scene_changed
 	var scene := current_scene
 	scene.player.forced_move = Vector2(0,-1)
 	for i in 90: await physics_frame
 	check(sound.mode=="hall" and sound.boot.volume_linear>0,"Hall and footsteps")
+	check(sound.gains[sound.hum]>.22 and sound.gains[sound.melody.back()]<.06,"Hangar mix")
+	for i in sound.machinery.size():
+		sound.next_machine = i
+		sound.grate_delay = 0
+		sound.workshop(scene,0.)
+		check(sound.gains[sound.machinery[i]]>.1 and sound.next_machine!=i,"Workshop sound "+str(i))
 	sound.volume_changed("effects",0)
 	check(sound.boot.volume_linear<.0001,"Mute effects")
 	sound.volume_changed("effects",70)

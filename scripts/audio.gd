@@ -30,6 +30,8 @@ var chord: Array[AudioStreamPlayer]
 var hum: AudioStreamPlayer
 var roar: AudioStreamPlayer
 var scrape: AudioStreamPlayer
+var machinery: Array[AudioStreamPlayer]
+var next_machine := 0
 var boot: AudioStreamPlayer
 var ignition: AudioStreamPlayer
 var muted_driver := AudioServer.get_driver_name() == "Dummy"
@@ -39,9 +41,10 @@ func _ready():
 	random.seed = 8962
 	melody = bank("keys",2.5,12)
 	chord = bank("pad",4.0,12)
-	hum = voice("hum",2.0)
-	roar = voice("roar",2.0)
+	hum = voice("hum",3.0)
+	roar = voice("roar",4.0)
 	scrape = voice("scrape",1.3)
+	machinery = [voice("valve",1.6),voice("press",1.2),voice("hoist",2.7),scrape]
 	boot = voice("step",.27)
 	ignition = voice("ignition",1.4)
 
@@ -64,19 +67,29 @@ func voice(kind: String, seconds: float) -> AudioStreamPlayer:
 	sample.mix_rate = RATE
 	sample.format = AudioStreamWAV.FORMAT_16_BITS
 	var frames := int(seconds*RATE)
+	var overlap := 0
 	if kind in ["hum","roar"]:
 		sample.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		sample.loop_end = frames
+		overlap = int(RATE*.22)
+	var preroll := PackedFloat32Array()
+	preroll.resize(overlap)
 	var pcm := PackedByteArray()
 	pcm.resize(frames*2)
 	var low := 0.0
 	var mid := 0.0
-	for i in frames:
+	var body := 0.0
+	var sub := 0.0
+	var air := 0.0
+	for i in frames+overlap:
 		var t := float(i)/RATE
 		var phase := TAU*t
 		var noise := random.randf_range(-1,1)
 		low += (noise-low)*.042
 		mid += (noise-mid)*.23
+		body += (low-body)*.055
+		sub += (body-sub)*.009
+		air += (mid-air)*.34
 		var amplitude := 0.0
 		match kind:
 			"keys":
@@ -84,19 +97,41 @@ func voice(kind: String, seconds: float) -> AudioStreamPlayer:
 			"pad":
 				amplitude = (.27*sin(phase*261.3)+.27*sin(phase*262.0)+.07*sin(phase*523))*pow(sin(PI*t/seconds),2)
 			"hum":
-				amplitude = .08*sin(phase*60)+.035*sin(phase*121)+low+.24*mid
-			"roar":
-				amplitude = tanh(3.9*low+.65*mid+.09*noise+.15*sin(phase*49))
+				amplitude = .09*sin(phase*60)+.045*sin(phase*121)+1.4*body+.24*air
+			"roar","ignition":
+				# Broad pressure fluctuations, turbulent air and a soft startup thump.
+				var surge := .94+.09*sin(phase*1.17)+.055*sin(phase*3.71)
+				amplitude = (5.8*(body-sub)+.56*air)*surge
+				if kind=="ignition":
+					amplitude = (amplitude+.51*sin(phase*(96-28*t)))*smoothstep(0,.085,t)*exp(-2.6*t)
+			"valve":
+				amplitude = (.8*(mid-low)+.14*(noise-mid))*smoothstep(0,.09,t)*exp(-2*t)
+			"press":
+				for hit in [t,t-.29]:
+					if hit>=0:
+						amplitude += (.39*sin(TAU*hit*94)+1.1*air)*exp(-32*hit)*smoothstep(0,.004,hit)
+						amplitude += (.14*sin(TAU*hit*418)+.055*sin(TAU*hit*714))*exp(-6*hit)
+			"hoist":
+				var motor := phase*98-36*sin(PI*t/seconds)
+				amplitude = (.18*sin(motor)+.09*sin(motor*3)+.038*sin(motor*6)+body)*sin(PI*t/seconds)
 			"scrape":
 				var friction := phase*433+sin(phase*4)*2+sin(phase*21)
 				amplitude = (.1*sin(friction)+.06*sin(friction*2.7)+mid)*sin(PI*t/seconds)
 			"step":
 				amplitude = (.74*sin(phase*93+4*sin(phase*4))+mid)*exp(-26*t)
 				amplitude += (.32*noise+.17*sin(phase*443))*exp(-45*absf(t-.054))
-			"ignition":
-				amplitude = tanh(5*low+.7*mid+.65*sin(phase*(96-28*t)))*exp(-2*t)
-		var fade := minf(1,minf(t/.004,(seconds-t)/.012))
-		pcm.encode_s16(i*2,int(clampf(amplitude*fade,-1,1)*32767))
+		if i<overlap:
+			preroll[i] = amplitude
+			continue
+		if overlap==0:
+			amplitude *= minf(1,minf(t/.004,(seconds-t)/.012))
+		elif i>=frames:
+			# Equal-power blend into the material immediately before loop start.
+			var angle := PI*.5*(i-frames)/overlap
+			amplitude = amplitude*cos(angle)+preroll[i-frames]*sin(angle)
+		if kind in ["roar","ignition","hum","press"]:
+			amplitude = tanh(amplitude)
+		pcm.encode_s16((i-overlap)*2,int(clampf(amplitude,-1,1)*32767))
 	sample.data = pcm
 	player.stream = sample
 	player.name = kind
@@ -132,7 +167,7 @@ func note(pool: Array[AudioStreamPlayer], midi: int, gain: float):
 	var player: AudioStreamPlayer = pool.pop_front()
 	pool.append(player)
 	player.pitch_scale = pow(2.,(midi-60)/12.)
-	level(player,gain)
+	level(player,gain*(.4 if mode=="hall" else 1.))
 	if not muted_driver:
 		player.play()
 
@@ -169,7 +204,7 @@ func _process(dt: float):
 		stage = 0
 		stride = 0
 		last_hook = scene.hook_y if hall else 0
-		for player in [boot,ignition,scrape]:
+		for player in [boot,ignition]+machinery:
 			player.stop()
 	if hall:
 		current = "hall"
@@ -189,12 +224,16 @@ func _process(dt: float):
 			power = clampf(scene.rocket.delivered_thrust/122000.,0,1)
 			if stage!=scene.stage:
 				stage = scene.stage
-				level(ignition,.46)
+				level(ignition,.32)
 				if not muted_driver:
 					ignition.play()
-	roar.pitch_scale = .81+.39*power
-	loop_level(roar,.39*sqrt(power),dt)
-	loop_level(hum,.13 if hall else 0.,dt)
+	engine_mix(power,dt)
+	loop_level(hum,.23 if hall else 0.,dt)
+
+
+func engine_mix(power: float, dt: float):
+	roar.pitch_scale = lerpf(roar.pitch_scale,.87+.19*power,1-exp(-4*dt))
+	loop_level(roar,.31*sqrt(power),dt)
 
 
 func workshop(scene: Node, dt: float):
@@ -211,9 +250,18 @@ func workshop(scene: Node, dt: float):
 	grate_delay -= dt
 	var moving := absf(scene.hook_y-last_hook)>.001
 	last_hook = scene.hook_y
-	if (moving or grate_delay<=0) and not scrape.playing:
+	if moving and not scrape.playing:
 		scrape.pitch_scale = random.randf_range(.52,.92)
-		level(scrape,.13 if moving else .047)
+		level(scrape,.16)
 		if not muted_driver:
 			scrape.play()
-		grate_delay = random.randf_range(12,26)
+	elif grate_delay<=0:
+		var machine := machinery[next_machine]
+		if machine.playing:
+			return
+		machine.pitch_scale = random.randf_range(.71,1.05)
+		level(machine,[.18,.13,.16,.105][next_machine])
+		if not muted_driver:
+			machine.play()
+		next_machine = (next_machine+random.randi_range(1,machinery.size()-1))%machinery.size()
+		grate_delay = random.randf_range(4,9)
