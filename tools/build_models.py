@@ -335,97 +335,126 @@ def engine():
         tube("Manifold", .18, .043, .043, .35, copper,
              .43 * math.cos(angle), .43 * math.sin(angle))
 
+def tailored(name, x, rows, mat, power=.7, folds=0):
+    """Pattern rings (height, half width, half depth, forward offset)."""
+    verts, faces = [], []
+    n = 20
+    def curve(t):
+        return math.copysign(abs(t)**power, t)
+    for j,(z,w,d,f) in enumerate(rows):
+        for i in range(n):
+            a = math.tau*i/n
+            pleat = folds*math.sin(3*a+j*.6) if 1<j<len(rows)-2 else 0
+            verts.append((w*curve(math.cos(a)),d*curve(math.sin(a))-f,z+pleat))
+            if j:
+                k = (j-1)*n+i
+                l = (j-1)*n+(i+1)%n
+                faces.append((k,l,l+n,k+n))
+    faces.extend([tuple(reversed(range(n))),tuple(range(len(verts)-n,len(verts)))])
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(verts,[],faces)
+    uv = mesh.uv_layers.new()
+    for face in mesh.polygons:
+        face.use_smooth = True
+        row,col = divmod(face.index,n)
+        for loop,(du,dv) in zip(face.loop_indices,((0,0),(1,0),(1,1),(0,1))):
+            uv.data[loop].uv = ((col+du)/n,(row+dv)/(len(rows)-1))
+    obj = bpy.data.objects.new(name,mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.location.x = x
+    mesh.materials.append(mat)
+    sub = obj.modifiers.new("Tailored silhouette","SUBSURF")
+    sub.levels = sub.render_levels = 2
+    return obj
+
+
 def pip():
-    # Service pack, pressure gauge, locking lugs and articulated mitts.
-    panel("Life pack",(0,.348,.615),(.52,.245,.532),graphite,.055)
-    panel("Service hatch",(0,.477,.615),(.425,.05,.403),teal,.024)
+    ink = material("Ink",(.006,.009,.017),.12,.14)
+    blush = material("Apricot",(1,.205,.048),0,.57)
+    ivory = material("Porcelain",(.88,.81,.65),.23,.29)
+    dark = material("Petrol",(.014,.128,.16),.32,.36)
+    tailored("Suit",0,[(.228,.255,.19,0),(.26,.375,.264,0),(.34,.448,.33,0),
+        (.41,.458,.342,0),(.45,.436,.342,0),(.47,.467,.36,0),(.51,.45,.351,0),
+        (.56,.457,.36,0),(.72,.446,.338,0),(.8,.417,.33,0),(.875,.405,.36,0),
+        (.924,.34,.32,0)],fabric,.8,.013)
+    tailored("Harness",0,[(.32,.425,.32,0),(.336,.465,.355,0),(.402,.477,.364,0),
+        (.418,.45,.35,0)],dark,.79)
+    panel("Buckle",(0,-.369,.374),(.184,.038,.089),metal)
+    panel("Slide",(0,-.394,.374),(.118,.017,.041),orange,.008)
+    panel("Life pack",(0,.336,.622),(.58,.264,.578),graphite,.075)
+    panel("Access",(0,.46,.635),(.49,.081,.43),ivory,.04)
     for i in range(5):
-        panel("Vent",(0,.508,.54+i*.038),(.294,.018,.017),metal,.006)
+        panel("Vent",(0,.502,.59+i*.036),(.32,.02,.018),dark,.006)
+    # Recessed regulator, slotted speaker and offset service connectors.
+    for y,w,h,mat in [(.343,.417,.302,dark),(.367,.383,.276,ivory),(.386,.341,.229,teal)]:
+        panel("Regulator",(0,-y,.643),(w,.048,h),mat,.023)
+    for i in range(5):
+        panel("Intake",(-.06,-.412,.582+i*.031),(.129,.017,.017),polymer,.008)
+    for z,mat in [(.689,orange),(.602,starboard)]:
+        for y,r,m in [(.416,.041,graphite),(.435,.027,mat)]:
+            tube("Valve",z,r,r,.028,m,.089,-y).rotation_euler.x=math.pi/2
     for side in (-1,1):
-        tube("Reserve",.614,.082,.082,.366,orange,side*.319,.295)
-        for z in (.47,.74):
-            ring("Pack band",z,.083,.012,metal,side*.319,.295)
-        for i in range(4):
-            panel("Receiver fin",(side*.557,-.024,.107*10+i*.029),(.017,.095,.013),copper,.005)
-        for z in (.188,.224):
-            panel("Boot strap",(side*.23,-.286,z),(.188,.032,.029),graphite,.012)
-        panel("Boot buckle",(side*.286,-.307,.207),(.054,.025,.056),metal,.009)
+        x = side*.269
+        for z,tilt in [(.782,-.18),(.52,.15)]:
+            strap = panel("Webbing",(x,-.297,z),(.078,.041,.217),dark,.018)
+            strap.rotation_euler = (tilt,side*.09,side*.49)
+        panel("Clip",(x,-.324,.696),(.103,.047,.093),metal).rotation_euler.z=side*.49
+        panel("Lock",(x,-.352,.696),(.072,.022,.038),orange,.009).rotation_euler.z=side*.49
+        tube("Reserve",.628,.074,.074,.384,orange,side*.324,.291)
+        for z in (.49,.77):
+            ring("Pack band",z,.075,.011,metal,side*.324,.291)
+        x = side*.211
+        tailored("Boot",x,[(.063,.15,.205,.059),(.115,.17,.23,.065),(.173,.167,.216,.063),
+            (.219,.14,.15,.014),(.279,.131,.13,0),(.333,.129,.117,0)],orange,.54)
+        tailored("Sole",x,[(.016,.158,.216,.065),(.026,.177,.239,.064),
+            (.081,.177,.239,.064),(.091,.165,.229,.064)],rubber,.48)
+        tailored("Toe",x,[(.076,.177,.237,.066),(.11,.18,.238,.066),
+            (.175,.17,.227,.062),(.19,.154,.207,.061)],dark,.52)
+        for z in [.207,.25]:
+            panel("Boot strap",(x,-.166,z),(.231,.057,.032),ivory,.013)
+        for i in range(5):
+            panel("Tread",(x,.106-i*.093,.019),(.27,.052,.029),rubber,.008)
+        x = side*.5
+        tailored("Sleeve",x,[(.522,.105,.101,0),(.55,.126,.133,0),(.57,.118,.123,0),
+            (.59,.145,.145,0),(.608,.121,.133,0),(.633,.142,.156,0),
+            (.67,.143,.152,0),(.716,.145,.147,0),(.752,.133,.137,0)],fabric,.82,.014)
+        tailored("Shoulder",x,[(.669,.144,.158,0),(.688,.153,.17,0),
+            (.783,.147,.165,0),(.85,.112,.129,0),(.86,.06,.073,0)],orange,.81)
+        ring("Sleeve piping",.688,.145,.009,ivory,x).scale.y=1.1
+        for z,r,h,m in [(.541,.132,.066,graphite),(.524,.136,.024,edge),(.557,.135,.017,orange)]:
+            tube("Cuff",z,r,r,h,m,x)
+        tailored("Glove",x,[(.359,.086,.055,.033),(.382,.124,.078,.016),(.447,.12,.097,0),
+            (.494,.102,.091,0),(.526,.089,.084,0)],polymer,.61)
+        panel("Hand plate",(x,-.085,.444),(.164,.037,.086),orange,.018)
+        for i in (-1,0,1):
+            tailored("Finger",x+i*.072,[(.325,.024,.044,.035),(.34,.035,.063,.029),
+                (.387,.038,.078,.015),(.407,.031,.067,.012)],rubber,.59)
+        tailored("Thumb",x-side*.103,[(.375,.027,.037,.07),(.394,.049,.043,.063),
+            (.448,.045,.054,.03),(.479,.028,.034,.01)],polymer)
+    # Stepped pressure collar and headset with a single flexible aerial.
+    for z,r,h,m in [(.872,.432,.083,dark),(.911,.451,.055,orange),
+                    (.945,.456,.023,metal),(.963,.447,.021,rubber)]:
+        tube("Seal",z,r,r,h,m)
+    for side in (-1,1):
+        for x,r,d,m in [(.426,.132,.076,polymer),(.47,.116,.048,ivory),
+                         (.495,.089,.022,teal),(.509,.056,.019,copper)]:
+            tube("Headset",1.109,r,r,d,m,x*side).rotation_euler.y=math.pi/2
         for i in range(3):
-            ball("Finger pad",(side*(.463+i*.05),-.159,.427),(.027,.024,.036),orange)
-        ring("Cuff lock",.554,.144,.012,copper,side*.514,-.012)
-        for i in range(4):
-            x = side*(.226+i*.039)
-            panel("Pocket stitch",(x,-.33+i*.023,.445),(.023,.018,.012),enamel,.004)
-    for i in range(16):
-        a = i*math.tau/16
-        ball("Dial lug",(.135*math.cos(a),-.391,.655+.135*math.sin(a)),(.009,)*3,edge)
-    ring("Dial gasket",.655,.099,.009,teal,0,-.394).rotation_euler.x=math.pi/2
-    for i in range(12):
-        a = math.tau*i/12
-        ball("Latch",(.467*math.sin(a),.467*math.cos(a),.956),(.019,.019,.016),graphite)
+            panel("Receiver",(side*.521,0,1.083+i*.026),(.012,.065,.012),graphite,.005)
+        for i in range(3):
+            a = .54+i*.12
+            panel("Catch",(side*.45*math.sin(a),-.45*math.cos(a),.911),(.021,.017,.032),graphite,.006).rotation_euler.z=side*a
+    tube("Aerial",1.345,.012,.006,.326,metal,-.469)
+    tube("Beacon",1.509,.026,.026,.059,orange,-.469)
+    ball("Face",(0,0,1.14),(.398,.345,.374),yellow)
+    for side in (-1,1):
+        ball("Cheek",(side*.207,-.294,1.112),(.047,.01,.024),blush).rotation_euler.z=side*.52
+        ball("Eye",(side*.126,-.325,1.174),(.039,.021,.047),ink)
+        ball("Catchlight",(side*.126-.009,-.345,1.189),(.008,.004,.009),enamel)
+        panel("Brow",(side*.126,-.307,1.261+side*.009),(.081,.014,.017),ink,.007).rotation_euler.y=side*.16
+    ball("Mouth",(0,-.342,1.071),(.042,.021,.038),ink)
+    ball("Helmet",(0,0,1.175),(.467,.451,.461),glass)
 
-    lens = material("Ink", (.004,.009,.014), .18,.097)
-    for side in (-1,1):
-        ball("Toe guard",(side*.23,-.261,.119),(.147,.084,.085),teal)
-        ring("Boot seam",.188,.17,.011,graphite,side*.23,-.09).scale.y = 1.37
-        ring("Glove seam",.533,.139,.014,edge,side*.51,-.012)
-        ball("Hand pad",(side*.52,-.126,.486),(.075,.023,.042),orange)
-        ball("Receiver",(side*.538,0,1.117),(.023,.059,.062),metal)
-        for z in (.42,.744):
-            ball("Panel stud",(side*.257,-.307,z),(.015,)*3,edge)
-    blush = material("Peach", (1,.19,.09), 0,.49)
-    for side in (-1,1):
-        ball("Cheek",(side*.191,-.302,1.121),(.054,.021,.036),blush)
-        ball("Catchlight",(side*.105-.009,-.353,1.188),(.012,.008,.013),enamel)
-        ball("Sole",(side*.23,-.09,.06),(.17,.225,.06),graphite)
-        ball("Shoulder",(side*.433,0,.757),(.151,.182,.137),orange)
-        ball("Cuff",(side*.514,-.012,.536),(.151,.16,.057),graphite)
-    ring("Neck bearing",.993,.448,.025,metal)
-    ring("Neck gasket",.884,.44,.026,graphite)
-    ring("Badge frame",.655,.145,.024,metal,0,-.366).rotation_euler.x = math.pi/2
-    ball("Badge",(0,-.354,.655),(.145,.027,.145),graphite)
-
-    shell("Pressure suit",[(.246,.01),(.26,.26),(.299,.374),(.37,.45),(.49,.492),
-          (.67,.497),(.78,.483),(.86,.454),(.91,.42),(.91,.01)],fabric,.744)
-    for z,r in [(.327,.412),(.357,.442),(.836,.466)]:
-        ring("Suit welt",z,r,.012,graphite).scale.y=.75
-    panel("Status bezel",(0,-.352,.825),(.195,.037,.053),metal)
-    for i in range(3):
-        panel("Lamp",((i-1)*.05,-.376,.825),(.039,.015,.022),orange if i==0 else enamel)
-    for side in (-1,1):
-        x = .288*side
-        panel("Switch plate",(x,-.297,.596),(.123,.057,.225),graphite).rotation_euler.z=side*.51
-        for z in (.543,.643):
-            ball("Switch",(x,-.33,z),(.033,.028,.033),orange if side<0 else metal)
-        for i in range(3):
-            ball("Finger",(side*(.463+i*.05),-.109,.423),(.033,.066,.059),rubber)
-            panel("Tread",(side*.23,-.21+i*.105,.028),(.213,.065,.044),rubber)
-        ball("Thumb",(side*.448,-.1,.482),(.055,.058,.068),metal)
-        ball("Headset",(side*.454,0,1.117),(.081,.128,.131),graphite)
-        ball("Ear cap",(side*.506,0,1.117),(.046,.092,.096),orange)
-        ball("Brow",(side*.114,-.309,1.269),(.053,.017,.016),lens)
-    tube("Telemetry",1.336,.009,.009,.354,metal,-.48)
-    ball("Beacon",(-.48,0,1.519),(.038,)*3,orange)
-    ring("Retainer",1.014,.444,.012,edge)
-    ring("Chest dial",.655,.121,.012,copper,0,-.371).rotation_euler.x=math.pi/2
-    for x in (-.23, .23):
-        ball("Boot", (x, -.09, .16), (.175, .24, .15), orange)
-    for x in (-.46, .46):
-        ball("Sleeve", (x, 0, .64), (.16, .19, .23), fabric)
-        ball("Glove", (x * 1.13, -.015, .49), (.128, .125, .105), polymer)
-    tube("Helmet seal", .94, .46, .48, .12, orange)
-    ball("Face", (0, 0, 1.14), (.398, .345, .374), yellow)
-    for x in (-.105, .105):
-        ball("Eye", (x, -.328, 1.17), (.052, .031, .059), lens)
-    ball("Mouth", (0, -.342, 1.071), (.042, .021, .038), graphite)
-    ball("Helmet", (0, 0, 1.18), (.463, .449, .46), glass)
-    for side in (-1,1):
-        for i in range(3):
-            ball("Bolt",(side*(.29+i*.052),-.36+i*.048,.945),(.013,)*3,edge)
-    glint = material("Visor reflection", (.78,.95,1), .21,.13,.36)
-    ball("Reflection",(-.227,-.258,1.482),(.077,.013,.019),glint).rotation_euler.y = -.51
-    for z in (.61, .67, .73):
-        ball("Patch stripe", (0, -.389, z), (.10, .027, .017), orange)
 
 def radial(name, count, radius, z, size, mat, offset=0):
     for i in range(count):
@@ -599,6 +628,88 @@ def lamp():
         panel("Lamp diffuser",(.142,0,.035*sign),(.016,.154,.058),lamp_lens,.007)
 
 
+def stations():
+    petrol = material("Deep lagoon",(.029,.095,.113),.35,.33)
+    trim = material("Ceramic trim",(.68,.636,.504),.24,.38)
+    coat(petrol,alloy_maps,.14,.12)
+    def led(name,color):
+        mat = material(name,color,.1,.25)
+        shader = mat.node_tree.nodes.get("Principled BSDF")
+        shader.inputs["Emission Color"].default_value = (*color,1)
+        shader.inputs["Emission Strength"].default_value = .85
+        return mat
+    mint = led("Ready",(.03,.85,.58))
+    amber = led("Standby",(.98,.245,.023))
+    def knob(x,y,z,r,mat):
+        tube("Selector",z,r,r,.06,mat,x,-y).rotation_euler.x=math.pi/2
+
+    def console():
+        for side in (-1,1):
+            x = side*1.79
+            panel("Plinth",(x,0,.088),(1.04,1.79,.176),graphite,.065)
+            tailored("Cabinet",x,[(.13,.45,.77,0),(.21,.46,.77,0),(.8,.373,.58,-.06),
+                    (1.07,.464,.716,0),(1.13,.452,.767,0)],petrol,.37)
+            for i in range(6):
+                panel("Cooling",(x,-.699+i*.009,.31+i*.053),(.47,.043,.026),metal,.009)
+            panel("Foot",(x,-.778,.21),(.64,.04,.055),orange)
+        panel("Trunk",(0,.54,.79),(3.38,.55,1.16),graphite,.09)
+        panel("Shelf",(0,0,1.103),(4.87,1.888,.211),petrol,.079)
+        panel("Lip",(0,-.939,1.099),(4.56,.026,.057),trim,.01)
+        panel("Keyboard bed",(0,-.49,1.22),(2.32,.69,.067),graphite)
+        for i in range(15):
+            for j in range(4):
+                panel("Key",((i-7)*.145,-.702+j*.144,1.264),(.132,.126,.055),
+                      orange if i==14 else paint if j else teal,.016)
+        for side in (-1,1):
+            for i in range(3):
+                x = side*(1.45+i*.297)
+                tube("Pot",1.226,.114,.114,.056,rubber,x,-.474)
+                tube("Rotary",1.291,.092,.086,.102,orange if i==2 else metal,x,-.474)
+                panel("Index",(x,-.519,1.345),(.013,.072,.009),polymer,.004)
+            panel("Guard",(side*2.293,-.444,1.268),(.078,.773,.21),trim,.038)
+        panel("Monitor",(0,.413,2.018),(4.674,.786,1.692),petrol,.15)
+        panel("Fascia",(0,.04,2.018),(4.47,.178,1.501),trim,.083)
+        panel("Seal",(0,-.041,2.018),(3.341,.14,1.304),rubber,.068)
+        panel("Phosphor",(0,-.088,2.018),(3.207,.083,1.168),window,.04)
+        for side in (-1,1):
+            x = side*1.93
+            for z in [1.44,2.596]:
+                for dx in [-.159,.159]:
+                    knob(x+dx,.055,z,.027,graphite)
+            knob(x,.069,1.762,.15,polymer)
+            knob(x,.112,1.762,.113,metal)
+            panel("Pointer",(x,-.144,1.822),(.022,.014,.078),rubber,.005)
+            for i in range(5):
+                panel("Signal",(x,-.062,2.06+i*.095),(.278,.044,.061),
+                      (amber if side<0 else mint) if i<3 else graphite,.014)
+        for z in [1.535,2.5]:
+            panel("Trace",(0,-.131,z),(2.905,.011,.009),teal,.004)
+    def hoist():
+        for z,r,h,m in [(.037,.439,.074,graphite),(.108,.286,.089,petrol),
+            (.558,.139,.863,metal),(.275,.16,.179,orange),(.89,.202,.187,graphite)]:
+            tube("Pedestal",z,r,r,h,m)
+        for i in range(8):
+            a = i*math.tau/8
+            tube("Anchor",.081,.032,.032,.029,edge,.358*math.cos(a),.358*math.sin(a))
+        panel("Enclosure",(0,0,1.146),(.941,.536,.693),orange,.079)
+        panel("Recess",(0,-.25,1.151),(.884,.116,.592),petrol,.051)
+        panel("Readout",(0,-.305,1.327),(.694,.036,.129),window,.016)
+        for side in [-1,1]:
+            x = side*.201
+            knob(x,.319,1.076,.134,rubber)
+            knob(x,.354,1.076,.119,metal)
+            for z in [.93,1.37]:
+                knob(side*.382,.301,z,.018,edge)
+            panel("Guard",(side*.416,-.303,1.079),(.051,.291,.371),orange,.025)
+            for i in range(5):
+                panel("Louvre",(side*.471,.05,1+i*.054),(.016,.259,.026),graphite,.007)
+    export("dispatch",console)
+    export("hoist",hoist)
+    for obj in bpy.data.collections["hoist"].objects:
+        obj.location.x += 3.5
+    bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE / "stations.blend"))
+
+
 builders = {
     "capsule": capsule, "tank": tank, "engine": engine, "pip": pip,
     "heavy": heavy, "wide": wide, "adapter": adapter, "chute": chute,
@@ -608,6 +719,10 @@ builders = {
     "shield": shield, "lamp": lamp,
 }
 import sys
+bpy.context.preferences.filepaths.save_version = 0
+if "--stations-only" in sys.argv:
+    stations()
+    raise SystemExit(0)
 if "--pip-only" in sys.argv:
     export("pip", pip)
     bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE / "pip.blend"))
