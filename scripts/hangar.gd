@@ -3,6 +3,7 @@ extends Node3D
 const PIP = preload("res://assets/models/pip.glb")
 
 var camera := preload("res://scripts/free_camera.gd").new()
+var markers := Node3D.new()
 var preview := Node3D.new()
 var selected := -1
 var dragging := false
@@ -18,6 +19,8 @@ var highlight := StandardMaterial3D.new()
 
 
 func _ready() -> void:
+	physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(markers)
 	SetDressing.sky(self, true)
 	SetDressing.ground(self, 80, Color("#374951"))
 	for i in range(-10, 11):
@@ -85,6 +88,7 @@ func rebuild() -> void:
 		collider.shape = shape
 		body.add_child(collider)
 		preview.add_child(body)
+	build_markers()
 	select_part(selected)
 
 
@@ -97,6 +101,7 @@ func select_part(index: int) -> void:
 
 
 func refresh() -> void:
+	update_markers()
 	var mass := 0.0
 	var fuel := 0.0
 	var thrust := 0.0
@@ -307,3 +312,47 @@ func _unhandled_input(event: InputEvent) -> void:
 func _launch() -> void:
 	if Workshop.valid() and not dragging:
 		get_tree().change_scene_to_file("res://scenes/launch.tscn")
+
+
+func build_markers() -> void:
+	for marker in markers.get_children():
+		markers.remove_child(marker)
+		marker.queue_free()
+	for entry in Workshop.layout:
+		for top in [false,true]:
+			var marker := MeshInstance3D.new()
+			marker.mesh = SphereMesh.new()
+			var paint := StandardMaterial3D.new()
+			paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			paint.no_depth_test = true
+			paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			paint.render_priority = 10
+			marker.material_override = paint
+			marker.visible = entry.id != ("capsule" if top else "engine")
+			markers.add_child(marker)
+
+
+func update_markers() -> void:
+	markers.visible = selected >= 0
+	if not markers.visible:
+		return
+	var moving: Dictionary = Workshop.layout[selected]
+	for marker in markers.get_children():
+		if not marker.visible:
+			continue
+		var index: int = marker.get_index() / 2
+		var top: bool = marker.get_index() % 2 == 1
+		var fixed: Dictionary = Workshop.layout[index]
+		marker.position = fixed.pos + Vector3.UP * Workshop.part(fixed).attachment_y(top)
+		var target: Vector3 = marker.position - Vector3.UP * Workshop.part(moving).attachment_y(not top)
+		var compatible: bool = index != selected and moving.id != ("engine" if top else "capsule")
+		compatible = compatible and target.y >= Workshop.part(moving).height / 2 - .001 and free_at(target)
+		var proximity := 0.0
+		var tint := Color("#a5bdc9") if index == selected else Color("#76808c")
+		if compatible:
+			proximity = 1.0 - smoothstep(.001,.42,target.distance_to(moving.pos))
+			tint = Color("#38ee85").lerp(Color("#ddff96"),proximity)
+		tint.a = .93
+		marker.material_override.albedo_color = tint
+		var size := clampf(camera.position.distance_to(marker.position)*.017,.05,.22)
+		marker.scale = Vector3.ONE * size * (1.0 + proximity*.68)
