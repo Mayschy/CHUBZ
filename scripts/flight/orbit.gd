@@ -16,7 +16,7 @@ static func solve(r: Vector3,v: Vector3) -> Dictionary:
 		"axis":axis.normalized(),"peri":ecc.normalized() if e>1e-6 else r.normalized(),
 		"circular":sqrt(mu/d),"status":"UNSTABLE TRAJECTORY" if d>World.radius+100 else ""}
 	if momentum>1:
-		out.inc = rad_to_deg(acos(clampf(axis.z/momentum,-1,1)))
+		out.inc = rad_to_deg(acos(clampf(-axis.z/momentum,-1,1)))
 		out.Pe = distance_label(pe)
 	if energy>=0:
 		out.status = "ESCAPE"

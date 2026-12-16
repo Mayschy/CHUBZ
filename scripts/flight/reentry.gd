@@ -209,7 +209,7 @@ func _update_heat(body: RocketBody) -> void:
 			var paint: StandardMaterial3D = effects[entry.uid][1]
 			paint.albedo_color = Color(.07, .032, .01, maxf(glow, charred*.85))
 			paint.emission = Color(1, .085 + .48 * glow, .018) * (glow * 3)
-	var active := flux > 55 and heat > 190
+	var active := flux > 30 and heat > 190
 	if active and not sparks:
 		_build_sparks()
 	if sparks:
@@ -220,7 +220,7 @@ func _update_heat(body: RocketBody) -> void:
 			sparks.process_material.direction = wake
 			plasma.position = hot_spot + wake * 1.18
 			plasma.quaternion = Quaternion(Vector3.UP,wake)
-			plasma.material_override.set_shader_parameter("strength",smoothstep(55,500,flux))
+			plasma.material_override.set_shader_parameter("strength",smoothstep(30,75,flux))
 
 
 func _build_sparks() -> void:

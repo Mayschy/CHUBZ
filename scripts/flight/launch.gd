@@ -38,6 +38,15 @@ func _ready() -> void:
 	rocket.freeze = true
 	rocket.world = world
 	rocket.configure(Workshop.flight_stack())
+	var reference: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/orbiter.json"))
+	guided_design = rocket.priority and reference.parts.size()==rocket.stack.entries.size()
+	if guided_design:
+		for i in rocket.stack.entries.size():
+			var row: Dictionary = rocket.stack.entries[i]
+			var source: Array = reference.parts[i]
+			if row.id!=source[0] or row.limit!=source[6] or row.stage!=source[7] or row.stop!=source[8]:
+				guided_design = false
+				break
 	add_child(rocket)
 	rocket.reset_physics_interpolation()
 	_surface(rocket)
@@ -55,7 +64,7 @@ func _ready() -> void:
 	crew = SetDressing.label(rows, "Pip · Harness snug.", 23)
 	stage_info = SetDressing.label(rows,"",21)
 	conditions = SetDressing.label(rows,"",20)
-	ignition = SetDressing.button(rows, "Stage 1 [Space]", _ignite)
+	ignition = SetDressing.button(rows, "Stage 1 [Space]", _manual_stage)
 	ignition.disabled = rocket.fuel <= 0.0
 	if ignition.disabled:
 		crew.text = "Pip · Did we pack a tank?"
@@ -71,6 +80,7 @@ func _ready() -> void:
 
 
 var chart := preload("res://scripts/flight/map.gd").new()
+var guided_design := false
 var pilot := preload("res://scripts/flight/guidance.gd").new()
 var orbit_camera := false
 var angles := Vector2(.51,.21)
@@ -79,7 +89,6 @@ var zoom := 1.0
 
 func _unhandled_input(event: InputEvent):
 	if chart.visible:
-		chart.control(event)
 		return
 	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 		orbit_camera = true
@@ -102,7 +111,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	match event.physical_keycode:
 		KEY_G:
-			if rocket.priority and not finished:
+			if guided_design and not finished:
 				pilot.toggle(self)
 		KEY_X:
 			pilot.mode = ""
@@ -113,15 +122,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			zoom = 1
 		KEY_H: hud.agl = not hud.agl
 		KEY_V: hud.surface = not hud.surface
-		KEY_SPACE:
-			pilot.mode = ""
-			_ignite()
+		KEY_SPACE: _manual_stage()
 		KEY_T:
 			rocket.stabilization = not rocket.stabilization
 		KEY_L:
 			Workshop.toggle_lights()
 
 
+var remote_patch: MeshInstance3D
 var patches := {}
 
 func _surface(body: RigidBody3D):
@@ -189,6 +197,21 @@ func _process(delta: float) -> void:
 	if site and "sky_mat" in site:
 		var observer := world.radial(camera.position)/world.radius
 		var altitude := maxf(0,world.altitude(camera.position))
+		if not remote_patch:
+			remote_patch = MeshInstance3D.new()
+			remote_patch.mesh = PlaneMesh.new()
+			remote_patch.mesh.size = Vector2(2600,2600)
+			var ground := StandardMaterial3D.new()
+			ground.albedo_color = Color("#727f49")
+			site.finish_surface(ground)
+			ground.metallic = 0
+			remote_patch.material_override = ground
+			remote_patch.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
+			add_child(remote_patch)
+		remote_patch.visible = altitude<1200 and Vector3(world.origin).length()>2200
+		if remote_patch.visible:
+			remote_patch.transform = Transform3D(Basis(Quaternion(Vector3.UP,hud.up)),rocket.position-hud.up*hud.height)
+
 		var blend := smoothstep(0,world.top,altitude)
 		var air := exp(-altitude/4500)*(1-blend)
 		var light: Vector3 = site.sun.basis.z
@@ -198,6 +221,7 @@ func _process(delta: float) -> void:
 		site.sky_mat.set_shader_parameter("observer",observer)
 		site.sky_mat.set_shader_parameter("solar",light)
 		site.sky_mat.set_shader_parameter("space",blend)
+		site.environment.fog_sky_affect = .03*(1-blend)
 		site.environment.fog_density = .0024*air
 		site.environment.volumetric_fog_density = .00065*air
 		if not site.blend or not site.blend.is_running():
@@ -216,7 +240,7 @@ func _process(delta: float) -> void:
 		if recovery.warning:
 			conditions.text += "\n"+recovery.warning
 	stage_info.text = "Stage %d / %d    Engines %d\n%s" % [stage,Workshop.stages,rocket.active_count(),remaining()]
-	if rocket.priority: stage_info.text += "\nG   "+(pilot.mode if pilot.mode else "Guidance")+"     X   Cut"
+	if guided_design and (stage==0 or pilot.mode or (stage==2 and rocket.altitude()>world.top)): stage_info.text += "\nG   "+(pilot.mode if pilot.mode else "Guidance")+"     X   Cut"
 	ignition.disabled = stage>=Workshop.stages or finished or rocket.broken
 	ignition.text = "Stage %d [Space]" % (stage+1) if stage<Workshop.stages else "Sequence complete"
 	portrait.stable = hud.orbit.get("pe",-1)>world.top
@@ -259,6 +283,11 @@ func remaining() -> String:
 	return "%d left   %s" % [pending.size()," · ".join(pending.slice(0,3))]
 
 
+func _manual_stage():
+	pilot.mode = ""
+	_ignite()
+
+
 func _ignite() -> void:
 	if rocket.broken or finished or stage>=Workshop.stages:
 		return
@@ -299,6 +328,8 @@ func separate(cuts: Array) -> void:
 	old.collision_mask = 0
 	old.hide()
 	for rows in groups:
+		if old.priority:
+			rows.sort_custom(func(a,b): return a.pos.y<b.pos.y)
 		var body := RocketBody.new()
 		var stack := RocketStack.from_rows(rows,Workshop.CATALOG)
 		body.world = world
@@ -358,6 +389,7 @@ func restore_contact(a,b) -> void:
 func _finish(ok: bool) -> void:
 	if finished:
 		return
+	chart.hide()
 	finished = true
 	success = ok
 	portrait.landed = ok
@@ -392,22 +424,26 @@ func _follow_camera(weight: float) -> void:
 	var center := pose * (Vector3.UP * rocket.stack.height * .5)
 	if not rocket.broken:
 		# Interpolate translation once. Filter only the bounded framing offset.
-		var offset := Vector3.UP*rocket.recovery.inflation*5.0
+		var offset := rocket.up()*rocket.recovery.inflation*5.0
 		if rocket.delivered_thrust>0:
 			offset -= pose.basis.y*.85
 		framing = framing.lerp(offset,weight)
 		camera_target = center + framing
-	var up := hud.up
+	var up := rocket.up()
 	var right := Vector3.FORWARD.cross(up).normalized()
 	if right.is_zero_approx(): right = Vector3.RIGHT
 	var target := aim if orbit_camera else Vector2(.51,.21)
 	angles.x = lerp_angle(angles.x,target.x,weight)
 	angles.y = lerpf(angles.y,target.y,weight)
 	var offset := right.cross(up).rotated(up,angles.x)*cos(angles.y)+up*sin(angles.y)
-	var desired := (maxf(8.7,rocket.stack.height*1.48)+rocket.recovery.inflation*10)*zoom
+	var desired := (maxf(8.7,rocket.stack.height*1.48)+rocket.recovery.inflation*15)*zoom
 	distance = maxf(rocket.stack.height*.55+1.4,lerpf(distance,desired,weight))
 	camera.position = camera_target+offset*distance
-	camera.position += up*maxf(0,.6-world.altitude(camera.position))
+	var clearance := .6-world.altitude(camera.position)
+	if clearance>0:
+		var sideways := offset.slide(up).normalized()
+		var vertical := .6-world.altitude(camera_target)
+		camera.position = camera_target+up*vertical+sideways*sqrt(maxf(0,distance*distance-vertical*vertical))
 	camera.look_at(camera_target,up)
 
 
@@ -461,7 +497,8 @@ func _crash(body: RocketBody) -> void:
 		piece.physics_material_override.friction = .12
 		piece.physics_material_override.bounce = .13
 		piece.gravity_scale = 0
-		piece.mass = part.dry_mass + part.propellant * body.fuel / maxf(1,stack.fuel_capacity)
+		var propellant: float = stack.entries[i].remaining if body.priority else part.propellant*body.fuel/maxf(1,stack.fuel_capacity)
+		piece.mass = part.dry_mass+propellant
 		var model := part.model.instantiate() as Node3D
 		model.rotation.y = stack.turns[i] * PI/2
 		piece.add_child(model)

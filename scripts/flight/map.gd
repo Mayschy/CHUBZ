@@ -15,7 +15,7 @@ var path := PackedVector2Array()
 
 func _ready():
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	mouse_filter = MOUSE_FILTER_IGNORE
+	mouse_filter = MOUSE_FILTER_STOP
 
 func _process(dt):
 	if visible:
@@ -24,7 +24,7 @@ func _process(dt):
 			age = 0
 			queue_redraw()
 
-func control(event):
+func _gui_input(event):
 	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 		angles += event.relative*.005
 	if event is InputEventMouseButton and event.pressed:
@@ -62,10 +62,15 @@ func _draw():
 		var t := i/55.0
 		draw_circle(center-Vector2(.23,.32)*scale_px*t,scale_px*(1-t),Color("#0c2947").lerp(Color("#287391"),sqrt(t)))
 	draw_arc(center,scale_px,0,TAU,240,TEAL,2,true)
-	for lat in range(-60,61,30):
+	for lat in range(0,90,30):
 		var grid := PackedVector2Array()
 		for lon in range(0,361,4):
-			grid.append(project(Vector3.BACK.rotated(Vector3.RIGHT,deg_to_rad(lat)).rotated(Vector3.UP,deg_to_rad(lon))*World.radius))
+			grid.append(project(Vector3.UP.rotated(Vector3.RIGHT,deg_to_rad(lat)).rotated(Vector3.BACK,deg_to_rad(lon))*World.radius))
+		draw_polyline(grid,Color("#72c6cd55"),1,true)
+	for lon in range(0,180,30):
+		var grid := PackedVector2Array()
+		for lat in range(0,361,4):
+			grid.append(project(Vector3.UP.rotated(Vector3.RIGHT,deg_to_rad(lat)).rotated(Vector3.BACK,deg_to_rad(lon))*World.radius))
 		draw_polyline(grid,Color("#72c6cd55"),1,true)
 	path.clear()
 	path.append(project(r))
@@ -95,5 +100,5 @@ func _draw():
 		"e   %.5f"%o.e,"Period   "+("%.1f s"%o.period if o.has("period") else "N/A"),
 		"Inclination   "+("%.2f°"%o.inc if o.has("inc") else "N/A"),"Energy   %.2f kJ/kg"%(o.energy*.001)]
 	for i in rows.size(): text_at(Vector2(50,122+36*i),rows[i])
-	text_at(Vector2(50,size.y-84),"Atmosphere 60 km   /   Coast prediction ignores thrust and drag",GOLD)
+	text_at(Vector2(50,size.y-84),"Atmosphere %d km   /   Coast prediction ignores thrust and drag"%(World.top/1000),GOLD)
 	text_at(Vector2(50,size.y-44),"RMB   Rotate      Wheel   Zoom      F   Focus      M   Flight",TEAL)

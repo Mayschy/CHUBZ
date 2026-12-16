@@ -44,17 +44,26 @@ func run():
 		await physics_frame
 		var b: RocketBody = f.rocket
 		if capture:
-			if f.duration>70 and f.duration<290:
+			if f.duration>70 and f.duration<290 and not captured.has(RocketForces.layer(b.altitude()).replace(" ","-")):
 				shot(RocketForces.layer(b.altitude()).replace(" ","-"))
 			if f.duration>140 and f.duration<145: shot("pitch")
 			if f.duration>235 and f.duration<245: f.aim = Vector2(.64,.94)
 			if f.duration>255 and f.duration<260: shot("planet")
 			if last=="Orbit":
 				if since>80: shot("orbit")
-				if since>200: f.chart.show()
+				if since>200:
+					f.chart.angles = Vector2(.31,.27)
+					f.chart.show()
 				if since>260: shot("map")
-				if since>450: f.chart.hide()
-			if last=="Retro": f.aim = Vector2(.7,.19)
+				if since>450:
+					f.chart.hide()
+					if "--map-only" in OS.get_cmdline_user_args():
+						quit()
+						return
+			if last=="Retro":
+				f.aim = Vector2(.7,.48)
+				f.zoom = .74
+			if b.altitude()<6000 and f.duration>600: f.zoom = 1
 			if last=="Entry" and b.recovery.heat>270: shot("entry")
 			if b.recovery.inflation>=1 and b.altitude()<300: shot("chute")
 		max_heat = maxf(max_heat,b.recovery.heat)

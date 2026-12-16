@@ -51,6 +51,9 @@ func update_panel(delta: float):
 	queue_redraw()
 	get_child(1).queue_redraw()
 
+func marker_direction(axis: Vector3) -> Vector3:
+	return flight.rocket.get_global_transform_interpolated().basis.inverse()*axis
+
 func markers(c: Control):
 	for i in 4:
 		var p := frame.transposed()*Vector3.FORWARD.rotated(Vector3.DOWN,i*PI/2)
@@ -68,7 +71,7 @@ func markers(c: Control):
 	for i in 3:
 		if i>0 and (v.length()<.5 or (i==2 and up.cross(v).length()<.5)):
 			continue
-		var d: Vector3 = b.get_global_transform_interpolated().basis.inverse()*axes[i]
+		var d: Vector3 = marker_direction(axes[i])
 		var point := center+Vector2(d.x,d.z)*105*signf(d.y if d.y!=0 else 1)
 		var tint: Color = [ICE,Color.GREEN_YELLOW,Color.PLUM][i]
 		c.draw_arc(point,9,0,TAU,32,tint,2,true)
@@ -117,10 +120,11 @@ func _draw():
 		label(right+20,104+36*i,key+"    "+orbit.get(key,"N/A"))
 	label(right+20,175,"AIR    %.4f kg/m³"%density,18)
 	var warning := str(orbit.get("status",""))
+	if b.recovery.inflation>0: warning = "DESCENT"
 	if fuel<.1 and b.stack.fuel_capacity>0: warning = "LOW FUEL"
 	if load_g>5: warning = "HIGH G-FORCE"
 	if b.recovery.status=="UNSAFE TO DEPLOY" and b.recovery.chute_state=="Armed": warning = "UNSAFE PARACHUTE DEPLOYMENT"
-	if b.recovery.heat>500: warning = "OVERHEATING"
+	if b.recovery.heat_load>.72 or b.recovery.heat>500: warning = "OVERHEATING"
 	label(right+20,213,warning,16,AMBER)
 	var isp := 0.0
 	for i in b.engines:
@@ -141,5 +145,5 @@ func _draw():
 		label(a-11,y-88,"THR" if i==0 else "G",17,ICE)
 		label(a-14,y+102,"%d%%"%(value*100) if i==0 else "%.1f"%load_g,17)
 	var nose := frame.z
-	var hdg := fposmod(rad_to_deg(atan2(nose.x,-nose.z)),360)
+	var hdg := 0.0 if absf(nose.y)>.999999 else fposmod(rad_to_deg(atan2(nose.x,-nose.z)),360)
 	label(x-103,y+141,"HDG  %03d°    PIT  %+03d°"%[hdg,rad_to_deg(asin(clampf(nose.y,-1,1)))],17,ICE)

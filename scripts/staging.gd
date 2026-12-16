@@ -1,6 +1,7 @@
 extends VBoxContainer
 
 var editor: Node
+var feed: Button
 var props: Label
 var limiter: HSlider
 var stop: Button
@@ -24,12 +25,13 @@ func setup(hangar: Node) -> void:
 	SetDressing.label(self,"STAGING",27)
 	SetDressing.label(self,"Drag actions between stages",18)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(365,466)
+	scroll.custom_minimum_size = Vector2(365,406)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(scroll)
 	list = VBoxContainer.new()
 	list.size_flags_horizontal = SIZE_EXPAND_FILL
 	scroll.add_child(list)
+	feed = SetDressing.button(self,"",toggle_feed)
 	SetDressing.button(self,"+ Add stage",add_stage)
 	SetDressing.button(self,"Load recovery demo",demo)
 	SetDressing.button(self,"Chubz Orbiter Mk.I",demo.bind(true))
@@ -142,7 +144,14 @@ func bind_drop(button: Control,stage: int,index := -1,key := "") -> void:
 	button.set_drag_forwarding(drag.bind(index,key),accepts,drop.bind(stage))
 
 
+func toggle_feed():
+	var old := Workshop.snapshot()
+	var enable := not Workshop.layout.any(func(row): return row.get("bottom_first",false))
+	for row in Workshop.layout: row.bottom_first = enable
+	commit(old)
+
 func draw_stages() -> void:
+	feed.text = "Fuel: bottom first" if Workshop.layout.any(func(row): return row.get("bottom_first",false)) else "Fuel: shared"
 	for child in list.get_children():
 		list.remove_child(child)
 		child.queue_free()

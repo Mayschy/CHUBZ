@@ -43,6 +43,7 @@ func configure(design: RocketStack) -> void:
 		fuel = 0
 		for i in stack.entries.size():
 			var row: Dictionary = stack.entries[i]
+			row.bottom_first = true
 			row.remaining = row.get("remaining",stack.parts[i].propellant)
 			fuel += row.remaining
 	stack.assemble(self, true)

@@ -11,7 +11,7 @@ uniform vec3 observer = vec3(0.);
 float terrain(vec3 p){
 	vec3 w = pow(abs(p),vec3(4.));
 	w /= max(dot(w,vec3(1.)),.001);
-	vec3 uv = p*1.7;
+	vec3 uv = p*.72;
 	return dot(w,vec3(texture(weather,uv.yz).r,texture(weather,uv.zx).r,texture(weather,uv.xy).r));
 }
 
@@ -24,7 +24,7 @@ vec3 globe(vec3 n, float light){
 	float cap = smoothstep(.73,.82,field+.1*abs(n.z));
 	vec3 ground = mix(mix(sea,land,smoothstep(.494,.5,field)),vec3(.93),cap);
 	float vapor = terrain(n*2.7+vec3(.1,0.,0.))+.23*terrain(n*12.);
-	ground = mix(ground,vec3(.95),smoothstep(.6,.9,vapor)*smoothstep(1.009,1.04,length(observer)));
+	ground = mix(ground,vec3(.82),smoothstep(.65,.93,vapor)*smoothstep(1.009,1.04,length(observer)));
 	return ground*(.019+1.42*light);
 }
 
@@ -36,7 +36,9 @@ void sky() {
 	vec3 sunlight = mix(vec3(1.,.51,.22),vec3(1.,.94,.83),smoothstep(.04,.55,solar.y));
 	sky_color += sunlight*(pow(mu,12.)*.32 + pow(mu,320.)*.65 + 6.*smoothstep(.99989,.99994,mu))*(1.-night);
 	vec2 uv = d.xz/(elevation+.065)*.23;
-	float stars = fract(sin(dot(floor(SKY_COORDS*vec2(2600.,1300.)),vec2(31.7,99.1)))*19827.);
+	vec3 cell = fract(floor(d*970.)*vec3(.1031,.1030,.0973));
+	cell += dot(cell,cell.yxz+33.33);
+	float stars = fract((cell.x+cell.y)*cell.z);
 	sky_color += vec3(smoothstep(.998,.99999,stars)*night*elevation);
 	float n = texture(weather,uv).r + .19*texture(weather,uv*3.1).r;
 	float cover = smoothstep(.54,.77,n)*smoothstep(.015,.19,elevation);
