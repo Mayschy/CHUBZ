@@ -61,15 +61,25 @@ func _ready() -> void:
 		crew.text = "Pip · Did we pack a tank?"
 	SetDressing.label(rows, "W / S  Pitch     A / D  Yaw\nQ / E  Roll      Shift / Ctrl  Throttle\nT  Stability assist    L  Lights\nRMB  Orbit   C  Mode   F  Focus", 21)
 	SetDressing.button(rows, "Return to Workshop", Navigation.leave.bind(Navigation.HANGAR))
+	var map_layer := CanvasLayer.new()
+	map_layer.layer = 10
+	add_child(map_layer)
+	chart.flight = self
+	chart.hide()
+	map_layer.add_child(chart)
 	_follow_camera(1.0)
 
 
+var chart := preload("res://scripts/flight/map.gd").new()
 var orbit_camera := false
 var angles := Vector2(.51,.21)
 var aim := Vector2(.51,.21)
 var zoom := 1.0
 
 func _unhandled_input(event: InputEvent):
+	if chart.visible:
+		chart.control(event)
+		return
 	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 		orbit_camera = true
 		var amount: float = [.0015,.003,.005,.008][Navigation.options.sensitivity]
@@ -81,6 +91,13 @@ func _unhandled_input(event: InputEvent):
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event.is_pressed() or event.is_echo():
+		return
+	if event.physical_keycode==KEY_M:
+		chart.visible = not chart.visible
+		return
+	if chart.visible and event.physical_keycode==KEY_F:
+		chart.focus = not chart.focus
+		chart.queue_redraw()
 		return
 	match event.physical_keycode:
 		KEY_C: orbit_camera = not orbit_camera
