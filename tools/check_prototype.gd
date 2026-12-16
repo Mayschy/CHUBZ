@@ -38,6 +38,10 @@ func _run() -> void:
 	hangar._input(motion)
 	hangar.finish_drag(false)
 	check(workshop.valid(), "Drag snaps back to axial socket")
+	check(hangar.markers.visible, "Markers shown for selection")
+	check(hangar.markers.get_child(1).position.is_equal_approx(Vector3.UP), "Engine socket at attachment")
+	hangar.select_part(-1)
+	check(not hangar.markers.visible, "Markers hidden without selection")
 	hangar.add_part("tank")
 	check(hangar.launch.disabled, "Loose tank blocks launch")
 	hangar.undo()
@@ -77,14 +81,55 @@ func _run() -> void:
 	check(absf(fuel - (560.0 - 2.0 * 26000.0 / (255.0 * RocketForces.STANDARD_GRAVITY))) < 0.6,
 		"Two-second fuel consumption matches impulse model")
 	check(absf(body.mass - stack.dry_mass - fuel) < 0.18, "Body mass follows fuel within one physics tick")
+	check(flight.portrait.mood == "EXCITED", "Liftoff expression")
+	check(flight.exhaust.power > .99, "Full thrust plume")
 	body.fuel = 0.01
 	for frame in 4:
 		await physics_frame
 	check(body.fuel == 0.0 and body.delivered_thrust == 0.0, "Thrust stops when fuel is gone")
 	check(is_equal_approx(body.mass, stack.dry_mass), "Dry body mass after depletion")
+	check(flight.exhaust.power < 1, "Cutoff fades exhaust")
+	for frame in 47:
+		await physics_frame
+	check(flight.portrait.mood == "NO_FUEL" and flight.exhaust.power == 0, "Dry tank reaction")
+	for frame in 283:
+		await physics_frame
+		if body.broken:
+			break
+	await process_frame
+	await process_frame
+	print("Impact ",body.impact_speed," pieces ",flight.debris.size())
+	check(body.broken and flight.debris.size() == 3, "Hard landing splits modules once")
+	check(body.throttle == 0 and body.freeze, "Crash disables control")
+	check(flight.portrait.mood == "CRASH", "Pip responds to crash")
+	for frame in 48:
+		await physics_frame
+	check(flight.debris.size() == 3 and absf(flight.debris[1].position.x - flight.debris[2].position.x) > .5,
+		"Debris separates on ground without duplicate spawning")
 	flight._return_to_hangar()
 	await scene_changed
 	check(current_scene.name == &"Hangar", "Return to hangar")
+	current_scene._launch()
+	await scene_changed
+	flight = current_scene
+	body = flight.rocket
+	body.freeze = false
+	body.linear_velocity = Vector3.DOWN * 2
+	for frame in 45:
+		await physics_frame
+	check(not body.broken and body.impact_speed > 0 and body.position.y > -.1,"Soft touchdown")
+	print("Soft impact ",body.impact_speed)
+	var portrait = flight.portrait
+	body.freeze = true
+	body.position.y = 25
+	body.linear_velocity = Vector3.ZERO
+	for sample in [["IDLE",0,0,false],["ZERO_G",0,0,true],["NERVOUS",.8,0,true],
+			["SCARED",2,0,true],["HIGH_G",0,3,true]]:
+		body.angular_velocity = Vector3.UP * sample[1]
+		body.delivered_thrust = body.mass * 9.80665 * sample[2]
+		for tick in 90:
+			portrait.react(body,sample[3],1.0/60)
+		check(portrait.mood == sample[0],"Reaction " + sample[0])
 	print("After 120 frames: %.2f m, %.2f m/s, %.2f kg fuel. Failures: %d" % [
 		altitude, speed, fuel, failures
 	])

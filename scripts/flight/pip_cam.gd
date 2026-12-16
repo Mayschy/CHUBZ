@@ -1,0 +1,118 @@
+extends SubViewport
+
+# Eye height, mouth width, mouth height, brow tilt, head roll, lift.
+const POSES = {
+	"IDLE": [1.0,.76,.37,.04,0.,0.],
+	"EXCITED": [.78,1.48,.9,-.24,-.09,.025],
+	"NERVOUS": [1.08,.88,.33,-.38,.13,-.018],
+	"SCARED": [1.36,1.04,1.47,.45,-.04,.004],
+	"HIGH_G": [.19,1.45,.26,.54,0.,-.018],
+	"ZERO_G": [.87,1.62,1.08,.29,.21,.064],
+	"NO_FUEL": [1.27,.68,.87,-.25,-.18,.01],
+	"CRASH": [.11,1.34,.41,-.43,.34,-.008]
+}
+var mood := "IDLE"
+var held := 0.0
+var time := 0.0
+var spin := 0.0
+var load_g := 1.0
+var head := Node3D.new()
+var features := []
+var smile := MeshInstance3D.new()
+var crash_time := 0.0
+
+
+func _ready() -> void:
+	var room := Node3D.new()
+	add_child(room)
+	SetDressing.sky(room,true)
+	SetDressing.box(room,Vector3(3,3,.1),Vector3(0,1,-.8),Color("#142d38"))
+	SetDressing.box(room,Vector3(.93,1.51,.23),Vector3(0,.8,-.52),Color("#273844"))
+	for side in [-1,1]:
+		SetDressing.box(room,Vector3(.16,1.16,.33),Vector3(side*.53,.82,-.32),Color("#855638"))
+		for i in 4:
+			SetDressing.box(room,Vector3(.19,.035,.04),Vector3(side*.725,1.2+i*.11,-.68),
+				Color("#6ed2d3") if i!=2 else Color("#ff9d59"))
+	var pip := preload("res://assets/models/pip.glb").instantiate()
+	room.add_child(pip)
+	room.add_child(head)
+	head.position.y = 1.14
+	for mesh in pip.find_children("*","MeshInstance3D",true,false):
+		var id := String(mesh.name).get_slice(".",0).get_slice("_",0)
+		if id in ["Face","Eye","Catchlight","Cheek","Mouth","Brow"]:
+			mesh.reparent(head)
+			features.append([mesh,id,mesh.scale,mesh.position])
+	var curve := ImmediateMesh.new()
+	curve.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for i in 21:
+		var angle := lerpf(-1.22,1.22,i/20.0)
+		for r in [.057,.078]:
+			curve.surface_add_vertex(Vector3(sin(angle)*r,-cos(angle)*r*.69,0))
+	curve.surface_end()
+	smile.mesh = curve
+	smile.position = Vector3(0,-.035,.354)
+	var paint := StandardMaterial3D.new()
+	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	paint.albedo_color = Color("#192734")
+	smile.material_override = paint
+	head.add_child(smile)
+	var camera := Camera3D.new()
+	camera.position = Vector3(0,1.077,1.79)
+	camera.fov = 40
+	room.add_child(camera)
+
+
+func react(body: RocketBody, flying: bool, delta: float) -> void:
+	var weight := 1.0-exp(-9*delta)
+	spin = lerpf(spin,body.angular_velocity.length(),weight)
+	var drag := RocketForces.drag(body.linear_velocity,body.position.y,.75)
+	var force := body.basis.y * body.delivered_thrust + drag
+	load_g = lerpf(load_g,force.length() / (body.mass*9.80665),weight)
+	var next := "IDLE"
+	if body.broken:
+		crash_time += delta
+		next = "CRASH" if crash_time < 1.35 else "NERVOUS"
+	elif flying:
+		if spin > 1.35 or body.linear_velocity.y < -15:
+			next = "SCARED"
+		elif load_g > 2.45:
+			next = "HIGH_G"
+		elif body.fuel <= 0:
+			next = "NO_FUEL"
+		elif spin > .48 or body.basis.y.y < .8:
+			next = "NERVOUS"
+		elif body.position.y > 3 and load_g < .16:
+			next = "ZERO_G"
+		elif body.delivered_thrust > 0:
+			next = "EXCITED"
+	held += delta
+	if next != mood and (held > .55 or next == "CRASH"):
+		mood = next
+		held = 0
+	animate(delta)
+
+
+func animate(delta: float) -> void:
+	time += delta
+	var pose: Array = POSES[mood]
+	var w := 1.0-exp(-12*delta)
+	head.rotation.z = lerpf(head.rotation.z,pose[4]+sin(time*2)*.025,w)
+	head.rotation.y = sin(time*1.6)*.07
+	head.position.y = lerpf(head.position.y,1.14+pose[5]+sin(time*3)*.008,w)
+	var blink := smoothstep(.0,.09,absf(fmod(time,3.8)-1.9))
+	var happy := mood in ["EXCITED","ZERO_G"]
+	smile.scale = smile.scale.lerp(Vector3.ONE if happy else Vector3.ONE*.002,w)
+	for feature in features:
+		var mesh: MeshInstance3D = feature[0]
+		var size: Vector3 = feature[2]
+		match feature[1]:
+			"Eye","Catchlight":
+				size.y *= pose[0]*maxf(.08,blink)
+			"Brow":
+				mesh.rotation.z = lerpf(mesh.rotation.z,signf(mesh.position.x)*pose[3],w)
+			"Mouth":
+				size.x *= pose[1]
+				size.y *= pose[2]
+				if happy:
+					size *= .01
+		mesh.scale = mesh.scale.lerp(size,w)

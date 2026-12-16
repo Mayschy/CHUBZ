@@ -5,7 +5,11 @@ var camera := Camera3D.new()
 var telemetry: Label
 var crew: Label
 var ignition: Button
-var flame := MeshInstance3D.new()
+var exhaust := preload("res://scripts/flight/exhaust.gd").new()
+var portrait := preload("res://scenes/pip_cam.tscn").instantiate()
+var debris := []
+var framing := Vector3.ZERO
+var camera_target := Vector3.ZERO
 var throttle_command := 0.0
 var launched := false
 
@@ -22,7 +26,12 @@ func _ready() -> void:
 	rocket.freeze = true
 	rocket.configure(Workshop.flight_stack())
 	add_child(rocket)
-	_make_flame()
+	rocket.reset_physics_interpolation()
+	rocket.shattered.connect(_crash)
+	rocket.add_child(exhaust)
+	exhaust.reset_physics_interpolation()
+	camera.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
+	_setup_portrait()
 	add_child(camera)
 	var rows := SetDressing.console(self, Vector2(48, 48))
 	SetDressing.label(rows, "CHUBZ  /  FLIGHT", 36)
@@ -50,7 +59,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if not launched:
+	if not launched or rocket.broken:
 		return
 	throttle_command = clampf(throttle_command + delta * _axis(KEY_SHIFT, KEY_CTRL), 0.0, 1.0)
 	rocket.throttle = throttle_command
@@ -58,9 +67,13 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
-	_follow_camera(1.0 - exp(-8.0 * delta))
-	flame.visible = rocket.delivered_thrust > 0.0
-	flame.get_parent().scale.y = maxf(0.01, rocket.delivered_thrust / RocketStack.ENGINE.thrust)
+	_follow_camera(1.0 - exp(-10.0 * delta))
+	exhaust.drive(rocket.delivered_thrust / RocketStack.ENGINE.thrust, delta)
+	portrait.react(rocket,launched,delta)
+	if rocket.broken:
+		telemetry.text = "Vehicle lost   /   %.1f m/s impact" % rocket.impact_speed
+		crew.text = "Pip - I found the ground."
+		return
 	var altitude := maxf(rocket.position.y, 0)
 	var speed := rocket.linear_velocity.length()
 	telemetry.text = "Altitude    %7.1f m\nSpeed       %7.1f m/s\nFuel        %7.1f kg\nThrottle    %7.0f %%\nStability   %s" % [
@@ -83,7 +96,7 @@ func _axis(positive: Key, negative: Key) -> float:
 
 
 func _ignite() -> void:
-	if launched or rocket.fuel <= 0.0:
+	if rocket.broken or launched or rocket.fuel <= 0.0:
 		return
 	launched = true
 	throttle_command = 1.0
@@ -97,25 +110,94 @@ func _return_to_hangar() -> void:
 
 
 func _follow_camera(weight: float) -> void:
-	var target := rocket.position + Vector3.UP * minf(rocket.stack.height * 0.5, 4.0)
-	var view := target + Vector3(9, 3.2, maxf(10.0, rocket.stack.height * 1.2))
-	camera.position = camera.position.lerp(view, weight)
-	camera.look_at(target - Vector3.RIGHT * 1.8)
+	var pose := rocket.get_global_transform_interpolated()
+	var center := pose * (Vector3.UP * rocket.stack.height * .5)
+	if not rocket.broken:
+		# Interpolate translation once. Filter only the bounded framing offset.
+		var offset := -pose.basis.y * exhaust.power * .85
+		framing = framing.lerp(offset,weight)
+		camera_target = center + framing
+	var distance := maxf(7.5, rocket.stack.height * 1.26)
+	camera.position = camera_target + Vector3(.56,.24,1) * distance
+	camera.look_at(camera_target - Vector3.RIGHT * .75)
 
 
-func _make_flame() -> void:
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = 0.34
-	mesh.bottom_radius = 0.0
-	mesh.height = 1.5
-	flame.mesh = mesh
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_color = Color("#ffc168")
-	flame.material_override = material
-	var nozzle := Node3D.new()
-	nozzle.position.y = 0.08
-	flame.position.y = -0.75
-	flame.visible = false
-	nozzle.add_child(flame)
-	rocket.add_child(nozzle)
+func _setup_portrait() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var frame := PanelContainer.new()
+	layer.add_child(frame)
+	frame.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	frame.offset_left = -352
+	frame.offset_top = -352
+	frame.offset_right = -32
+	frame.offset_bottom = -32
+	var border := StyleBoxFlat.new()
+	border.border_color = Color("#58bcba")
+	border.set_border_width_all(3)
+	frame.add_theme_stylebox_override("panel",border)
+	var view := SubViewportContainer.new()
+	frame.add_child(view)
+	view.stretch = true
+	view.add_child(portrait)
+	portrait.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
+	var label := Label.new()
+	layer.add_child(label)
+	label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	label.position = Vector2(1570,693)
+	label.text = "PIP CAM"
+	label.add_theme_font_size_override("font_size",22)
+
+
+func _crash() -> void:
+	ignition.disabled = true
+	rocket.freeze = true
+	rocket.collision_layer = 0
+	rocket.collision_mask = 0
+	rocket.hide()
+	throttle_command = 0
+	var stack := rocket.stack
+	for i in stack.parts.size():
+		var part := stack.parts[i]
+		var piece := RigidBody3D.new()
+		piece.physics_material_override = PhysicsMaterial.new()
+		piece.physics_material_override.friction = .12
+		piece.physics_material_override.bounce = .13
+		piece.mass = part.dry_mass + part.propellant * rocket.fuel / stack.fuel_capacity
+		var model := part.model.instantiate() as Node3D
+		model.rotation.y = stack.turns[i] * PI/2
+		piece.add_child(model)
+		var shape := CylinderShape3D.new()
+		shape.radius = part.radius
+		shape.height = part.height
+		var collision := CollisionShape3D.new()
+		collision.shape = shape
+		piece.add_child(collision)
+		var arm := rocket.basis.y * (stack.centers[i] - rocket.center_of_mass.y)
+		piece.transform = rocket.transform.translated_local(Vector3.UP * stack.centers[i])
+		piece.linear_velocity = rocket.incoming + rocket.incoming_spin.cross(arm)
+		piece.angular_velocity = rocket.incoming_spin
+		piece.continuous_cd = true
+		add_child(piece)
+		piece.reset_physics_interpolation()
+		var kick := clampf(rocket.impact_speed * .22,2.0,6.0)
+		var direction := rocket.basis.x * (1 if i%2 else -1)
+		piece.linear_velocity += direction * kick
+		piece.angular_velocity += direction.cross(Vector3.UP) * kick * .55
+		debris.append(piece)
+		get_tree().create_timer(15).timeout.connect(piece.queue_free)
+	var burst := exhaust.particles(true)
+	burst.reparent(self)
+	burst.global_position = rocket.impact_point
+	burst.one_shot = true
+	burst.explosiveness = .94
+	burst.finished.connect(burst.queue_free)
+	burst.emitting = true
+	var flash := OmniLight3D.new()
+	add_child(flash)
+	flash.position = rocket.impact_point + Vector3.UP
+	flash.light_color = Color("#ffb566")
+	flash.light_energy = 12
+	var fade := create_tween()
+	fade.tween_property(flash,"light_energy",0,.28)
+	fade.tween_callback(flash.queue_free)

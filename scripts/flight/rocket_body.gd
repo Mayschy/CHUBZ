@@ -1,6 +1,14 @@
 class_name RocketBody
 extends RigidBody3D
 
+signal shattered
+
+@export var crash_speed := 12.0
+var broken := false
+var incoming := Vector3.ZERO
+var incoming_spin := Vector3.ZERO
+var impact_speed := 0.0
+var impact_point := Vector3.ZERO
 var stack: RocketStack
 var fuel := 0.0
 var throttle := 0.0
@@ -10,6 +18,7 @@ var delivered_thrust := 0.0
 
 
 func configure(design: RocketStack) -> void:
+	max_contacts_reported = 8
 	stack = design
 	fuel = stack.fuel_capacity
 	stack.assemble(self, true)
@@ -22,6 +31,24 @@ func configure(design: RocketStack) -> void:
 
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+	if broken:
+		return
+	for i in state.get_contact_count():
+		var normal := state.get_contact_local_normal(i)
+		var point := state.get_contact_local_position(i)
+		var velocity := incoming + incoming_spin.cross(point - state.center_of_mass)
+		var relative := velocity - state.get_contact_collider_velocity_at_position(i)
+		impact_speed = maxf(impact_speed,-relative.dot(normal))
+		if impact_speed >= crash_speed:
+			impact_point = point
+			broken = true
+			throttle = 0
+			delivered_thrust = 0
+			steering = Vector3.ZERO
+			shattered.emit.call_deferred()
+			return
+	incoming = state.linear_velocity
+	incoming_spin = state.angular_velocity
 	var engine := stack.parts[0]
 	var burn := RocketForces.fuel_burn(
 		engine.thrust * throttle, engine.specific_impulse, fuel, state.step
