@@ -6,6 +6,27 @@ uniform vec3 solar;
 uniform float night;
 uniform sampler2D weather : repeat_enable, filter_linear_mipmap;
 
+uniform vec3 observer = vec3(0.);
+float terrain(vec3 p){
+	vec3 w = pow(abs(p),vec3(4.));
+	w /= max(dot(w,vec3(1.)),.001);
+	vec3 uv = p*1.7;
+	return dot(w,vec3(texture(weather,uv.yz).r,texture(weather,uv.zx).r,texture(weather,uv.xy).r));
+}
+
+vec3 globe(vec3 n, float light){
+	float field = terrain(n)+.12*(terrain(n*5.)-.5);
+	field += .18*(1.-smoothstep(.0,.052,length(n-vec3(0.,1.,0.))));
+	vec3 sea = mix(vec3(.012,.065,.185),vec3(.035,.36,.44),smoothstep(.38,.495,field));
+	vec3 land = mix(vec3(.18,.32,.11),vec3(.055,.185,.085),smoothstep(.5,.63,field));
+	land = mix(land,vec3(.45,.37,.25),smoothstep(.62,.73,field));
+	float cap = smoothstep(.73,.82,field+.1*abs(n.z));
+	vec3 ground = mix(mix(sea,land,smoothstep(.494,.5,field)),vec3(.93),cap);
+	float vapor = terrain(n*2.7+vec3(.1,0.,0.))+.23*terrain(n*12.);
+	ground = mix(ground,vec3(.95),smoothstep(.6,.9,vapor)*smoothstep(1.009,1.04,length(observer)));
+	return ground*(.019+1.42*light);
+}
+
 void sky() {
 	vec3 d = EYEDIR;
 	float elevation = max(d.y,0.);
@@ -19,5 +40,16 @@ void sky() {
 	float n = texture(weather,uv).r + .19*texture(weather,uv*3.1).r;
 	float cover = smoothstep(.54,.77,n)*smoothstep(.015,.19,elevation);
 	vec3 vapor = cloud*mix(1.24,.63,smoothstep(.56,.91,n));
-	COLOR = mix(sky_color,vapor,cover*.88);
+	vec3 result = mix(sky_color,vapor,cover*.88);
+	if(length(observer)>.9){
+		float b = dot(observer,d);
+		float disc = b*b-dot(observer,observer)+1.;
+		if(b<0. && disc>=0.){
+			vec3 n = normalize(observer-d*(b+sqrt(disc)));
+			float light = max(dot(n,solar),0.);
+			float rim = pow(1.-clamp(-dot(n,d),0.,1.),4.);
+			result = mix(globe(n,light),vec3(.14,.46,.96)*(.04+light),rim);
+		}
+	}
+	COLOR = result;
 }

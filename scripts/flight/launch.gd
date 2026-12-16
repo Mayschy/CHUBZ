@@ -32,7 +32,7 @@ var launched := false
 func _ready() -> void:
 	SetDressing.sky(self, false)
 	site = get_child(0) as WorldEnvironment
-	SetDressing.ground(self,4000,Color("#6d824d"))
+	SetDressing.box(self,Vector3(550,1,550),Vector3.DOWN*.5,Color("#6d824d"))
 	rocket = RocketBody.new()
 	rocket.position.y = 0.02
 	rocket.freeze = true
@@ -40,6 +40,7 @@ func _ready() -> void:
 	rocket.configure(Workshop.flight_stack())
 	add_child(rocket)
 	rocket.reset_physics_interpolation()
+	_surface(rocket)
 	rocket.shattered.connect(_crash.bind(rocket))
 	camera.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
 	_setup_portrait()
@@ -96,6 +97,31 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			Workshop.toggle_lights()
 
 
+var patches := {}
+
+func _surface(body: RigidBody3D):
+	var h := world.altitude(body.position)
+	var patch: StaticBody3D = patches.get(body)
+	if h>220:
+		if patch:
+			patch.queue_free()
+			patches.erase(body)
+		return
+	if not patch:
+		patch = StaticBody3D.new()
+		var shape := CollisionShape3D.new()
+		shape.shape = BoxShape3D.new()
+		shape.shape.size = Vector3(300,30,300)
+		shape.position.y = -15
+		patch.add_child(shape)
+		add_child(patch)
+		patches[body] = patch
+	else:
+		var offset := body.position-patch.position
+		if offset.slide(patch.basis.y).length()<60: return
+	var normal := world.radial(body.position).normalized()
+	patch.transform = Transform3D(Basis(Quaternion(Vector3.UP,normal)),body.position-normal*h)
+
 func _physics_process(delta: float) -> void:
 	var step := world.shift(rocket.position)
 	if not step.is_zero_approx():
@@ -107,8 +133,15 @@ func _physics_process(delta: float) -> void:
 			if node is Node3D:
 				node.position -= step
 		camera_target -= step
+	for owner_body in patches.keys():
+		if not is_instance_valid(owner_body):
+			patches[owner_body].queue_free()
+			patches.erase(owner_body)
+	for body in [rocket]+detached:
+		if is_instance_valid(body): _surface(body)
 	for piece in debris:
 		if is_instance_valid(piece):
+			_surface(piece)
 			piece.apply_central_force(world.gravity(piece.position)*piece.mass)
 	if not launched or rocket.broken or finished:
 		return
@@ -126,6 +159,8 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	_follow_camera(1.0 - exp(-10.0 * delta))
 	hud.update_panel(delta)
+	if site and "sky_mat" in site:
+		site.sky_mat.set_shader_parameter("observer",world.radial(camera.position)/world.radius)
 	var recovery = rocket.recovery
 	conditions.text = recovery.status
 	if recovery.heat>90 or recovery.has_shield:
