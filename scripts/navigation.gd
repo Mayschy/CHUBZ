@@ -20,7 +20,7 @@ const QUALITY := {
 	"bloom": [false,true,true,true]
 }
 
-var options := {"resolution":0,"fullscreen":false,"vsync":true,"fps":0}
+var options := {"sensitivity":1,"invert":false,"resolution":0,"fullscreen":false,"vsync":true,"fps":0}
 var time_index := 1
 var overlay: ColorRect
 var page := ""
@@ -297,6 +297,7 @@ func settings() -> void:
 	_choice(grid,"Time of Day",TIMES,time_index,set_time)
 	var flags := ["Off","On"]
 	var specs := {
+		"sensitivity":["Mouse Speed",["Slow","Normal","Fast","Very fast"]],"invert":["Invert Y",flags],
 		"resolution":["Resolution",["1280 × 720","1600 × 900","1920 × 1080","2560 × 1440","3840 × 2160"]],
 		"fullscreen":["Display",["Windowed","Fullscreen"]],
 		"vsync":["VSync",flags],"fps":["FPS Limit",["Unlimited"]+LIMITS.slice(1)],

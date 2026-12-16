@@ -59,10 +59,29 @@ func _ready() -> void:
 	_follow_camera(1.0)
 
 
+var orbit_camera := false
+var angles := Vector2(.51,.21)
+var aim := Vector2(.51,.21)
+var zoom := 1.0
+
+func _unhandled_input(event: InputEvent):
+	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+		orbit_camera = true
+		var amount: float = [.0015,.003,.005,.008][Navigation.options.sensitivity]
+		aim.x -= event.relative.x*amount
+		aim.y = clampf(aim.y+event.relative.y*amount*(-1 if Navigation.options.invert else 1),-1.54,1.54)
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			zoom = clampf(zoom*(.86 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.16),.32,12)
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event.is_pressed() or event.is_echo():
 		return
 	match event.physical_keycode:
+		KEY_C: orbit_camera = not orbit_camera
+		KEY_F:
+			aim = Vector2(.51,.21)
+			zoom = 1
 		KEY_H: hud.agl = not hud.agl
 		KEY_V: hud.surface = not hud.surface
 		KEY_SPACE:
@@ -275,9 +294,18 @@ func _follow_camera(weight: float) -> void:
 			offset -= pose.basis.y*.85
 		framing = framing.lerp(offset,weight)
 		camera_target = center + framing
-	distance = lerpf(distance,maxf(7.5, rocket.stack.height * 1.26)+rocket.recovery.inflation*10,weight)
-	camera.position = camera_target + Vector3(.56,.24,1) * distance
-	camera.look_at(camera_target - Vector3.RIGHT * .75)
+	var up := hud.up
+	var right := Vector3.FORWARD.cross(up).normalized()
+	if right.is_zero_approx(): right = Vector3.RIGHT
+	var target := aim if orbit_camera else Vector2(.51,.21)
+	angles.x = lerp_angle(angles.x,target.x,weight)
+	angles.y = lerpf(angles.y,target.y,weight)
+	var offset := right.cross(up).rotated(up,angles.x)*cos(angles.y)+up*sin(angles.y)
+	var desired := (maxf(8.7,rocket.stack.height*1.48)+rocket.recovery.inflation*10)*zoom
+	distance = maxf(rocket.stack.height*.55+1.4,lerpf(distance,desired,weight))
+	camera.position = camera_target+offset*distance
+	camera.position += up*maxf(0,.6-camera.position.y)
+	camera.look_at(camera_target,up)
 
 
 func _setup_portrait() -> void:
