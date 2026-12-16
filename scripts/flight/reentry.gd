@@ -1,0 +1,304 @@
+extends Node3D
+
+const AREA := 230.0
+const OPEN_SECONDS := 2.4
+const LIMIT_PA := 6500.0
+const GORE_COUNT := 16
+
+var status := ""
+var chute_state := "Packed"
+var inflation := 0.0
+var heat := 20.0
+var heat_load := 0.0
+var warning := ""
+var damaged := false
+var has_shield := false
+var shield_left := 0.0
+var canopy: Node3D
+var outlet := Vector3.ZERO
+var elapsed := 0.0
+var effects := {}
+var sparks: GPUParticles3D
+var plasma: MeshInstance3D
+var hot_spot := Vector3.ZERO
+var wake := Vector3.ZERO
+var flux := 0.0
+
+
+func arm() -> void:
+	if chute_state == "Packed":
+		chute_state = "Armed"
+
+
+func step(body: RocketBody, state: PhysicsDirectBodyState3D) -> void:
+	var stack := body.stack
+	var velocity := state.linear_velocity
+	var altitude := maxf(state.transform.origin.y, 0)
+	var density := RocketForces.SEA_LEVEL_DENSITY * exp(-altitude / RocketForces.SCALE_HEIGHT)
+	var q := .5 * density * velocity.length_squared()
+	var chute := -1
+	var shield := -1
+	var capsule := -1
+	for i in stack.parts.size():
+		match stack.parts[i].id:
+			&"chute": chute = i
+			&"shield": shield = i
+			&"capsule": capsule = i
+	if chute >= 0:
+		outlet = stack.positions[chute] + Vector3.UP * stack.parts[chute].height * .5
+		_recover(state, density, q)
+	else:
+		status = ""
+		inflation = 0
+		chute_state = "Packed"
+	wake = -(state.transform.basis.inverse() * velocity.normalized())
+	_heat_step(stack, velocity.length(), density, shield, capsule, state.step)
+
+
+func _recover(state: PhysicsDirectBodyState3D, density: float, q: float) -> void:
+	var velocity := state.linear_velocity
+	var safe := density > .05 and q <= LIMIT_PA and velocity.length() <= 110
+	if chute_state == "Armed" and safe and velocity.y < -1:
+		chute_state = "Deploying"
+	if chute_state in ["Deploying", "Deployed"]:
+		if q > LIMIT_PA * 1.5 or heat > 600:
+			chute_state = "Damaged"
+			inflation = 0
+		else:
+			inflation = minf(1, inflation + state.step / OPEN_SECONDS)
+			if inflation >= 1:
+				chute_state = "Deployed"
+			var area := AREA * smoothstep(.08, 1, inflation)
+			# Cap one tick's braking impulse to prevent a reversal at low tick rates.
+			var force := minf(q * area, .65 * velocity.length() / (state.inverse_mass * state.step))
+			state.apply_central_force(-velocity.normalized() * force)
+			var axis := state.transform.basis.y
+			var tilt := axis.cross(Vector3.UP)
+			if axis.y < -.999:
+				tilt = state.transform.basis.x
+			var correction := tilt * 14 - state.angular_velocity * 6
+			state.apply_torque(correction * inflation / state.inverse_mass)
+	match chute_state:
+		"Packed": status = "PARACHUTE READY" if safe else "UNSAFE TO DEPLOY"
+		"Armed": status = "PARACHUTE ARMED" if safe else "UNSAFE TO DEPLOY"
+		"Deploying": status = "DEPLOYING   %d%%" % (inflation * 100)
+		"Deployed": status = "PARACHUTE DEPLOYED"
+		"Damaged": status = "PARACHUTE DAMAGED"
+
+
+func _material(id: StringName) -> Dictionary:
+	var properties := {
+		"temperature": 20.0, "limit": 570.0, "damage": 0.0,
+		"heating": 1.0, "cooling": .13, "ablator": 0.0
+	}
+	match id:
+		&"shield":
+			properties.limit = 1650.0
+			properties.ablator = 1.0
+			properties.cooling = .075
+		&"capsule":
+			properties.limit = 480.0
+			properties.cooling = .09
+		&"heavy", &"engine":
+			properties.heating = .68
+			properties.limit = 930.0
+		&"chute":
+			properties.heating = .5
+			properties.limit = 450.0
+	return properties
+
+
+func _heat_step(stack: RocketStack, speed: float, density: float, shield: int, capsule: int, dt: float) -> void:
+	heat = 20
+	heat_load = 0
+	warning = ""
+	has_shield = shield >= 0
+	shield_left = 0
+	# Game-scale convective heat flux. No lift or orbital heating model.
+	flux = 350 * sqrt(density / RocketForces.SEA_LEVEL_DENSITY) * pow(speed * .001, 3)
+	var cover := 0.0
+	if has_shield:
+		var entry: Dictionary = stack.entries[shield]
+		if not entry.has("thermal"):
+			entry.thermal = _material(&"shield")
+		var incidence := smoothstep(.45, .96, wake.y)
+		var spent := maxf(flux - 12, 0) * incidence * dt / 3200
+		entry.thermal.ablator = maxf(entry.thermal.ablator - spent, 0)
+		shield_left = entry.thermal.ablator
+		if capsule >= 0 and shield_left > 0:
+			var gap: Vector3 = stack.positions[capsule] - stack.positions[shield]
+			var spacing := (stack.parts[capsule].height + stack.parts[shield].height) * .5
+			if gap.distance_to(Vector3.UP * spacing) < .01:
+				cover = incidence
+	for i in stack.parts.size():
+		var entry: Dictionary = stack.entries[i]
+		if not entry.has("thermal"):
+			entry.thermal = _material(stack.parts[i].id)
+		var material: Dictionary = entry.thermal
+		var area := .65 + .35 * absf(wake.y)
+		if i == capsule:
+			area *= 1 - cover * .94
+		elif i == shield and shield_left > 0:
+			area *= 1 - cover * .55
+		elif stack.parts[i].id == &"chute":
+			area *= 1 - .75 * maxf(wake.y, 0)
+		var loss: float = material.cooling * (material.temperature - 20)
+		material.temperature = maxf(20, material.temperature + (flux * area * material.heating - loss) * dt)
+		var ratio: float = material.temperature / material.limit
+		if ratio > 1:
+			material.damage = minf(1, material.damage + dt * (.45 + ratio - 1))
+			if material.damage >= 1:
+				damaged = true
+		if material.temperature >= heat:
+			hot_spot = stack.positions[i]
+			heat = material.temperature
+		heat_load = maxf(heat_load, ratio)
+	if heat_load > .72:
+		warning = "OVERHEATING"
+	if has_shield and shield_left <= 0:
+		warning += "  ABLATOR DEPLETED"
+
+
+func _process(delta: float) -> void:
+	var body := get_parent() as RocketBody
+	if not body or not body.stack:
+		return
+	elapsed += delta
+	if inflation > 0 and not canopy:
+		_build_canopy()
+	if canopy:
+		canopy.visible = inflation > 0
+		canopy.position = outlet
+		var radius := .015 + smoothstep(.09, 1, inflation)
+		canopy.scale = Vector3(radius, .01 + smoothstep(0,.68,inflation), radius)
+		canopy.rotation.z = .047 * sin(2.1 * elapsed)
+	if heat > 160 or not effects.is_empty() or (has_shield and shield_left < 1):
+		_update_heat(body)
+
+
+func _update_heat(body: RocketBody) -> void:
+	for entry in body.stack.entries:
+		if not entry.has("thermal"):
+			continue
+		var material: Dictionary = entry.thermal
+		var glow := smoothstep(150, 820, material.temperature)
+		var charred: float = material.damage
+		if entry.id == "shield":
+			charred = 1 - material.ablator
+		if not effects.has(entry.uid) or not is_instance_valid(effects[entry.uid][0]):
+			if glow + charred <= 0:
+				continue
+			for child in body.get_children():
+				if child.get_meta("part_uid",-1) != entry.uid:
+					continue
+				var overlay := StandardMaterial3D.new()
+				overlay.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				overlay.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				overlay.emission_enabled = true
+				for mesh in child.find_children("*","MeshInstance3D",true,false):
+					mesh.material_overlay = overlay
+				effects[entry.uid] = [child, overlay]
+				break
+		if effects.has(entry.uid):
+			var paint: StandardMaterial3D = effects[entry.uid][1]
+			paint.albedo_color = Color(.07, .032, .01, maxf(glow, charred*.85))
+			paint.emission = Color(1, .06 + .32 * glow, .008) * (glow * 3)
+	var active := flux > 55 and heat > 190
+	if active and not sparks:
+		_build_sparks()
+	if sparks:
+		sparks.position = hot_spot
+		sparks.emitting = active
+		plasma.visible = active
+		if active:
+			sparks.process_material.direction = wake
+			plasma.position = hot_spot + wake * 1.18
+			plasma.quaternion = Quaternion(Vector3.UP,wake)
+			plasma.material_override.set_shader_parameter("strength",smoothstep(55,500,flux))
+
+
+func _build_sparks() -> void:
+	plasma = MeshInstance3D.new()
+	var sheath := SphereMesh.new()
+	sheath.radius = 1.16
+	sheath.height = 4.7
+	plasma.mesh = sheath
+	plasma.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var plasma_shader := Shader.new()
+	plasma_shader.code = """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never;
+uniform float strength = 0.0;
+void fragment() {
+	float edge = pow(1.0 - abs(dot(VIEW, NORMAL)), 1.5);
+	float ripple = sin(46.0 * UV.x + TIME*8.0) * 0.06;
+	ALBEDO = vec3(1.6,0.2 + 0.4*UV.y,0.08);
+	ALPHA = strength * (0.18 + edge + ripple) * smoothstep(0.0,0.84,UV.y);
+}
+"""
+	var material := ShaderMaterial.new()
+	material.shader = plasma_shader
+	plasma.material_override = material
+	add_child(plasma)
+	sparks = GPUParticles3D.new()
+	sparks.local_coords = true
+	sparks.amount = 76
+	sparks.lifetime = .38
+	sparks.visibility_aabb = AABB(Vector3.ONE * -9, Vector3.ONE * 18)
+	var flow := ParticleProcessMaterial.new()
+	flow.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE_SURFACE
+	flow.emission_sphere_radius = .79
+	flow.gravity = Vector3.ZERO
+	flow.initial_velocity_min = 6
+	flow.initial_velocity_max = 19
+	flow.spread = 12
+	sparks.process_material = flow
+	var dot := SphereMesh.new()
+	dot.radial_segments = 6
+	dot.rings = 3
+	dot.radius = .025
+	dot.height = .05
+	dot.material = _fabric(Color(1.8,.4,.06))
+	sparks.draw_pass_1 = dot
+	add_child(sparks)
+
+
+func _fabric(color: Color) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material.albedo_color = color
+	material.roughness = .87
+	return material
+
+
+func _dome(angle: float, t: float) -> Vector3:
+	var radius := 6.7 * cos(t * 1.49)
+	return Vector3(sin(angle)*radius, 8.6 + 3.8*sin(t * 1.49), cos(angle)*radius)
+
+
+func _build_canopy() -> void:
+	canopy = Node3D.new()
+	add_child(canopy)
+	var mesh := ImmediateMesh.new()
+	for stripe in 2:
+		mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES,_fabric(Color("#ed6025") if stripe else Color("#ffecd3")))
+		for i in range(stripe,GORE_COUNT,2):
+			var a := i*TAU/GORE_COUNT
+			var b := (i+1)*TAU/GORE_COUNT
+			for j in 8:
+				var p := _dome(a,j/8.)
+				var q := _dome(b,j/8.)
+				var r := _dome(b,(j+1)/8.)
+				var s := _dome(a,(j+1)/8.)
+				mesh.surface_set_normal((q-p).cross(s-p).normalized())
+				for vertex in [p,q,r,p,r,s]:
+					mesh.surface_add_vertex(vertex)
+		mesh.surface_end()
+	mesh.surface_begin(Mesh.PRIMITIVE_LINES, _fabric(Color("#333438")))
+	for i in GORE_COUNT:
+		mesh.surface_add_vertex(Vector3.ZERO)
+		mesh.surface_add_vertex(_dome(i*TAU/GORE_COUNT,0))
+	mesh.surface_end()
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	canopy.add_child(instance)
