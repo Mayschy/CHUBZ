@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="RocketPart" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/parts/rocket_part.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/models/engine.glb" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = &"engine"
+title = "E-02 Copperbell"
+model = ExtResource("2")
+height = 1
+radius = 0.64
+dry_mass = 190.0
+propellant = 0.0
+thrust = 26000.0
+specific_impulse = 255.0
