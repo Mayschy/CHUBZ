@@ -6,6 +6,7 @@ uniform vec3 solar;
 uniform float night;
 uniform sampler2D weather : repeat_enable, filter_linear_mipmap;
 
+uniform float space = 0.;
 uniform vec3 observer = vec3(0.);
 float terrain(vec3 p){
 	vec3 w = pow(abs(p),vec3(4.));
@@ -29,7 +30,7 @@ vec3 globe(vec3 n, float light){
 
 void sky() {
 	vec3 d = EYEDIR;
-	float elevation = max(d.y,0.);
+	float elevation = max(dot(d,length(observer)>.9 ? normalize(observer) : vec3(0.,1.,0.)),0.);
 	float mu = max(0.,dot(d,solar));
 	vec3 sky_color = mix(horizon,zenith,1.-exp(-elevation*3.4));
 	vec3 sunlight = mix(vec3(1.,.51,.22),vec3(1.,.94,.83),smoothstep(.04,.55,solar.y));
@@ -42,13 +43,20 @@ void sky() {
 	vec3 vapor = cloud*mix(1.24,.63,smoothstep(.56,.91,n));
 	vec3 result = mix(sky_color,vapor,cover*.88);
 	if(length(observer)>.9){
+		vec3 void_color = vec3(.0006,.001,.004)+vec3(.85,.94,1.)*smoothstep(.997,.99999,stars);
+		void_color += vec3(1.,.96,.79)*(pow(mu,80.)*.26+9.*smoothstep(.99984,.99994,mu));
+		result = mix(result,void_color,1.-pow(1.-space,2.7));
 		float b = dot(observer,d);
 		float disc = b*b-dot(observer,observer)+1.;
 		if(b<0. && disc>=0.){
 			vec3 n = normalize(observer-d*(b+sqrt(disc)));
 			float light = max(dot(n,solar),0.);
 			float rim = pow(1.-clamp(-dot(n,d),0.,1.),4.);
-			result = mix(globe(n,light),vec3(.14,.46,.96)*(.04+light),rim);
+			vec3 surface = mix(globe(n,light),vec3(.14,.46,.96)*(.04+light),rim);
+			result = mix(surface,horizon,exp(-space*15.)*rim);
+		} else if (b<0.){
+			float day = max(dot(normalize(observer-d*b),solar),0.);
+			result += vec3(.12,.42,1.)*exp(-abs(disc)*74.)*(.06+day)*space;
 		}
 	}
 	COLOR = result;

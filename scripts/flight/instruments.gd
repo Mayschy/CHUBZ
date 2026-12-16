@@ -35,7 +35,8 @@ func update_panel(delta: float):
 	up = b.up()
 	height = b.altitude()
 	altitude = lerpf(altitude,height,1-exp(-25*delta))
-	density = 1.225*exp(-height/8500)
+	density = RocketForces.air(height)
+	layer = RocketForces.layer(height)
 	load_g = 1 if b.freeze or b.on_ground else b.proper_g
 	var pose := b.get_global_transform_interpolated().basis.orthonormalized()
 	var east := Vector3.FORWARD.cross(up).normalized()

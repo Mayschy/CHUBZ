@@ -160,7 +160,26 @@ func _process(delta: float) -> void:
 	_follow_camera(1.0 - exp(-10.0 * delta))
 	hud.update_panel(delta)
 	if site and "sky_mat" in site:
-		site.sky_mat.set_shader_parameter("observer",world.radial(camera.position)/world.radius)
+		var observer := world.radial(camera.position)/world.radius
+		var altitude := maxf(0,world.altitude(camera.position))
+		var blend := smoothstep(0,world.top,altitude)
+		var air := exp(-altitude/4500)*(1-blend)
+		var light: Vector3 = site.sun.basis.z
+		if Navigation.time_index==3: light.y = -absf(light.y)
+		var horizon := -sqrt(maxf(0,1-1/maxf(1,observer.length_squared())))
+		var lit := smoothstep(horizon-.025,horizon+.025,light.dot(hud.up))
+		site.sky_mat.set_shader_parameter("observer",observer)
+		site.sky_mat.set_shader_parameter("solar",light)
+		site.sky_mat.set_shader_parameter("space",blend)
+		site.environment.fog_density = .0024*air
+		site.environment.volumetric_fog_density = .00065*air
+		if not site.blend or not site.blend.is_running():
+			var preset: Array = site.TIMES[Navigation.time_index]
+			site.environment.ambient_light_energy = lerpf(preset[7],.075,blend)
+			site.sun.light_energy = lerpf(preset[6],1.45*lit,blend)
+			site.sun.light_color = Color(preset[3]).lerp(Color.WHITE,blend)
+			if Navigation.time_index==3:
+				site.sun.rotation_degrees.x = lerpf(-preset[4],preset[4],blend)
 	var recovery = rocket.recovery
 	conditions.text = recovery.status
 	if recovery.heat>90 or recovery.has_shield:

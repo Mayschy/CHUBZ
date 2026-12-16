@@ -39,7 +39,7 @@ func step(body: RocketBody, state: PhysicsDirectBodyState3D) -> void:
 	braking = Vector3.ZERO
 	vertical = body.up()
 	var altitude := maxf(body.altitude(),0)
-	var density := RocketForces.SEA_LEVEL_DENSITY * exp(-altitude / RocketForces.SCALE_HEIGHT)
+	var density := RocketForces.air(altitude)
 	var q := .5 * density * velocity.length_squared()
 	var chute := -1
 	var shield := -1

@@ -3,6 +3,9 @@ extends SceneTree
 const World = preload("res://scripts/flight/world.gd")
 
 func _init():
+	for h in range(0,int(World.top)+100,10):
+		assert(RocketForces.air(h+10)<=RocketForces.air(h))
+	assert(RocketForces.drag(Vector3.RIGHT*1500,World.top,1)==Vector3.ZERO)
 	var w := World.new()
 	print("Vector3 increment at radius: ",Vector3(0,World.radius+.001,0).y-World.radius)
 	for direction in [Vector3.UP,Vector3.DOWN,Vector3.LEFT,Vector3.BACK]:

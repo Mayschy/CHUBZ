@@ -3,7 +3,18 @@ extends RefCounted
 
 const STANDARD_GRAVITY := 9.80665
 const SEA_LEVEL_DENSITY := 1.225
-const SCALE_HEIGHT := 8500.0
+const World = preload("res://scripts/flight/world.gd")
+static var SCALE_HEIGHT: float = World.SPEC.get_meta("scale_height")
+
+static func air(h: float) -> float:
+	return SEA_LEVEL_DENSITY*exp(-maxf(0,h)/SCALE_HEIGHT)*(1-smoothstep(World.top*.75,World.top,h))
+
+static func layer(h: float) -> String:
+	var edges: PackedFloat64Array = World.SPEC.get_meta("layers")
+	var names := ["Troposphere","Stratosphere","Upper Atmosphere"]
+	for i in edges.size():
+		if h<edges[i]: return names[i]
+	return "Edge of Space" if h<World.top else "Space"
 
 
 static func fuel_burn(thrust: float, isp: float, fuel: float, step: float) -> float:
@@ -11,5 +22,5 @@ static func fuel_burn(thrust: float, isp: float, fuel: float, step: float) -> fl
 
 
 static func drag(velocity: Vector3, altitude: float, effective_area: float) -> Vector3:
-	var density := SEA_LEVEL_DENSITY * exp(-maxf(0.0, altitude) / SCALE_HEIGHT)
+	var density := air(altitude)
 	return -0.5 * density * effective_area * velocity.length() * velocity
