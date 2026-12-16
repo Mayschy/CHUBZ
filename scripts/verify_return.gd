@@ -85,7 +85,7 @@ func run() -> void:
 	await capture("landing")
 	flight._return_to_hangar()
 	await tree.scene_changed
-	check(tree.current_scene.name==&"Hangar" and Workshop.encode()==original,"Workshop restored")
+	check(tree.current_scene.name==&"Hall" and Workshop.valid() and Workshop.encode()==original,"Workshop restored")
 	print("CHUBZ RETURN ", "FAIL" if failed else "PASS")
 	if "--verify-orbiter" in OS.get_cmdline_user_args():
 		await orbiter()

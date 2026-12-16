@@ -64,7 +64,7 @@ func run() -> void:
 	await wait_frames(4)
 	key(KEY_L)
 	await wait_frames(3)
-	var light = hangar.preview.get_child(3).find_children("*","SpotLight3D",true,false)[0]
+	var light = hangar.rocket.find_children("*","SpotLight3D",true,false)[0]
 	check(light.visible and Workshop.lights,"L lights")
 	Navigation.set_time(3)
 	await wait_frames(60)

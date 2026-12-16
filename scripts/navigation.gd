@@ -30,6 +30,7 @@ var last_valid := []
 var starter := []
 var choices := {}
 var preset_picker: OptionButton
+var sound := preload("res://scripts/audio.gd").new()
 
 
 func _ready() -> void:
@@ -42,6 +43,11 @@ func _ready() -> void:
 		test.call_deferred("run")
 	var file := ConfigFile.new()
 	var saved := file.load(config_path) == OK
+	for key in ["music","effects"]:
+		var gain = file.get_value("audio",key,sound.get(key))
+		if (gain is float or gain is int) and is_finite(gain):
+			sound.set(key,clampf(gain,0,100))
+	add_child(sound)
 	_set_quality(2)
 	var bounds := {"resolution":RESOLUTIONS.size(),"fps":LIMITS.size(),"scale":SCALES.size()}
 	for key in options:
@@ -81,6 +87,8 @@ func _save() -> void:
 	for key in options:
 		file.set_value("graphics",key,options[key])
 	file.set_value("world","time",time_index)
+	file.set_value("audio","music",sound.music)
+	file.set_value("audio","effects",sound.effects)
 	if file.save(config_path) != OK:
 		push_warning("Could not save graphics settings.")
 
@@ -294,8 +302,25 @@ func _select_preset(index: int) -> void:
 		choices[key].select(int(options[key]))
 
 
+func _volume(grid: Container, key: String, title: String):
+	var row := HBoxContainer.new()
+	grid.add_child(row)
+	var label := SetDressing.label(row,title,23)
+	label.custom_minimum_size.x = 228
+	var slider := HSlider.new()
+	slider.custom_minimum_size = Vector2(220,48)
+	slider.value = sound.get(key)
+	label.text = "%s   %d%%" % [title,slider.value]
+	row.add_child(slider)
+	slider.value_changed.connect(func(value):
+		label.text = "%s   %d%%" % [title,value]
+		sound.volume_changed(key,value)
+		_save()
+	)
+
+
 func settings() -> void:
-	var rows := _panel("settings","Graphics")
+	var rows := _panel("settings","Settings")
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation",56)
@@ -319,6 +344,8 @@ func settings() -> void:
 	}
 	for key in specs:
 		choices[key] = _choice(grid,specs[key][0],specs[key][1],int(options[key]),_change.bind(key))
+	_volume(grid,"music","Music")
+	_volume(grid,"effects","Effects")
 	choices.resolution.disabled = options.fullscreen
 	var in_menu := get_tree().current_scene.scene_file_path == MENU
 	button(rows,"Back",resume if in_menu else pause_game,true)
