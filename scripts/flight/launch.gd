@@ -2,7 +2,7 @@ extends Node3D
 
 var rocket: RocketBody
 var camera := Camera3D.new()
-var telemetry: Label
+var hud := preload("res://scripts/flight/instruments.gd").new()
 var crew: Label
 var ignition: Button
 var exhaust: Node3D:
@@ -40,9 +40,13 @@ func _ready() -> void:
 	camera.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
 	_setup_portrait()
 	add_child(camera)
-	var rows := SetDressing.console(self, Vector2(48, 48))
-	SetDressing.label(rows, "CHUBZ  /  FLIGHT", 36)
-	telemetry = SetDressing.label(rows, "", 25)
+	var canvas := CanvasLayer.new()
+	add_child(canvas)
+	hud.flight = self
+	canvas.add_child(hud)
+	var rows := SetDressing.console(self, Vector2(24, 202))
+	SetDressing.label(rows, "FLIGHT   /   STAGING", 21)
+
 	crew = SetDressing.label(rows, "Pip · Harness snug.", 23)
 	stage_info = SetDressing.label(rows,"",21)
 	conditions = SetDressing.label(rows,"",20)
@@ -50,7 +54,7 @@ func _ready() -> void:
 	ignition.disabled = rocket.fuel <= 0.0
 	if ignition.disabled:
 		crew.text = "Pip · Did we pack a tank?"
-	SetDressing.label(rows, "W / S  Pitch     A / D  Yaw\nQ / E  Roll      Shift / Ctrl  Throttle\nT  Stability assist    L  Lights", 21)
+	SetDressing.label(rows, "W / S  Pitch     A / D  Yaw\nQ / E  Roll      Shift / Ctrl  Throttle\nT  Stability assist    L  Lights\nRMB  Orbit   C  Mode   F  Focus", 21)
 	SetDressing.button(rows, "Return to Workshop", Navigation.leave.bind(Navigation.HANGAR))
 	_follow_camera(1.0)
 
@@ -59,6 +63,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if not event.is_pressed() or event.is_echo():
 		return
 	match event.physical_keycode:
+		KEY_H: hud.agl = not hud.agl
+		KEY_V: hud.surface = not hud.surface
 		KEY_SPACE:
 			_ignite()
 		KEY_T:
@@ -83,6 +89,7 @@ func _physics_process(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_follow_camera(1.0 - exp(-10.0 * delta))
+	hud.update_panel(delta)
 	var recovery = rocket.recovery
 	conditions.text = recovery.status
 	if recovery.heat>90 or recovery.has_shield:
@@ -96,18 +103,8 @@ func _process(delta: float) -> void:
 	ignition.text = "Stage %d [Space]" % (stage+1) if stage<Workshop.stages else "Sequence complete"
 	portrait.react(rocket,launched,delta)
 	if rocket.broken:
-		telemetry.text = "Vehicle lost   /   %.1f m/s impact" % rocket.impact_speed
-		crew.text = "Pip · I found the ground."
-		if recovery.damaged:
-			telemetry.text = "Vehicle lost   /   Heat damage"
-			crew.text = "Pip · A little too toasty."
+		crew.text = "Pip · Vehicle lost."
 		return
-	var altitude := maxf(rocket.position.y, 0)
-	var speed := rocket.linear_velocity.length()
-	telemetry.text = "Altitude    %7.1f m\nSpeed       %7.1f m/s\nFuel        %7.1f kg\nThrottle    %7.0f %%\nStability   %s" % [
-		altitude, speed, rocket.fuel, throttle_command * 100,
-		"ON" if rocket.stabilization else "OFF"
-	]
 	if launched:
 		if finished:
 			crew.text = "Pip · Back on solid ground." if success else "Pip · That was a rough one."
