@@ -2,6 +2,8 @@ extends Node3D
 
 const PIP = preload("res://assets/models/pip.glb")
 
+var staging := preload("res://scripts/staging.gd").new()
+var mismatch := false
 var camera := preload("res://scripts/free_camera.gd").new()
 var markers := Node3D.new()
 var preview := Node3D.new()
@@ -51,8 +53,26 @@ func _ready() -> void:
 	highlight.albedo_color = Color(0.1,.95,.9,.29)
 	var rows := SetDressing.console(self, Vector2(32,32))
 	SetDressing.label(rows, "CHUBZ   /   WORKSHOP", 30)
-	for id in ["capsule","tank","engine"]:
-		SetDressing.button(rows, "+   " + Workshop.CATALOG[id].title, add_part.bind(id))
+	var side := SetDressing.console(self,Vector2(1465,32))
+	side.add_child(staging)
+	staging.setup(self)
+	var catalog := {"Flight":["capsule","chute","shield"],"Power":["engine","heavy"],
+		"Tanks":["tank","wide","adapter"],"Joints":["ring","wide_ring","brace","ejector"],"Fins":["fin","wing"]}
+	var picker := OptionButton.new()
+	picker.add_theme_font_size_override("font_size",24)
+	rows.add_child(picker)
+	var choices := VBoxContainer.new()
+	rows.add_child(choices)
+	for category in catalog:
+		picker.add_item(category)
+	var show_category := func(index):
+		for child in choices.get_children():
+			choices.remove_child(child)
+			child.queue_free()
+		for id in catalog[catalog.keys()[index]]:
+			SetDressing.button(choices,"+   "+Workshop.CATALOG[id].title,add_part.bind(id))
+	picker.item_selected.connect(show_category)
+	show_category.call(0)
 	info = SetDressing.label(rows, "", 22)
 	for pair in [[["Rotate  R",rotate_part],["Delete",remove_part]],
 			[["Undo",undo],["Redo",redo]],[["Save",save_design],["Load",load_design]]]:
@@ -89,6 +109,7 @@ func rebuild() -> void:
 		body.add_child(collider)
 		preview.add_child(body)
 	build_markers()
+	staging.draw_stages()
 	select_part(selected)
 
 
@@ -102,6 +123,7 @@ func select_part(index: int) -> void:
 
 func refresh() -> void:
 	update_markers()
+	staging.properties()
 	var mass := 0.0
 	var fuel := 0.0
 	var thrust := 0.0
@@ -112,28 +134,34 @@ func refresh() -> void:
 		moment += entry.pos * wet
 		mass += wet
 		fuel += part.propellant
-		thrust += part.thrust
+		thrust += part.thrust * entry.limit / 100.0
 	var center := moment / mass if mass > 0 else Vector3.ZERO
 	var twr := thrust / (mass * RocketForces.STANDARD_GRAVITY) if fuel else 0.0
 	info.text = "%s\nMass   %.0f kg    Fuel   %.0f kg\nCoM   %.2f / %.2f / %.2f m\nThrust   %.1f kN    TWR   %.2f" % [
 		Workshop.part(Workshop.layout[selected]).title if selected >= 0 else "All parts",
 		mass,fuel,center.x,center.y,center.z,thrust/1000,twr]
 	launch.disabled = dragging or not Workshop.valid()
-	status.text = "Connect engine, tank(s), capsule" if launch.disabled else "Ready" if twr > 1 else "Too heavy for lift-off"
+	status.text = "Check joints / first ignition" if launch.disabled else "Ready" if twr > 1 else "Too heavy for lift-off"
+	if mismatch and dragging:
+		status.text = "Diameter mismatch · use T-21"
 	status.modulate = Color("#ffc574") if launch.disabled or twr <= 1 else Color("#81ead8")
 
 
 func record(snapshot: Array) -> void:
-	if snapshot != Workshop.layout:
+	if snapshot != Workshop.snapshot():
 		history.append(snapshot)
 		future.clear()
 
 
 func add_part(id: String) -> void:
-	var old := Workshop.layout.duplicate(true)
+	var old := Workshop.snapshot()
 	var pos := camera.position - camera.basis.z * 4 + camera.basis.x * 1.55
 	pos.y = maxf(pos.y,1)
-	Workshop.layout.append(Workshop.item(id,pos))
+	var added := Workshop.item(id,pos)
+	if Workshop.part(added).action() in ["Split","Arm"]:
+		added.stage = Workshop.stages
+		Workshop.stages += 1
+	Workshop.layout.append(added)
 	selected = Workshop.layout.size()-1
 	record(old)
 	rebuild()
@@ -141,7 +169,7 @@ func add_part(id: String) -> void:
 
 func rotate_part() -> void:
 	if selected >= 0:
-		var old := Workshop.layout.duplicate(true)
+		var old := Workshop.snapshot()
 		var entry: Dictionary = Workshop.layout[selected]
 		entry.turn = (entry.turn + 1) % 4
 		record(old)
@@ -150,7 +178,7 @@ func rotate_part() -> void:
 
 func remove_part() -> void:
 	if selected >= 0:
-		var old := Workshop.layout.duplicate(true)
+		var old := Workshop.snapshot()
 		Workshop.layout.remove_at(selected)
 		selected = -1
 		record(old)
@@ -160,8 +188,8 @@ func remove_part() -> void:
 func restore(source: Array, target: Array) -> void:
 	if source.is_empty():
 		return
-	target.append(Workshop.layout)
-	Workshop.layout = source.pop_back()
+	target.append(Workshop.snapshot())
+	Workshop.restore(source.pop_back())
 	selected = -1
 	rebuild()
 
@@ -187,7 +215,7 @@ func save_design(path := Workshop.SAVE) -> void:
 
 
 func load_design(path := Workshop.SAVE) -> void:
-	var old := Workshop.layout
+	var old := Workshop.snapshot()
 	if not FileAccess.file_exists(path) or not Workshop.decode(FileAccess.get_file_as_string(path)):
 		status.text = "Missing or invalid design"
 		return
@@ -215,35 +243,33 @@ func snap(pos: Vector3, mouse: Vector2) -> Vector3:
 	var moving: Dictionary = Workshop.layout[selected]
 	var best := 84.0
 	var result := pos
-	for i in Workshop.layout.size():
-		if i == selected:
+	mismatch = false
+	for fixed in Workshop.ports(Workshop.layout,moving.uid):
+		if fixed.uid==moving.uid or fixed.occupied:
 			continue
-		var fixed: Dictionary = Workshop.layout[i]
-		for above in [true,false]:
-			var lower: Dictionary = fixed if above else moving
-			var upper: Dictionary = moving if above else fixed
-			if lower.id == "capsule" or upper.id == "engine":
+		for port in Workshop.part(moving).sockets(moving):
+			if fixed.dir.dot(port.dir)>-.999:
 				continue
-			var distance := (Workshop.part(lower).height + Workshop.part(upper).height) / 2
-			var candidate: Vector3 = fixed.pos + Vector3.UP * distance * (1 if above else -1)
-			if candidate.y < Workshop.part(moving).height / 2 - .001 or camera.is_position_behind(candidate):
+			var candidate: Vector3 = fixed.pos - (port.pos-moving.pos)
+			if candidate.y < Workshop.part(moving).height/2-.001 or camera.is_position_behind(candidate):
 				continue
-			var gap := camera.unproject_position(candidate - offset).distance_to(mouse)
-			if gap < best and free_at(candidate):
+			var gap := camera.unproject_position(candidate-offset).distance_to(mouse)
+			if gap>=best:
+				continue
+			if fixed["size"]!=port["size"]:
+				mismatch = true
+			elif RocketPart.compatible(fixed,port) and free_at(candidate):
 				best = gap
 				result = candidate
+	mismatch = mismatch and best==84.0
 	return result
 
 
 func free_at(pos: Vector3) -> bool:
-	var moving := Workshop.part(Workshop.layout[selected])
+	var moving: Dictionary = Workshop.layout[selected].duplicate()
+	moving.pos = pos
 	for i in Workshop.layout.size():
-		if i == selected:
-			continue
-		var entry: Dictionary = Workshop.layout[i]
-		var other := Workshop.part(entry)
-		var delta: Vector3 = pos - entry.pos
-		if absf(delta.y) < (moving.height + other.height)/2 - .001 and Vector2(delta.x,delta.z).length() < moving.radius + other.radius:
+		if i!=selected and Workshop.overlap(moving,Workshop.layout[i]):
 			return false
 	return true
 
@@ -273,7 +299,7 @@ func finish_drag(cancel: bool) -> void:
 	dragging = false
 	camera.set_process(true)
 	if cancel:
-		Workshop.layout = before
+		Workshop.restore(before)
 		rebuild()
 	else:
 		record(before)
@@ -295,7 +321,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if selected >= 0:
 			plane = Plane(camera.basis.z,hit.position)
 			offset = Workshop.layout[selected].pos - hit.position
-			before = Workshop.layout.duplicate(true)
+			before = Workshop.snapshot()
 			dragging = true
 			camera.set_process(false)
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -318,18 +344,16 @@ func build_markers() -> void:
 	for marker in markers.get_children():
 		markers.remove_child(marker)
 		marker.queue_free()
-	for entry in Workshop.layout:
-		for top in [false,true]:
-			var marker := MeshInstance3D.new()
-			marker.mesh = SphereMesh.new()
-			var paint := StandardMaterial3D.new()
-			paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			paint.no_depth_test = true
-			paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			paint.render_priority = 10
-			marker.material_override = paint
-			marker.visible = entry.id != ("capsule" if top else "engine")
-			markers.add_child(marker)
+	for socket in Workshop.ports(Workshop.layout):
+		var marker := MeshInstance3D.new()
+		marker.mesh = SphereMesh.new()
+		var paint := StandardMaterial3D.new()
+		paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		paint.no_depth_test = true
+		paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		paint.render_priority = 10
+		marker.material_override = paint
+		markers.add_child(marker)
 
 
 func update_markers() -> void:
@@ -337,22 +361,26 @@ func update_markers() -> void:
 	if not markers.visible:
 		return
 	var moving: Dictionary = Workshop.layout[selected]
-	for marker in markers.get_children():
-		if not marker.visible:
-			continue
-		var index: int = marker.get_index() / 2
-		var top: bool = marker.get_index() % 2 == 1
-		var fixed: Dictionary = Workshop.layout[index]
-		marker.position = fixed.pos + Vector3.UP * Workshop.part(fixed).attachment_y(top)
-		var target: Vector3 = marker.position - Vector3.UP * Workshop.part(moving).attachment_y(not top)
-		var compatible: bool = index != selected and moving.id != ("engine" if top else "capsule")
-		compatible = compatible and target.y >= Workshop.part(moving).height / 2 - .001 and free_at(target)
+	var own := Workshop.part(moving).sockets(moving)
+	var sockets := Workshop.ports(Workshop.layout,moving.uid)
+	for i in sockets.size():
+		var marker := markers.get_child(i) as MeshInstance3D
+		var socket: Dictionary = sockets[i]
+		marker.position = socket.pos
+		var tint := Color("#9eaab7")
 		var proximity := 0.0
-		var tint := Color("#a5bdc9") if index == selected else Color("#76808c")
-		if compatible:
-			proximity = 1.0 - smoothstep(.001,.42,target.distance_to(moving.pos))
-			tint = Color("#38ee85").lerp(Color("#ddff96"),proximity)
+		if socket.uid!=moving.uid and not socket.occupied:
+			tint = Color("#ff6658")
+			for port in own:
+				if not RocketPart.compatible(socket,port):
+					continue
+				var target: Vector3 = moving.pos+socket.pos-port.pos
+				if target.y<Workshop.part(moving).height/2-.001 or not free_at(target):
+					continue
+				proximity = 1.0-smoothstep(.001,.42,target.distance_to(moving.pos))
+				tint = Color("#36cd76").lerp(Color("#a6ff97"),proximity)
+				break
 		tint.a = .93
 		marker.material_override.albedo_color = tint
 		var size := clampf(camera.position.distance_to(marker.position)*.017,.05,.22)
-		marker.scale = Vector3.ONE * size * (1.0 + proximity*.68)
+		marker.scale = Vector3.ONE*size*(1+proximity*.68)

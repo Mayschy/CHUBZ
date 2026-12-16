@@ -1,74 +1,179 @@
 extends Node
 
-const CATALOG = {"engine": RocketStack.ENGINE, "tank": RocketStack.TANK, "capsule": RocketStack.CAPSULE}
+const CATALOG = {
+	"engine":RocketStack.ENGINE,"tank":RocketStack.TANK,"capsule":RocketStack.CAPSULE,
+	"heavy":preload("res://data/parts/heavy.tres"),
+	"wide":preload("res://data/parts/wide.tres"),
+	"adapter":preload("res://data/parts/adapter.tres"),
+	"ring":preload("res://data/parts/ring.tres"),
+	"wide_ring":preload("res://data/parts/wide_ring.tres"),
+	"brace":preload("res://data/parts/brace.tres"),
+	"ejector":preload("res://data/parts/ejector.tres"),
+	"fin":preload("res://data/parts/fin.tres"),
+	"wing":preload("res://data/parts/wing.tres"),
+	"chute":preload("res://data/parts/chute.tres"),
+	"shield":preload("res://data/parts/shield.tres"),
+}
 const SAVE := "user://workshop.json"
-var layout := [item("engine", Vector3(0, .5, 0)), item("tank", Vector3(0, 1.9, 0)),
-	item("capsule", Vector3(0, 3.42, 0))]
+var serial := 0
+var stages := 1
+var layout := [item("engine",Vector3(0,.5,0)),item("tank",Vector3(0,1.9,0)),
+	item("capsule",Vector3(0,3.42,0))]
 
 
-func item(id: String, pos: Vector3, turn := 0) -> Dictionary:
-	return {"id": id, "pos": pos, "turn": turn}
+func item(id: String,pos: Vector3,turn := 0) -> Dictionary:
+	serial += 1
+	return {"id":id,"pos":pos,"turn":turn,"uid":serial,"limit":100,"stage":0,"stop":-1}
 
 
 func part(entry: Dictionary) -> RocketPart:
 	return CATALOG[entry.id]
 
 
-func joint(lower: Dictionary, upper: Dictionary) -> Vector3:
-	return lower.pos + Vector3.UP * (part(lower).attachment_y(true) - part(upper).attachment_y(false))
+func snapshot() -> Array:
+	return [layout.duplicate(true),stages]
+
+
+func restore(data: Array) -> void:
+	layout = data[0]
+	stages = data[1]
+
+
+func example() -> void:
+	layout = []
+	stages = 4
+	var y := 0.0
+	for id in ["heavy","wide","adapter","ring","engine","tank","ring","shield","capsule","chute"]:
+		var height: float = CATALOG[id].height
+		var row := item(id,Vector3.UP*(y+height/2))
+		if id == "ring":
+			row.stage = 1 if layout.size()==3 else 2
+		if id == "engine":
+			row.stage = 1
+		if id == "chute":
+			row.stage = 3
+		layout.append(row)
+		y += height
+
+
+func ports(rows: Array,exclude := -1) -> Array:
+	var result := []
+	for row in rows:
+		result.append_array(part(row).sockets(row))
+	for a in result:
+		if a.uid == exclude or a.occupied:
+			continue
+		for b in result:
+			if a.uid == b.uid or b.uid == exclude or b.occupied:
+				continue
+			if a.pos.distance_to(b.pos) < .001 and RocketPart.compatible(a,b):
+				a.occupied = true
+				b.occupied = true
+				a.peer = b
+				b.peer_key = a.key
+				break
+	return result
+
+
+func groups(rows: Array,cuts := []) -> Array:
+	var sets := {}
+	for row in rows:
+		sets[row.uid] = [row]
+	for a in ports(rows):
+		if not a.has("peer"):
+			continue
+		var b: Dictionary = a.peer
+		if severed(a,cuts) or severed(b,cuts):
+			continue
+		var left: Array = sets[a.uid]
+		var right: Array = sets[b.uid]
+		if left != right:
+			left.append_array(right)
+			for row in right:
+				sets[row.uid] = left
+	var result := []
+	for group in sets.values():
+		if not group in result:
+			result.append(group)
+	return result
+
+
+func severed(socket: Dictionary,cuts: Array) -> bool:
+	return socket.uid in cuts and socket.name in ["top","outer"]
 
 
 func valid() -> bool:
-	if layout.size() < 3:
-		return false
-	var ordered := sorted_parts()
-	for i in ordered.size():
-		var expected := "tank"
-		if i == 0:
-			expected = "engine"
-		elif i == ordered.size() - 1:
-			expected = "capsule"
-		if ordered[i].id != expected:
+	var cabins := 0
+	var engines := 0
+	var tanks := 0
+	for i in layout.size():
+		var entry: Dictionary = layout[i]
+		var spec := part(entry)
+		cabins += int(entry.id=="capsule")
+		engines += int(spec.thrust>0 and entry.stage==0 and entry.limit>0)
+		tanks += int(spec.propellant>0)
+		if entry.stop >= 0 and entry.stop <= entry.stage:
 			return false
-		if i > 0 and ordered[i].pos.distance_to(joint(ordered[i-1], ordered[i])) > .001:
-			return false
-	return true
+		for j in i:
+			if overlap(entry,layout[j]):
+				return false
+	return cabins==1 and engines>0 and tanks>0 and groups(layout).size()==1
 
 
-func sorted_parts() -> Array:
-	var ordered := layout.duplicate()
-	ordered.sort_custom(func(a, b): return a.pos.y < b.pos.y)
-	return ordered
+func overlap(a: Dictionary,b: Dictionary) -> bool:
+	var d: Vector3 = a.pos-b.pos
+	return absf(d.y)<(part(a).height+part(b).height)/2-.001 and Vector2(d.x,d.z).length()<part(a).radius+part(b).radius-.001
 
 
 func flight_stack() -> RocketStack:
-	var stack := RocketStack.new(layout.size() - 2)
-	for entry in sorted_parts():
-		stack.turns.append(entry.turn)
-	return stack
+	var rows := layout.duplicate(true)
+	rows.sort_custom(func(a,b): return a.pos.y < b.pos.y)
+	return RocketStack.from_rows(rows,CATALOG)
 
 
 func encode() -> String:
 	var rows := []
 	for entry in layout:
 		var p: Vector3 = entry.pos
-		rows.append([entry.id, p.x, p.y, p.z, entry.turn])
-	return JSON.stringify({"version": 1, "parts": rows}, "", true, true)
+		rows.append([entry.id,p.x,p.y,p.z,entry.turn,entry.uid,entry.limit,entry.stage,entry.stop])
+	return JSON.stringify({"version":2,"stages":stages,"parts":rows},"",true,true)
+
+
+func integer(value: Variant,low: int,high: int) -> bool:
+	return value is float and is_finite(value) and value==floor(value) and value>=low and value<=high
 
 
 func decode(raw: String) -> bool:
 	var data = JSON.parse_string(raw)
-	if not data is Dictionary or data.get("version") != 1 or not data.get("parts") is Array:
+	if not data is Dictionary or not integer(data.get("version"),1,2) or not data.get("parts") is Array:
 		return false
+	var legacy: bool = data.version==1
+	if not legacy and not integer(data.get("stages"),1,256):
+		return false
+	var count := 1 if legacy else int(data.stages)
 	var parsed := []
+	var ids := {}
 	for row in data.parts:
-		if not row is Array or row.size() != 5 or not row[0] is String or not CATALOG.has(row[0]):
+		if not row is Array or row.size()!=(5 if legacy else 9) or not row[0] is String or not CATALOG.has(row[0]):
 			return false
-		for n in row.slice(1):
-			if not n is float or not is_finite(n) or absf(n) > 10000:
+		for n in row.slice(1,4):
+			if not n is float or not is_finite(n) or absf(n)>10000:
 				return false
-		if row[4] != floor(row[4]) or row[4] < 0 or row[4] > 3:
+		if not integer(row[4],0,3):
 			return false
-		parsed.append(item(row[0], Vector3(row[1], row[2], row[3]), int(row[4])))
+		var entry := item(row[0],Vector3(row[1],row[2],row[3]),int(row[4]))
+		if not legacy:
+			if not integer(row[5],1,2147483647) or ids.has(row[5]) or not integer(row[6],0,100):
+				return false
+			if not integer(row[7],0,count-1) or not integer(row[8],-1,count-1):
+				return false
+			ids[row[5]] = true
+			entry.uid = int(row[5])
+			serial = maxi(serial,entry.uid)
+			entry.limit = int(row[6])
+			entry.stage = int(row[7])
+			entry.stop = int(row[8])
+		parsed.append(entry)
 	layout = parsed
+	stages = count
 	return true

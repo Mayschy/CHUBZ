@@ -76,7 +76,7 @@ static func console(parent: Node3D, offset: Vector2) -> VBoxContainer:
 	return rows
 
 
-static func label(rows: VBoxContainer, title: String, size: int) -> Label:
+static func label(rows: BoxContainer, title: String, size: int) -> Label:
 	var field := Label.new()
 	field.text = title
 	field.add_theme_font_size_override("font_size", size)
