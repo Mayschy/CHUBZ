@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="RocketPart" format=3]
+
+[ext_resource type="Script" path="res://scripts/parts/rocket_part.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/models/lamp.glb" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = &"lamp"
+title = "L-1 Worklight"
+model = ExtResource("2")
+height = 0.24
+radius = 0.15
+dry_mass = 5.0

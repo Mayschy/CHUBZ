@@ -2,6 +2,7 @@
 from pathlib import Path
 import math
 import bpy
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "assets/source"
@@ -23,15 +24,96 @@ def material(name, color, metal, rough, alpha=1):
         shader.inputs[key].default_value = value
     return mat
 
-enamel = material("Warm ceramic enamel", (.78, .82, .79), .15, .29)
-metal = material("Brushed nickel", (.32, .39, .43), .72, .29)
-graphite = material("Graphite", (.035, .055, .065), .35, .39)
-copper = material("Copper", (.63, .28, .12), .69, .31)
-window = material("Deep teal glazing", (.023, .16, .2), .35, .13)
-teal = material("Lagoon fabric", (.025, .49, .49), .08, .39)
+enamel = material("Painted aluminium", (.68, .73, .724), .14, .37)
+metal = material("Brushed aluminium", (.46, .52, .55), .85, .32)
+graphite = material("Satin gunmetal", (.064, .084, .092), .61, .44)
+copper = material("Copper", (.72, .295, .128), .88, .29)
+window = material("Deep teal glazing", (.012, .075, .096), .42, .089)
+teal = material("Lagoon enamel", (.023, .355, .385), .14, .37)
 orange = material("Signal orange", (.93, .26, .048), .12, .33)
-yellow = material("Pip yellow", (.99, .66, .037), 0, .38)
-glass = material("Helmet glazing", (.28, .58, .77), .12, .085, .064)
+yellow = material("Pip yellow", (.98, .565, .025), 0, .49)
+glass = material("Helmet glazing", (.37, .68, .82), .16, .061, .082)
+fabric = material("Woven flight suit", (.018,.44,.447), .025,.57)
+lamp_lens = material("LampLens", (.67,.81,.875),.24,.15)
+port = material("NavPort", (.81,.037,.014),.2,.19)
+starboard = material("NavStarboard", (.034,.66,.28),.2,.19)
+ceramic = material("Sintered ceramic", (.142,.111,.088), .07,.76)
+polymer = material("Polymer grip", (.029,.042,.062), .01,.49)
+
+
+def bake(name, pixels):
+    """Pack a linear data texture straight into the editable library."""
+    h, w = pixels.shape[:2]
+    image = bpy.data.images.new(name, width=w, height=h, alpha=False)
+    image.colorspace_settings.name = "Non-Color"
+    rgba = np.ones((h,w,4),dtype=np.float32)
+    rgba[:,:,:3] = np.clip(pixels,0,1)
+    image.pixels.foreach_set(rgba.ravel())
+    image.update()
+    image.pack()
+    return image
+
+
+def surface_maps(name, kind, size):
+    # Deterministic periodic fields. Differentiate the height field on the torus
+    # so both the grain and its tangent-space normals tile without border seams.
+    rng = np.random.default_rng(705)
+    v,u = np.indices((size,size)) * math.tau / size
+    grain = rng.normal(0, .35, u.shape)
+    stain = np.sin(u*3+np.sin(2*v))*np.sin(5*v+np.cos(7*u))
+    if kind == "weave":
+        warp = np.cos(u*48)*np.cos(v*24)
+        weft = np.sin(v*48)*np.sin(u*24)
+        height = np.maximum(warp,weft) + grain*.14
+    elif kind == "ceramic":
+        height = grain + .2*stain
+    else:
+        tool = rng.normal(0,.35,(size,1))
+        height = grain*.3 + tool*.55 + .1*stain
+        for i in range(12):
+            x,y = rng.integers(0,size,2)
+            run = rng.integers(6,size//7)
+            line = np.arange(run)
+            height[(y+np.floor(line*rng.uniform(-.35,.35)).astype(int))%size,
+                   (x+line)%size] -= .69*np.sin(math.pi*line/run)
+    dx,dy = (np.roll(height,1,k)-np.roll(height,-1,k) for k in (1,0))
+    strength = {"weave":.23, "ceramic":.19, "machined":.135}[kind]
+    normal = np.stack((dx*strength,dy*strength,np.ones_like(u)),axis=-1)
+    normal /= np.linalg.norm(normal,axis=2,keepdims=True)
+    return bake(name+" normal",normal*.5+.5), height, stain
+
+
+def coat(mat, maps, tint, variation=.06):
+    normal, height, stain = maps
+    tree = mat.node_tree
+    shader = tree.nodes.get("Principled BSDF")
+    rough = shader.inputs["Roughness"].default_value
+    color = np.array(shader.inputs["Base Color"].default_value[:3])
+    wear = np.clip(height*.64+stain*.36,-1,1)
+    albedo = color * (1 + wear[:,:,None]*tint)
+    # Blender exports the ORM channels directly as glTF roughness/metalness.
+    orm = np.ones_like(albedo)
+    orm[:,:,1] = rough + wear*variation*2.2
+    orm[:,:,2] = shader.inputs["Metallic"].default_value
+    def texture(image, y):
+        node = tree.nodes.new("ShaderNodeTexImage")
+        node.image = image
+        node.location = (-820,y)
+        return node.outputs["Color"]
+    # sRGB encoding for base colour, data encoding for the other two maps.
+    encoded = np.where(albedo < .0031308,albedo*12.92,1.055*albedo**(1/2.4)-.055)
+    base = bake(mat.name+" colour",encoded)
+    base.colorspace_settings.name = "sRGB"
+    tree.links.new(texture(base,550),shader.inputs["Base Color"])
+    split = tree.nodes.new("ShaderNodeSeparateColor")
+    split.location = (-430,150)
+    tree.links.new(texture(bake(mat.name+" ORM",orm),160),split.inputs[0])
+    tree.links.new(split.outputs["Green"],shader.inputs["Roughness"])
+    tree.links.new(split.outputs["Blue"],shader.inputs["Metallic"])
+    bump = tree.nodes.new("ShaderNodeNormalMap")
+    bump.location = (-430,-240)
+    tree.links.new(texture(normal,-240),bump.inputs["Color"])
+    tree.links.new(bump.outputs["Normal"],shader.inputs["Normal"])
 
 def finish(name, mat):
     obj = bpy.context.object
@@ -105,6 +187,15 @@ edge = material("Polished contact wear", (.55,.51,.43), .82,.23)
 steel = material("Heat patina", (.13,.117,.112), .69,.46)
 paint = material("Service enamel", (.51,.61,.62), .26,.41)
 
+alloy_maps = surface_maps("Milled", "machined", 256)
+grit_maps = surface_maps("Granular", "ceramic", 128)
+for alloy in (metal,graphite,copper,steel,edge):
+    coat(alloy,alloy_maps,.16,.13)
+coat(enamel,alloy_maps,.082,.084)
+coat(ceramic,grit_maps,.28,.09)
+coat(rubber,grit_maps,.14,.08)
+coat(fabric,surface_maps("Twill", "weave", 256),.25,.12)
+
 def panel(name, pos, size, mat, radius=.02):
     bpy.ops.mesh.primitive_cube_add(size=1,location=pos)
     obj = finish(name,mat)
@@ -128,6 +219,11 @@ def shell(name, profile, mat, depth=1):
                 faces.append((k,j,j+64,k+64))
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata(verts,[],faces)
+    uv = mesh.uv_layers.new(name="UVMap")
+    for face in mesh.polygons:
+        row,col = divmod(face.index,64)
+        for loop,(du,dv) in zip(face.loop_indices,((0,0),(1,0),(1,1),(0,1))):
+            uv.data[loop].uv = ((col+du)/64,(row+dv)/(len(profile)-1))
     obj = bpy.data.objects.new(name,mesh)
     bpy.context.collection.objects.link(obj)
     mesh.materials.append(mat)
@@ -136,10 +232,16 @@ def shell(name, profile, mat, depth=1):
     return obj
 
 def capsule():
+    for side in (-1,1):
+        x = side*.252
+        panel("Landing light housing",(x,-.598,-.241),(.126,.071,.097),graphite)
+        panel("Lamp rim",(x,-.627,-.241),(.109,.026,.076),edge,.012)
+        panel("Lamp glass",(x,-.639,-.241),(.091,.018,.056),lamp_lens,.008)
+        ball("Position light bezel",(side*.56,-.222,-.12),(.068,.056,.06),graphite)
+        ball("Navigation lens",(side*.599,-.222,-.12),(.039,.042,.044),port if side<0 else starboard)
     ring("Upper seam",.347,.435,.009,metal)
     for side in (-1,1):
         panel("Window rail",(side*.326,-.477,.123),(.028,.073,.29),edge).rotation_euler.x=-.3
-        panel("Hatch grip",(side*.251,-.572,-.25),(.044,.075,.137),copper).rotation_euler.x=-.3
     for name,y,w,h,mat in [("Porthole",- .481,.67,.36,metal),
                            ("Seal",-.502,.625,.32,rubber),
                            ("Canopy",-.52,.563,.263,window)]:
@@ -167,6 +269,8 @@ def capsule():
     tube("Service line", -.1, .035, .035, .58, copper, .52, -.24)
 
 def tank():
+    for i in range(5):
+        panel("Capacity scale",(.094,-.662,.123+i*.048),(.073 if i%2 else .104,.01,.014),graphite,.003)
     for sign in (-1,1):
         tube("Pipe collar",.26,.039,.039,.132,graphite,sign*.2,-.624)
         for z in (.19,.33):
@@ -207,7 +311,7 @@ def engine():
     profile = [(-.47,.554),(-.41,.551),(-.32,.527),(-.21,.48),(-.1,.412),
                (.02,.293),(.073,.247),(.14,.24)]
     shell("Bell",profile,steel)
-    shell("Ceramic lining",[(z,r-.035) for z,r in reversed(profile)],rubber)
+    shell("Ceramic lining",[(z,r-.035) for z,r in reversed(profile)],ceramic)
     for z,r in profile[1:-1]:
         ring("Cooling rib",z,r,.013,edge if z<-.3 else metal)
         ring("Inner liner",z,r-.035,.008,steel)
@@ -232,7 +336,7 @@ def engine():
              .43 * math.cos(angle), .43 * math.sin(angle))
 
 def pip():
-    lens = material("Ink", (.005,.011,.021), .06,.156)
+    lens = material("Ink", (.004,.009,.014), .18,.097)
     for side in (-1,1):
         ball("Toe guard",(side*.23,-.261,.119),(.147,.084,.085),teal)
         ring("Boot seam",.188,.17,.011,graphite,side*.23,-.09).scale.y = 1.37
@@ -254,7 +358,7 @@ def pip():
     ball("Badge",(0,-.354,.655),(.145,.027,.145),graphite)
 
     shell("Pressure suit",[(.246,.01),(.26,.26),(.299,.374),(.37,.45),(.49,.492),
-          (.67,.497),(.78,.483),(.86,.454),(.91,.42),(.91,.01)],teal,.744)
+          (.67,.497),(.78,.483),(.86,.454),(.91,.42),(.91,.01)],fabric,.744)
     for z,r in [(.327,.412),(.357,.442),(.836,.466)]:
         ring("Suit welt",z,r,.012,graphite).scale.y=.75
     panel("Status bezel",(0,-.352,.825),(.195,.037,.053),metal)
@@ -279,8 +383,8 @@ def pip():
     for x in (-.23, .23):
         ball("Boot", (x, -.09, .16), (.175, .24, .15), orange)
     for x in (-.46, .46):
-        ball("Sleeve", (x, 0, .64), (.16, .19, .23), teal)
-        ball("Glove", (x * 1.13, -.015, .49), (.128, .125, .105), graphite)
+        ball("Sleeve", (x, 0, .64), (.16, .19, .23), fabric)
+        ball("Glove", (x * 1.13, -.015, .49), (.128, .125, .105), polymer)
     tube("Helmet seal", .94, .46, .48, .12, orange)
     ball("Face", (0, 0, 1.14), (.398, .345, .374), yellow)
     for x in (-.105, .105):
@@ -327,7 +431,7 @@ def heavy():
     profile = [(-.71,.898),(-.59,.881),(-.46,.843),(-.29,.772),(-.13,.669),
                (.03,.504),(.114,.402),(.201,.37)]
     shell("Thrust skirt",profile,steel)
-    shell("Ceramic layer",[(z,r-.05) for z,r in reversed(profile)],graphite)
+    shell("Ceramic layer",[(z,r-.05) for z,r in reversed(profile)],ceramic)
     for z,r in profile[1:-1]:
         ring("Regenerative channel",z,r,.019,metal)
         ring("Thermal lining",z,r-.056,.012,rubber)
@@ -418,6 +522,12 @@ def stabilizer(r,h):
     faces.append((12,13,14,15))
     mesh = bpy.data.meshes.new("Swept foil")
     mesh.from_pydata(verts,[],faces)
+    uv = mesh.uv_layers.new(name="UVMap")
+    for f in mesh.polygons:
+        axis = max(range(3),key=lambda i: abs(f.normal[i]))
+        for loop in f.loop_indices:
+            co = mesh.vertices[mesh.loops[loop].vertex_index].co
+            uv.data[loop].uv = tuple(co[i] for i in range(3) if i!=axis)
     foil = bpy.data.objects.new("Stabilizer",mesh)
     bpy.context.collection.objects.link(foil)
     for mat in (teal,enamel,orange):
@@ -443,10 +553,22 @@ def shield():
     tube("Seat",.075,.675,.645,.07,metal)
     ring("Seal",.043,.673,.017,copper)
     shell("Ablative face",[(-.11,0),(-.103,.242),(-.076,.496),(-.034,.64),
-                           (.003,.686),(.046,.682)],steel)
+                           (.003,.686),(.046,.682)],ceramic)
     for z,r in [(-.096,.27),(-.083,.434),(-.061,.552),(-.025,.643)]:
         ring("Tile boundary",z,r,.008,rubber)
     radial("Thermal anchors",18,.674,.009,(.06,.029,.045),graphite)
+
+
+def lamp():
+    panel("Rail shoe",(-.128,0,0),(.044,.202,.24),metal)
+    panel("Thermal block",(-.054,0,0),(.137,.166,.146),graphite)
+    for x in (-.088,-.049,-.01):
+        panel("Radiator fin",(x,0,0),(.014,.194,.19),metal,.004)
+    panel("Light housing",(.068,0,0),(.132,.216,.2),orange,.034)
+    panel("Lens gasket",(.128,0,0),(.032,.2,.185),rubber,.013)
+    panel("Reflector",(.137,0,0),(.016,.181,.164),edge,.007)
+    for sign in (-1,1):
+        panel("Lamp diffuser",(.142,0,.035*sign),(.016,.154,.058),lamp_lens,.007)
 
 
 builders = {
@@ -455,7 +577,7 @@ builders = {
     "ring": lambda: separator(.68,.22), "wide_ring": lambda: separator(1.05,.26),
     "brace": lambda: coupling(False), "ejector": lambda: coupling(True),
     "fin": lambda: stabilizer(.32,.85), "wing": lambda: stabilizer(.52,1.45),
-    "shield": shield,
+    "shield": shield, "lamp": lamp,
 }
 for model, builder in builders.items():
     export(model, builder)
