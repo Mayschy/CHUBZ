@@ -2,11 +2,12 @@ config_version=5
 
 [application]
 config/name="CHUBZ"
-run/main_scene="res://scenes/hangar.tscn"
+run/main_scene="res://scenes/menu.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 
 [autoload]
 Workshop="*res://scripts/workshop.gd"
+Navigation="*res://scripts/navigation.gd"
 
 [display]
 window/size/viewport_width=1920

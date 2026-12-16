@@ -1,0 +1,314 @@
+extends CanvasLayer
+
+signal changed
+
+const MENU := "res://scenes/menu.tscn"
+const PAD := "res://scenes/launch.tscn"
+const HANGAR := "res://scenes/hangar.tscn"
+var config_path := "user://visual_test.cfg" if "--visual-test" in OS.get_cmdline_user_args() else "user://graphics.cfg"
+const TIMES := ["Dawn", "Day", "Sunset", "Night"]
+const RESOLUTIONS := [Vector2i(1280,720), Vector2i(1600,900), Vector2i(1920,1080), Vector2i(2560,1440), Vector2i(3840,2160)]
+const LIMITS := [0,30,60,90,120,144,165,240]
+const SCALES := [.5,.67,.75,.85,1.0]
+const LEVELS := ["Off","Low","Medium","High"]
+const PRESETS := ["Low","Medium","High","Ultra"]
+const QUALITY := {
+	"scale": [2,3,4,4], "msaa": [0,1,2,3], "shadows": [1,2,3,3],
+	"vegetation": [1,2,3,3], "particles": [0,1,2,3],
+	"ao": [false,true,true,true], "reflections": [false,false,true,true],
+	"gi": [false,false,false,true], "fog": [false,false,false,true],
+	"bloom": [false,true,true,true]
+}
+
+var options := {"resolution":0,"fullscreen":false,"vsync":true,"fps":0}
+var time_index := 1
+var overlay: ColorRect
+var page := ""
+var has_session := false
+var last_valid := []
+var starter := []
+var choices := {}
+var preset_picker: OptionButton
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	layer = 90
+	starter = Workshop.snapshot()
+	if "--visual-test" in OS.get_cmdline_user_args():
+		var test = load("res://scripts/visual_check.gd").new()
+		add_child(test)
+		test.call_deferred("run")
+	var file := ConfigFile.new()
+	var saved := file.load(config_path) == OK
+	_set_quality(2)
+	var bounds := {"resolution":RESOLUTIONS.size(),"fps":LIMITS.size(),"scale":SCALES.size()}
+	for key in options:
+		var value = file.get_value("graphics",key,options[key])
+		if typeof(value) != typeof(options[key]):
+			continue
+		if value is bool or (value >= 0 and value < bounds.get(key,4)):
+			options[key] = value
+	var day = file.get_value("world","time",1)
+	if day is int and day in range(4):
+		time_index = day
+	_apply_quality()
+	if saved:
+		_apply_display()
+
+
+func _set_quality(index: int) -> void:
+	for key in QUALITY:
+		options[key] = QUALITY[key][index]
+
+
+func apply_preset(index: int) -> void:
+	_set_quality(clampi(index,0,3))
+	_apply_quality()
+	_save()
+	changed.emit()
+
+
+func set_time(index: int) -> void:
+	time_index = clampi(index,0,3)
+	_save()
+	changed.emit()
+
+
+func _save() -> void:
+	var file := ConfigFile.new()
+	for key in options:
+		file.set_value("graphics",key,options[key])
+	file.set_value("world","time",time_index)
+	if file.save(config_path) != OK:
+		push_warning("Could not save graphics settings.")
+
+
+func _apply_quality() -> void:
+	var viewport := get_tree().root
+	viewport.scaling_3d_scale = SCALES[options.scale]
+	viewport.msaa_3d = options.msaa
+	if DisplayServer.get_name() != "headless":
+		RenderingServer.directional_shadow_atlas_set_size([512,1024,2048,4096][options.shadows],true)
+
+
+func _apply_display() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var args := OS.get_cmdline_args()
+	if not "--max-fps" in args:
+		Engine.max_fps = LIMITS[options.fps]
+	if not "--disable-vsync" in args:
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if options.vsync else DisplayServer.VSYNC_DISABLED)
+	if not "--resolution" in args:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if options.fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
+		if not options.fullscreen:
+			var screen := DisplayServer.screen_get_usable_rect()
+			var size: Vector2i = RESOLUTIONS[options.resolution].min(screen.size)
+			DisplayServer.window_set_size(size)
+			DisplayServer.window_set_position(screen.position + (screen.size-size)/2)
+
+
+func _input(event: InputEvent) -> void:
+	if not event is InputEventKey or not event.pressed or event.echo or event.keycode != KEY_ESCAPE:
+		return
+	var scene := get_tree().current_scene
+	if not scene:
+		return
+	get_viewport().set_input_as_handled()
+	if page == "pause":
+		resume()
+	elif scene.scene_file_path == MENU:
+		resume()
+	else:
+		pause_game()
+
+
+func _clear() -> void:
+	if is_instance_valid(overlay):
+		overlay.hide()
+		overlay.queue_free()
+	choices.clear()
+	page = ""
+
+
+func resume() -> void:
+	_clear()
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func go(path: String) -> void:
+	resume()
+	has_session = true
+	if Workshop.valid():
+		last_valid = Workshop.snapshot()
+	if path.is_empty():
+		get_tree().quit()
+	else:
+		get_tree().change_scene_to_file(path)
+
+
+func leave(path: String) -> void:
+	var scene := get_tree().current_scene
+	if scene.scene_file_path == PAD and scene.launched and not scene.finished:
+		var rows := _panel("confirm","End this flight?")
+		SetDressing.label(rows,"Flight progress will be lost. Your rocket stays in the workshop.",22)
+		button(rows,"End Flight",go.bind(path),true)
+		button(rows,"Cancel",pause_game)
+	else:
+		go(path)
+
+
+func _panel(id: String, title: String) -> VBoxContainer:
+	_clear()
+	page = id
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	overlay = ColorRect.new()
+	overlay.color = Color("#03151daf")
+	add_child(overlay)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	overlay.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var card := PanelContainer.new()
+	center.add_child(card)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#102530f5")
+	style.set_content_margin_all(38)
+	style.set_corner_radius_all(14)
+	style.border_width_top = 3
+	style.border_color = Color("#6fe7cf")
+	card.add_theme_stylebox_override("panel",style)
+	var rows := VBoxContainer.new()
+	rows.custom_minimum_size.x = 408
+	rows.add_theme_constant_override("separation",16)
+	card.add_child(rows)
+	SetDressing.label(rows,title,38)
+	overlay.modulate.a = 0
+	create_tween().tween_property(overlay,"modulate:a",1.,.15)
+	return rows
+
+
+func button(parent: Container, title: String, action: Callable, primary := false) -> Button:
+	var item := Button.new()
+	item.text = title
+	item.custom_minimum_size.y = 63
+	item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	item.add_theme_font_size_override("font_size",26)
+	item.add_theme_color_override("font_color",Color("#09252b") if primary else Color("#f3f9ff"))
+	item.add_theme_color_override("font_hover_color",Color("#09252b"))
+	item.add_theme_color_override("font_focus_color",Color("#09252b") if primary else Color.WHITE)
+	for state in ["normal","hover","pressed","disabled"]:
+		var style := StyleBoxFlat.new()
+		style.set_corner_radius_all(7)
+		style.bg_color = Color("#69e4cd") if primary else Color("#193746ed")
+		if state == "hover":
+			style.bg_color = Color("#a0f4e3")
+		elif state == "pressed":
+			style.bg_color = Color("#357b80")
+		elif state == "disabled":
+			style.bg_color = Color("#1a313bba")
+		item.add_theme_stylebox_override(state,style)
+	item.pressed.connect(action)
+	parent.add_child(item)
+	return item
+
+
+func pause_game() -> void:
+	var scene := get_tree().current_scene
+	var workshop := scene.scene_file_path == HANGAR
+	if workshop:
+		scene.camera.release_mouse()
+		if scene.dragging:
+			scene.finish_drag(true)
+	var rows := _panel("pause","Paused")
+	button(rows,"Resume",resume,true)
+	if workshop:
+		button(rows,"Go to Launch Pad",go.bind(PAD)).disabled = not Workshop.valid()
+	else:
+		button(rows,"Return to Workshop",leave.bind(HANGAR))
+		button(rows,"Restart Flight",leave.bind(PAD))
+	button(rows,"Settings",settings)
+	button(rows,"Main Menu",leave.bind(MENU))
+	button(rows,"Exit Game",leave.bind(""))
+
+
+func _choice(parent: Container, caption: String, labels: Array, index: int, callback: Callable) -> OptionButton:
+	var row := HBoxContainer.new()
+	parent.add_child(row)
+	var title := SetDressing.label(row,caption,23)
+	title.custom_minimum_size.x = 228
+	var picker := OptionButton.new()
+	picker.custom_minimum_size = Vector2(220,48)
+	picker.add_theme_font_size_override("font_size",22)
+	picker.get_popup().add_theme_font_size_override("font_size",22)
+	for value in labels:
+		picker.add_item(str(value))
+	picker.select(index)
+	picker.item_selected.connect(callback)
+	row.add_child(picker)
+	return picker
+
+
+func _change(index: int, key: String) -> void:
+	if options[key] is bool:
+		options[key] = index == 1
+	else:
+		options[key] = index
+	if key in QUALITY:
+		_apply_quality()
+		preset_picker.select(_preset())
+	else:
+		_apply_display()
+	choices.resolution.disabled = options.fullscreen
+	_save()
+	changed.emit()
+
+
+func _preset() -> int:
+	for i in PRESETS.size():
+		var matches := true
+		for key in QUALITY:
+			if options[key] != QUALITY[key][i]:
+				matches = false
+				break
+		if matches:
+			return i
+	return 4
+
+
+func _select_preset(index: int) -> void:
+	apply_preset(index)
+	for key in QUALITY:
+		choices[key].select(int(options[key]))
+
+
+func settings() -> void:
+	var rows := _panel("settings","Graphics")
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation",56)
+	grid.add_theme_constant_override("v_separation",14)
+	rows.add_child(grid)
+	preset_picker = _choice(grid,"Preset",PRESETS+["Custom"],_preset(),_select_preset)
+	preset_picker.set_item_disabled(4,true)
+	_choice(grid,"Time of Day",TIMES,time_index,set_time)
+	var flags := ["Off","On"]
+	var specs := {
+		"resolution":["Resolution",["1280 × 720","1600 × 900","1920 × 1080","2560 × 1440","3840 × 2160"]],
+		"fullscreen":["Display",["Windowed","Fullscreen"]],
+		"vsync":["VSync",flags],"fps":["FPS Limit",["Unlimited"]+LIMITS.slice(1)],
+		"scale":["Render Scale",["50%","67%","75%","85%","100%"]],
+		"msaa":["Anti-Aliasing",["Off","MSAA 2×","MSAA 4×","MSAA 8×"]],
+		"shadows":["Shadow Quality",LEVELS],"ao":["Ambient Occlusion",flags],
+		"reflections":["Reflections",flags],"gi":["Global Illumination",flags],
+		"fog":["Volumetric Fog",flags],"bloom":["Bloom",flags],
+		"vegetation":["Vegetation Density",LEVELS],"particles":["Particle Quality",PRESETS]
+	}
+	for key in specs:
+		choices[key] = _choice(grid,specs[key][0],specs[key][1],int(options[key]),_change.bind(key))
+	choices.resolution.disabled = options.fullscreen
+	var in_menu := get_tree().current_scene.scene_file_path == MENU
+	button(rows,"Back",resume if in_menu else pause_game,true)
