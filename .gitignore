@@ -1,0 +1,6 @@
+.godot/
+*.blend[0-9]*
+__pycache__/
+.env
+.env.*
+/build/
