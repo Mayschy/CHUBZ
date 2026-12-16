@@ -62,7 +62,9 @@ var ghost := Node3D.new()
 var site: Node
 var selected := -1
 var carried: RigidBody3D
-var carry_distance := 5.0
+var carry_distance := 2.3
+var contacts := [Vector3.ZERO,Vector3.ZERO]
+var grip_yaw := 0.0
 var snap_hit := {}
 var snap_blocked := ""
 var towing := false
@@ -71,6 +73,9 @@ var hold_uid := -1
 var hold_time := 0.0
 var hold_ready := false
 var console_open := false
+var display: Label3D
+var readout: Label3D
+var switches: Array[MeshInstance3D] = []
 var message_time := 0.0
 var highlight := StandardMaterial3D.new()
 var ghost_good := StandardMaterial3D.new()
@@ -156,7 +161,8 @@ func build_collisions() -> void:
 		solid(body,Vector3(0,26,side * (INNER + .5)),Vector3(80,52,1))
 	for item in SOLIDS:
 		solid(body,item[0],item[1])
-	solid(body,CONSOLE + Vector3(0,.7,0),Vector3(2.0,1.4,5.0))
+	solid(body,CONSOLE + Vector3(0,.62,0),Vector3(2.0,1.24,5.0))
+	solid(body,CONSOLE + Vector3(.35,2.04,0),Vector3(1,1.6,4.7))
 	solid(body,PANEL + Vector3(0,.7,0),Vector3(.9,1.4,.9))
 	# mezzanines along both long walls with a stair down to the floor
 	for side in [-1,1]:
@@ -275,43 +281,52 @@ func slot_position(row: int,i: int,copy: int) -> Vector3:
 	return Vector3(slot_x(i,copy),.3,ROW_Z[row])
 
 
+func legend(parent: Node3D, at: Vector3, caption: String, size: float, color := Color("#94ffdf")) -> Label3D:
+	var text := Label3D.new()
+	text.position = at
+	text.text = caption
+	text.modulate = color
+	text.font_size = 72
+	text.pixel_size = size/72
+	text.outline_size = 0
+	parent.add_child(text)
+	return text
+
+
 func build_console_model() -> void:
-	var desk := Node3D.new()
+	var desk := preload("res://assets/models/dispatch.glb").instantiate()
 	desk.position = CONSOLE
 	desk.rotation.y = -PI/2
 	add_child(desk)
-	var paint := StandardMaterial3D.new()
-	paint.albedo_color = Color("#27404b")
-	paint.metallic = .5
-	paint.roughness = .45
-	var front := MeshInstance3D.new()
-	var fm := BoxMesh.new()
-	fm.size = Vector3(5.0,1.4,2.0)
-	front.mesh = fm
-	front.position.y = .7
-	front.material_override = paint
-	desk.add_child(front)
-	var screen := MeshInstance3D.new()
-	var sm := BoxMesh.new()
-	sm.size = Vector3(4.2,2.2,.12)
-	screen.mesh = sm
-	screen.position = Vector3(0,2.6,-.2)
-	screen.rotation.x = deg_to_rad(-14)
-	var glow := StandardMaterial3D.new()
-	glow.albedo_color = Color("#0a2a30")
-	glow.emission_enabled = true
-	glow.emission = Color("#1ec8b5")
-	glow.emission_energy_multiplier = .8
-	screen.material_override = glow
-	desk.add_child(screen)
-	var title := Label3D.new()
-	title.text = "ASSEMBLY CONSOLE\nStages / Launch"
-	title.font_size = 72
-	title.pixel_size = .005
-	title.position = Vector3(0,2.6,-.09)
-	title.rotation.x = deg_to_rad(-14)
-	title.modulate = Color("#b8fff4")
-	desk.add_child(title)
+	legend(desk,Vector3(0,2.32,.137),"ASSEMBLY   /   01",.205)
+	display = legend(desk,Vector3(0,2.01,.137),"",.123)
+	legend(desk,Vector3(0,1.71,.137),"[ E ]    STAGES    /    LAUNCH",.104,Color("#ffbc60"))
+
+
+func build_hoist() -> void:
+	var station := preload("res://assets/models/hoist.glb").instantiate()
+	add_child(station)
+	station.position = PANEL
+	readout = legend(station,Vector3(0,1.326,.328),"",.059)
+	for i in 2:
+		var button := MeshInstance3D.new()
+		var cap := CylinderMesh.new()
+		cap.top_radius = .091
+		cap.bottom_radius = .102
+		cap.height = .076
+		button.mesh = cap
+		button.position = Vector3((i*2-1)*.201,1.076,.41)
+		button.rotation.x = PI/2
+		var paint := StandardMaterial3D.new()
+		paint.albedo_color = Color("#008577") if i else Color("#bc3923")
+		paint.emission_enabled = true
+		paint.emission = paint.albedo_color
+		paint.emission_energy_multiplier = .38
+		button.material_override = paint
+		station.add_child(button)
+		switches.append(button)
+		var key := legend(button,Vector3(0,.039,0),"E  +" if i else "Q  -",.058,Color.WHITE)
+		key.rotation.x = -PI/2
 
 
 func build_crane() -> void:
@@ -413,44 +428,7 @@ func build_crane() -> void:
 		line.material_override = steel
 		add_child(line)
 		slings.append(line)
-	# control panel
-	var post := MeshInstance3D.new()
-	var pm := BoxMesh.new()
-	pm.size = Vector3(.8,1.3,.8)
-	post.mesh = pm
-	post.position = PANEL + Vector3(0,.65,0)
-	post.material_override = steel
-	add_child(post)
-	var top := MeshInstance3D.new()
-	var tpm := BoxMesh.new()
-	tpm.size = Vector3(.9,.12,.9)
-	top.mesh = tpm
-	top.position = PANEL + Vector3(0,1.36,0)
-	top.material_override = yellow
-	add_child(top)
-	for k in 2:
-		var button := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = .11
-		cyl.bottom_radius = .11
-		cyl.height = .08
-		button.mesh = cyl
-		button.position = PANEL + Vector3(-.2 + k * .4,1.45,0)
-		var paint := StandardMaterial3D.new()
-		paint.albedo_color = Color("#2ccf6a") if k else Color("#e2483a")
-		paint.emission_enabled = true
-		paint.emission = paint.albedo_color
-		paint.emission_energy_multiplier = .6
-		button.material_override = paint
-		add_child(button)
-	var label := Label3D.new()
-	label.text = "CRANE\nQ lower   E raise"
-	label.font_size = 64
-	label.pixel_size = .01
-	label.outline_size = 12
-	label.position = PANEL + Vector3(0,2.2,0)
-	label.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-	add_child(label)
+	build_hoist()
 	# the hanging rocket body
 	rocket.collision_layer = ATTACHED_LAYER
 	rocket.collision_mask = FLOOR_LAYER | FREE_LAYER | GANTRY_LAYER
@@ -720,16 +698,49 @@ func free_count() -> int:
 
 # ---------------------------------------------------------------- carrying and snapping
 
-func begin_carry(body: RigidBody3D) -> void:
+# Only refine the broad physics hit on button-down. Both contacts live
+# in body space so neither glove slides when the body trails a turn.
+func surface_contacts(body: Node3D, hit: Vector3) -> Array:
+	var origin: Vector3 = player.camera.global_position
+	var side: Vector3 = player.camera.global_basis.x
+	var targets := [hit,hit+side*.36,hit-side*.36,hit+side*.18,hit-side*.18]
+	var nearest := [INF,INF,INF,INF,INF]
+	var points := targets.duplicate()
+	for mesh in body.find_children("*","MeshInstance3D",true,false):
+		var faces: PackedVector3Array = mesh.mesh.get_faces()
+		var start: Vector3 = mesh.to_local(origin)
+		for j in targets.size():
+			if j>1 and nearest[j-1]<INF and points[j-1].distance_to(points[0])<.65:
+				break
+			var dir: Vector3 = (mesh.to_local(targets[j])-start).normalized()
+			for k in range(0,faces.size(),3):
+				var point = Geometry3D.ray_intersects_triangle(start,dir,faces[k],faces[k+1],faces[k+2])
+				if point != null:
+					var world: Vector3 = mesh.to_global(point)
+					var distance := origin.distance_squared_to(world)
+					if distance < nearest[j]:
+						nearest[j] = distance
+						points[j] = world
+	for j in [1,2,3,4]:
+		if nearest[j] < INF and points[j].distance_to(points[0]) < .65:
+			return [body.to_local(points[j]),body.to_local(points[0])] if j%2==1 else [body.to_local(points[0]),body.to_local(points[j])]
+	# On very narrow handles stack the second mitt behind the first.
+	var support: Vector3 = points[0].move_toward(origin,.19)+side*.11
+	return [body.to_local(support),body.to_local(points[0])]
+
+func hand_point(index: int) -> Vector3:
+	return (carried if carried else gantry).to_global(contacts[index])
+
+func begin_carry(body: RigidBody3D,hit := Vector3.INF) -> void:
 	if carried:
 		end_carry()
 	carried = body
 	body.gravity_scale = 0.0
 	body.linear_velocity = Vector3.ZERO
 	body.collision_mask = FLOOR_LAYER
-	var distance: float = player.camera.global_position.distance_to(body.global_position)
-	carry_distance = clampf(distance,3.5 + float(Workshop.CATALOG[body.get_meta("id")].radius),REACH + 2.0)
-
+	contacts = surface_contacts(body,hit) if hit.is_finite() else [Vector3.ZERO,Vector3.ZERO]
+	grip_yaw = body.rotation.y-player.rotation.y
+	carry_distance = 1.85
 
 func end_carry() -> void:
 	if not carried:
@@ -842,15 +853,22 @@ static func pull_velocity(offset: Vector3, mass_kg: float) -> Vector3:
 	var effort := clampf(sqrt(mass_kg/55.0),0,1)
 	return (offset*lerpf(16,10,effort)).limit_length(lerpf(46,27,effort))
 
-func carry_step() -> void:
+func carry_step(dt: float) -> void:
 	if not carried:
 		return
 	var camera: Camera3D = player.camera
 	var part: RocketPart = Workshop.CATALOG[carried.get_meta("id")]
-	var target: Vector3 = camera.global_position - camera.global_basis.z * carry_distance
-	target.y = maxf(target.y,part.height * K / 2 + .4)
-	carried.linear_velocity = pull_velocity(target-carried.global_position,carried.mass)
-	carried.angular_velocity = Vector3.ZERO
+	var effort := clampf(sqrt(carried.mass/55.0),0,1)
+	var yaw := wrapf(player.rotation.y+grip_yaw-carried.rotation.y,-PI,PI)
+	var rate := lerpf(23,13,effort)
+	var spin := lerpf(carried.angular_velocity.y,clampf(yaw*10,-6,6),1-exp(-rate*dt))
+	carried.angular_velocity = Vector3.UP*spin
+	var centre: Vector3 = (contacts[0]+contacts[1])*.5
+	var target := camera.global_position-camera.global_basis.z*carry_distance-camera.global_basis.y*.38
+	target -= carried.global_basis*centre
+	target.y = maxf(target.y,part.height*K/2+.12)
+	var wish := pull_velocity(target-carried.global_position,carried.mass)
+	carried.linear_velocity = carried.linear_velocity.lerp(wish,1-exp(-rate*dt))
 	snap_hit = best_snap(carried)
 	ghost.visible = false
 	if not snap_hit.is_empty():
@@ -886,11 +904,13 @@ func rescue_lost_parts() -> void:
 
 # ---------------------------------------------------------------- stair (gantry)
 
-func begin_tow() -> void:
+func begin_tow(hit := Vector3.INF) -> void:
 	if on_gantry():
 		show_notice("Step off the stair to pull it",Color("#ffc574"))
 		return
 	towing = true
+	var grip: Vector3 = gantry.to_local(hit) if hit.is_finite() else Vector3.ZERO
+	contacts = [grip,grip-gantry.global_basis.inverse()*player.camera.global_basis.x*.32]
 	tow_offset = player.global_transform.affine_inverse() * gantry.global_transform
 
 
@@ -943,7 +963,11 @@ func crane_step(delta: float) -> void:
 		dir = float(Input.is_physical_key_pressed(KEY_E)) - float(Input.is_physical_key_pressed(KEY_Q))
 	if dir != 0.0:
 		hook_goal = clampf(hook_y + dir * CRANE_SPEED * delta * 1.01,HOOK_MIN,HOOK_MAX)
+	for i in 2:
+		var pressed := dir*(i*2-1)>0
+		switches[i].position.z = move_toward(switches[i].position.z,.378 if pressed else .41,delta*.48)
 	hook_y = move_toward(hook_y,hook_goal,CRANE_SPEED * delta)
+	readout.text = "HOIST   /   %04.1f m" % hook_y
 	hook.position = Vector3(0,hook_y,0)
 
 
@@ -969,7 +993,7 @@ func _input(event: InputEvent) -> void:
 		elif event.keycode == KEY_L and not console_open:
 			Workshop.toggle_lights()
 		elif event.keycode == KEY_R and carried:
-			carried.rotation.y += PI / 2
+			grip_yaw += PI / 2
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -990,7 +1014,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.pressed and carried and event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			carry_distance = minf(carry_distance + .8,REACH + 3.0)
 		elif event.pressed and carried and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			carry_distance = maxf(carry_distance - .8,2.5)
+			carry_distance = maxf(carry_distance - .8,1.15)
 
 
 func click() -> void:
@@ -999,9 +1023,9 @@ func click() -> void:
 		return
 	var collider = hit.collider
 	if collider is RigidBody3D and collider.get_parent() == free_parts:
-		begin_carry(collider)
+		begin_carry(collider,hit.position)
 	elif collider == gantry:
-		begin_tow()
+		begin_tow(hit.position)
 	elif collider == rocket:
 		select_part(index_of(uid_from(hit)))
 
@@ -1054,7 +1078,7 @@ func near_console() -> bool:
 
 func _physics_process(delta: float) -> void:
 	if not console_open:
-		carry_step()
+		carry_step(delta)
 		hold_step(delta)
 		tow_step()
 	crane_step(delta)
@@ -1223,6 +1247,7 @@ func refresh() -> void:
 		if entry.stage == 0:
 			liftoff += part.thrust * entry.limit / 100.0
 	var twr := liftoff / (mass * RocketForces.STANDARD_GRAVITY) if fuel else 0.0
+	display.text = "%02d PARTS      %d kg      TWR %.2f" % [Workshop.layout.size(),mass,twr]
 	info.text = "%s\nMass   %.0f kg    Fuel   %.0f kg\nTotal   %.1f kN    Pad TWR   %.2f\nParts on crane   %d    Hook   %.1f m" % [
 		Workshop.part(Workshop.layout[selected]).title if selected >= 0 and selected < Workshop.layout.size() else "All parts",
 		mass,fuel,thrust/1000,twr,Workshop.layout.size(),hook_y]

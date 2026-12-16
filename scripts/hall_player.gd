@@ -12,13 +12,14 @@ const BODY_LAYER := 1 << 19
 
 var suit: Node3D
 var arms := []
+var gloves := []
+var elbows := []
 var feet := []
 var features := []
 var lips := []
 var emotion := 0
 var mood_time := 0.0
 var phase := 0.0
-var stretch := 0.0
 var head := Node3D.new()
 var camera := Camera3D.new()
 var active := true
@@ -54,9 +55,17 @@ func _ready() -> void:
 	add_child(suit)
 	for side in [-1,1]:
 		var arm := Node3D.new()
-		arm.position = Vector3(side*.44,.77,0)
+		arm.position = Vector3(side*.50,.77,0)
 		suit.add_child(arm)
 		arms.append(arm)
+		var glove := Node3D.new()
+		glove.position.y = -.24
+		suit.add_child(glove)
+		var elbow := Node3D.new()
+		suit.add_child(elbow)
+		elbows.append(elbow)
+		glove.position += arm.position
+		gloves.append(glove)
 		var foot := Node3D.new()
 		foot.position = Vector3(side*.23,.26,0)
 		suit.add_child(foot)
@@ -64,7 +73,17 @@ func _ready() -> void:
 	for mesh in suit.find_children("*","MeshInstance3D",true,false):
 		var id := String(mesh.name).split(".")[0].split("_")[0].split(" ")[0]
 		var side := int(mesh.position.x>0)
-		if id in ["Shoulder","Sleeve","Glove","Hand","Cuff","Finger","Thumb"]:
+		if id in ["Glove","Hand","Cuff","Finger","Thumb"]:
+			mesh.reparent(gloves[side])
+		elif id in ["Shoulder","Sleeve"]:
+			# Reuse the tailored fabric and its folds for the extension.
+			if id=="Sleeve" and mesh.get_aabb().size.y>.15:
+				var extension := MeshInstance3D.new()
+				extension.mesh = mesh.mesh
+				var bounds := extension.get_aabb()
+				extension.scale = Vector3(.84,1.04/bounds.size.y,.84)
+				extension.position.y = .02-bounds.end.y*extension.scale.y
+				elbows[side].add_child(extension)
 			mesh.reparent(arms[side])
 		elif id in ["Toe","Boot","Tread","Sole"]:
 			mesh.reparent(feet[side])
@@ -102,7 +121,6 @@ func _process(dt: float):
 	var hall := get_parent()
 	var pulling: bool = hall.carried!=null or hall.towing
 	var weight := 1-exp(-14*dt)
-	stretch = lerpf(stretch,float(pulling),weight)
 	var bounce := absf(sin(phase))*step*.065
 	var joy := float(emotion==3)*absf(sin(mood_time*6))
 	var giggle := float(emotion==1)*sin(mood_time*21)
@@ -118,11 +136,34 @@ func _process(dt: float):
 		foot.rotation.x = -.32*stride
 		var arm: Node3D = arms[i]
 		var swing := .72*stride-.25-.45*joy-.25*giggle
-		arm.rotation.x = lerpf(swing,-2.14-head.rotation.x,stretch)
-		arm.rotation.z = side*lerpf(.18+joy*1.35,.04,stretch)
-		arm.scale.y = 1+stretch*.56
-		arm.position.y = .77+stretch*.16
-		arm.position.z = stretch*.27
+		var glove: Node3D = gloves[i]
+		var elbow: Node3D = elbows[i]
+		var pose := Basis.from_euler(Vector3(swing,0,side*(.18+joy*1.35)))
+		elbow.visible = false
+		if pulling:
+			var tip := suit.to_local(hall.hand_point(i))
+			var reach := tip-arm.position
+			if reach.length()>.55:
+				var joint := arm.position+reach*.37+Vector3(side*.22,-.29,0)
+				var axis := (joint-tip).normalized()
+				var front := Vector3.RIGHT.cross(axis).normalized()
+				if front.is_zero_approx(): front = Vector3.FORWARD
+				glove.basis = Basis(axis.cross(front),axis,front)
+				glove.position = tip+axis*.205
+				elbow.visible = true
+				elbow.position = joint
+				elbow.basis = glove.basis.scaled_local(Vector3(1,joint.distance_to(glove.position),1))
+				var upper := joint-arm.position
+				arm.basis = Basis(Quaternion(Vector3.DOWN,upper.normalized())).scaled_local(Vector3(1,upper.length()/.228,1))
+				continue
+			# A very close contact (e.g. the tow handle beside the player).
+			glove.basis = pose
+			glove.position = tip+pose.y*.205
+			arm.basis = pose
+			continue
+		arm.basis = pose
+		glove.basis = pose
+		glove.position = arm.position-pose.y*.24
 	for i in lips.size():
 		var x := (i-9)/9.0
 		var curve: float = [.006,.034,-.033,.046,-.012][emotion]

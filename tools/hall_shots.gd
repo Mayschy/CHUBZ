@@ -1,7 +1,7 @@
 extends SceneTree
 ## Renders screenshots of the hall (needs a real renderer: xvfb + lavapipe is enough).
 var workshop: Node
-const OUT := "res://docs/renders/v009/"
+const OUT := "res://docs/renders/v009/revision/"
 
 func shot(name: String) -> void:
 	for i in 8:
@@ -35,6 +35,7 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))
 	root.size = Vector2i(1280,720)
 	workshop = root.get_node("Workshop")
 	workshop.layout = []
@@ -60,10 +61,18 @@ func _run() -> void:
 	view(hall,Vector3(0,0,17),Vector3(0,1.5,0))
 	var held = part(hall,"capsule")
 	held.global_position = Vector3(0,1.8,11)
-	hall.begin_carry(held)
+	for frame in 4: await physics_frame
+	hall.click()
+	assert(hall.carried == held)
 	for frame in 70: await process_frame
 	await shot("hands")
+	hall.player.turn(Vector2(170,0))
+	await shot("swing")
 	hall.end_carry()
+	view(hall,hall.CONSOLE+Vector3(-4,0,.7),hall.CONSOLE+Vector3.UP*1.52)
+	await shot("terminal")
+	view(hall,hall.PANEL+Vector3(.38,0,1.45),hall.PANEL+Vector3.UP*1.04)
+	await shot("controls")
 	view(hall,Vector3(-21,0,16),Vector3(-12,2,7))
 	await shot("stair")
 	view(hall,Vector3(1,0,5),Vector3(0,hall.hook_y+1,0))

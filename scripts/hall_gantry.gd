@@ -96,8 +96,25 @@ func _ready() -> void:
 				hub.material_override = amber if r==.119 else steel
 				wheel.add_child(hub)
 	# tow bar at the foot
-	add_box(Vector3(FOOT + .5,.9,WIDTH / 2 + .35),Vector3(1.4,.08,.08),amber)
-	add_box(Vector3(FOOT + .5,.6,WIDTH / 2 + .18),Vector3(.08,.6,.4),steel)
+	var bar := Vector3(FOOT+.5,.9,WIDTH/2+.35)
+	var handle := CollisionShape3D.new()
+	handle.position = bar
+	handle.shape = BoxShape3D.new()
+	handle.shape.size = Vector3(1.43,.16,.16)
+	add_child(handle)
+	for side in [-1,1]:
+		add_box(bar+Vector3(side*.53,-.154,-.198),Vector3(.086,.38,.42),steel)
+		for j in 6:
+			var grip_band := MeshInstance3D.new()
+			var tube := CylinderMesh.new()
+			tube.height = .12
+			tube.top_radius = .074 if j in [1,4] else .066
+			tube.bottom_radius = tube.top_radius
+			grip_band.mesh = tube
+			grip_band.rotation.z = PI/2
+			grip_band.position = bar+Vector3(side*(.06+j*.12),0,0)
+			grip_band.material_override = rubber if j in [2,3] else amber if j in [1,4] else steel
+			add_child(grip_band)
 	# moving parts
 	plate.mesh = BoxMesh.new()
 	var dark := StandardMaterial3D.new()
