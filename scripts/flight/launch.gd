@@ -29,11 +29,7 @@ var launched := false
 
 func _ready() -> void:
 	SetDressing.sky(self, false)
-	SetDressing.ground(self, 4000, Color("#647d78"))
-	SetDressing.box(self, Vector3(15, 0.03, 15), Vector3(0, -0.01, 0), Color("#364d55"))
-	for side in [-1, 1]:
-		SetDressing.box(self, Vector3(0.22, 0.02, 14),
-			Vector3(side * 3, 0.01, 0), Color("#eaa250"))
+	SetDressing.ground(self,4000,Color("#6d824d"))
 	rocket = RocketBody.new()
 	rocket.position.y = 0.02
 	rocket.freeze = true
@@ -54,8 +50,8 @@ func _ready() -> void:
 	ignition.disabled = rocket.fuel <= 0.0
 	if ignition.disabled:
 		crew.text = "Pip · Did we pack a tank?"
-	SetDressing.label(rows, "W / S  Pitch     A / D  Yaw\nQ / E  Roll      Shift / Ctrl  Throttle\nT  Stability assist", 21)
-	SetDressing.button(rows, "Return to workshop [Esc]", _return_to_hangar)
+	SetDressing.label(rows, "W / S  Pitch     A / D  Yaw\nQ / E  Roll      Shift / Ctrl  Throttle\nT  Stability assist    L  Lights", 21)
+	SetDressing.button(rows, "Return to Workshop", Navigation.leave.bind(Navigation.HANGAR))
 	_follow_camera(1.0)
 
 
@@ -67,8 +63,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_ignite()
 		KEY_T:
 			rocket.stabilization = not rocket.stabilization
-		KEY_ESCAPE:
-			_return_to_hangar()
+		KEY_L:
+			Workshop.toggle_lights()
 
 
 func _physics_process(delta: float) -> void:
@@ -207,7 +203,7 @@ func separate(cuts: Array) -> void:
 			if is_instance_valid(neighbor):
 				body.add_collision_exception_with(neighbor)
 				neighbor.add_collision_exception_with(body)
-				get_tree().create_timer(.45).timeout.connect(restore_contact.bind(body,neighbor))
+				get_tree().create_timer(.45,false).timeout.connect(restore_contact.bind(body,neighbor))
 		if body.controlled:
 			rocket = body
 			framing = old_frame-body.transform*(Vector3.UP*stack.height*.5)
@@ -221,7 +217,7 @@ func separate(cuts: Array) -> void:
 			var other: RocketBody = bodies[j]
 			body.add_collision_exception_with(other)
 			other.add_collision_exception_with(body)
-			get_tree().create_timer(.45).timeout.connect(restore_contact.bind(body,other))
+			get_tree().create_timer(.45,false).timeout.connect(restore_contact.bind(body,other))
 		if body==rocket:
 			continue
 		var delta_pos := body.stack.origin-rocket.stack.origin
@@ -251,6 +247,14 @@ func _finish(ok: bool) -> void:
 	rocket.steering = Vector3.ZERO
 	for row in rocket.stack.entries:
 		row.active = false
+	if ok:
+		var dust := preload("res://scripts/flight/exhaust.gd").new()
+		add_child(dust)
+		dust.steam.global_position = rocket.global_position
+		dust.steam.one_shot = true
+		dust.steam.explosiveness = .85
+		dust.steam.emitting = true
+		get_tree().create_timer(2,false).timeout.connect(dust.queue_free)
 	var summary := SetDressing.console(self,Vector2(700,300))
 	SetDressing.label(summary,"Mission Successful" if ok else "Mission Failed",37)
 	SetDressing.label(summary,"SAFE LANDING" if ok else "CRASH LANDING",25)
@@ -307,6 +311,8 @@ func _setup_portrait() -> void:
 	label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	label.position = Vector2(1570,693)
 	label.text = "PIP CAM"
+	label.add_theme_constant_override("outline_size",6)
+	label.add_theme_color_override("font_outline_color",Color("#102530"))
 	label.add_theme_font_size_override("font_size",22)
 
 
@@ -330,6 +336,7 @@ func _crash(body: RocketBody) -> void:
 		var model := part.model.instantiate() as Node3D
 		model.rotation.y = stack.turns[i] * PI/2
 		piece.add_child(model)
+		SetDressing.lights(model,part.id)
 		var shape := CylinderShape3D.new()
 		shape.radius = part.radius
 		shape.height = part.height
@@ -348,7 +355,7 @@ func _crash(body: RocketBody) -> void:
 		piece.linear_velocity += direction * kick
 		piece.angular_velocity += direction.cross(Vector3.UP) * kick * .55
 		debris.append(piece)
-		get_tree().create_timer(15).timeout.connect(piece.queue_free)
+		get_tree().create_timer(15,false).timeout.connect(piece.queue_free)
 	var source := preload("res://scripts/flight/exhaust.gd").new()
 	add_child(source)
 	var burst := source.particles(true)

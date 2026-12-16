@@ -64,8 +64,8 @@ func properties() -> void:
 	limiter.visible = spec != null and spec.thrust>0
 	stop.visible = limiter.visible
 	props.text = "Select a part to inspect" if not spec else "%s   /   %d kg dry\n%s" % [
-		spec.title,spec.dry_mass,"Side rail" if row.id in ["fin","wing","brace","ejector"] else spec.diameter(false)+" to "+spec.diameter(true)]
-	if row and row.id in ["fin","wing","brace","ejector"]:
+		spec.title,spec.dry_mass,"Side rail" if row.id in ["lamp","fin","wing","brace","ejector"] else spec.diameter(false)+" to "+spec.diameter(true)]
+	if row and row.id in ["lamp","fin","wing","brace","ejector"]:
 		props.text += "\nSymmetry   2 / 3 / 4"
 	if limiter.visible:
 		limiter.set_value_no_signal(row.limit)

@@ -1,5 +1,6 @@
 extends Node3D
 
+@onready var settings := get_node("/root/Navigation")
 var power := 0.0
 var flame := ShaderMaterial.new()
 var glow := OmniLight3D.new()
@@ -23,7 +24,7 @@ func _ready() -> void:
 	plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(plume)
 	glow.light_color = Color("#ff9433")
-	glow.omni_range = 3
+	glow.omni_range = 5
 	glow.light_energy = 0
 	glow.position.y = -.19
 	add_child(glow)
@@ -46,7 +47,7 @@ func particles(dust: bool) -> GPUParticles3D:
 	motion.initial_velocity_min = 1 if dust else 7
 	motion.initial_velocity_max = 4 if dust else 13
 	motion.scale_min = .7 if dust else .08
-	motion.scale_max = 1.65 if dust else .32
+	motion.scale_max = 2.15 if dust else .32
 	var ramp := GradientTexture1D.new()
 	ramp.gradient = Gradient.new()
 	ramp.gradient.colors = PackedColorArray([Color("#cccac475") if dust else Color("#ffb34cb0"),Color(1,.82,.59,0)])
@@ -76,10 +77,11 @@ func particles(dust: bool) -> GPUParticles3D:
 func drive(thrust: float, delta: float) -> void:
 	power = move_toward(power,thrust,delta*5)
 	flame.set_shader_parameter("power",power)
-	glow.light_energy = power*5
+	glow.light_energy = power*(14 if settings.time_index==3 else 7)
 	jet.emitting = power > .02
-	jet.amount_ratio = power
+	var quality: float = .28+.24*settings.options.particles
+	jet.amount_ratio = power*quality
 	jet.speed_scale = .42 + power*.58
 	steam.global_position = Vector3(global_position.x,.1,global_position.z)
 	steam.emitting = power > .05 and global_position.y < 3 and global_basis.y.y > .6
-	steam.amount_ratio = power * clampf(1-global_position.y/3,0,1)
+	steam.amount_ratio = quality * power * clampf(1-global_position.y/3,0,1)

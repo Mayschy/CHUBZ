@@ -2,6 +2,7 @@ extends Node3D
 
 const PIP = preload("res://assets/models/pip.glb")
 
+var clock := OptionButton.new()
 var staging := preload("res://scripts/staging.gd").new()
 var mismatch := false
 var camera := preload("res://scripts/free_camera.gd").new()
@@ -25,23 +26,6 @@ func _ready() -> void:
 	add_child(markers)
 	SetDressing.sky(self, true)
 	SetDressing.ground(self, 80, Color("#374951"))
-	for i in range(-10, 11):
-		SetDressing.box(self, Vector3(.018,.006,44), Vector3(i*2,0,0), Color("#1c3038"))
-		SetDressing.box(self, Vector3(44,.006,.018), Vector3(0,0,i*2), Color("#1c3038"))
-	for side in [-1,1]:
-		SetDressing.box(self, Vector3(.09,.01,18), Vector3(side*3,0,0), Color("#e9a646"))
-		SetDressing.box(self, Vector3(.4,22,32), Vector3(side*16,10,0), Color("#425663"))
-	for i in range(-5,6):
-		SetDressing.box(self, Vector3(2.98,22,.3), Vector3(i*3,10,-10), Color("#304550"))
-		SetDressing.box(self, Vector3(.18,22,.6), Vector3(i*3,10,-10), Color("#536d77"))
-		SetDressing.box(self, Vector3(2.5,.18,.4), Vector3(i*3,5,-9.6), Color("#c4efff"))
-	for x in [-4,4]:
-		var light := OmniLight3D.new()
-		light.position = Vector3(x,5,2)
-		light.omni_range = 14
-		light.light_energy = 2.4
-		light.light_color = Color("#d3f6ff") if x < 0 else Color("#ffdfbb")
-		add_child(light)
 	var pip := PIP.instantiate() as Node3D
 	pip.position = Vector3(2.1,0,.7)
 	add_child(pip)
@@ -53,10 +37,17 @@ func _ready() -> void:
 	highlight.albedo_color = Color(0.1,.95,.9,.29)
 	var rows := SetDressing.console(self, Vector2(32,32))
 	SetDressing.label(rows, "CHUBZ   /   WORKSHOP", 30)
+	clock.add_theme_font_size_override("font_size",22)
+	for title in ["Dawn","Day","Sunset","Night"]:
+		clock.add_item("Time of Day    /    "+title)
+	clock.selected = Navigation.time_index
+	clock.item_selected.connect(Navigation.set_time)
+	Navigation.changed.connect(sync_clock)
+	rows.add_child(clock)
 	var side := SetDressing.console(self,Vector2(1465,32))
 	side.add_child(staging)
 	staging.setup(self)
-	var catalog := {"Flight":["capsule","chute","shield"],"Power":["engine","heavy"],
+	var catalog := {"Flight":["capsule","chute","shield","lamp"],"Power":["engine","heavy"],
 		"Tanks":["tank","wide","adapter"],"Joints":["ring","wide_ring","brace","ejector"],"Fins":["fin","wing"]}
 	var picker := OptionButton.new()
 	picker.add_theme_font_size_override("font_size",24)
@@ -83,7 +74,7 @@ func _ready() -> void:
 			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status = SetDressing.label(rows, "", 20)
 	launch = SetDressing.button(rows, "Go to launch pad", _launch)
-	SetDressing.label(rows,"Drag to snap   /   F focus\nRMB look   /   WASD move\nQ E height   /   Shift boost\nWheel speed   /   Ctrl Z / Y",19)
+	SetDressing.label(rows,"Drag to snap   /   F focus\nRMB look   /   WASD move\nQ E height   /   Shift boost\nL lights   /   Wheel speed   /   Ctrl Z / Y",19)
 	rebuild()
 	focus()
 	camera.position = camera.destination
@@ -100,7 +91,9 @@ func rebuild() -> void:
 		body.collision_layer = 2
 		body.position = entry.pos
 		body.rotation.y = entry.turn * PI / 2
-		body.add_child(part.model.instantiate())
+		var model := part.model.instantiate()
+		body.add_child(model)
+		SetDressing.lights(model,part.id)
 		var shape := CylinderShape3D.new()
 		shape.height = part.height
 		shape.radius = part.radius
@@ -329,6 +322,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			camera.set_process(false)
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
+			KEY_L: Workshop.toggle_lights()
 			KEY_F: focus()
 			KEY_2,KEY_3,KEY_4: symmetry(event.physical_keycode-KEY_0)
 			KEY_DELETE: remove_part()
@@ -395,7 +389,7 @@ func symmetry(count: int) -> void:
 	if selected<0:
 		return
 	var moving: Dictionary = Workshop.layout[selected]
-	if moving.id not in ["fin","wing","brace","ejector"]:
+	if moving.id not in ["lamp","fin","wing","brace","ejector"]:
 		return
 	var axis := Vector3.RIGHT.rotated(Vector3.UP,moving.turn*PI/2)
 	for host in Workshop.layout:
@@ -418,3 +412,7 @@ func symmetry(count: int) -> void:
 		rebuild()
 		return
 	status.text = "Attach to a tank first"
+
+
+func sync_clock() -> void:
+	clock.selected = Navigation.time_index

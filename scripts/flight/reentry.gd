@@ -202,7 +202,7 @@ func _update_heat(body: RocketBody) -> void:
 		if effects.has(entry.uid):
 			var paint: StandardMaterial3D = effects[entry.uid][1]
 			paint.albedo_color = Color(.07, .032, .01, maxf(glow, charred*.85))
-			paint.emission = Color(1, .06 + .32 * glow, .008) * (glow * 3)
+			paint.emission = Color(1, .085 + .48 * glow, .018) * (glow * 3)
 	var active := flux > 55 and heat > 190
 	if active and not sparks:
 		_build_sparks()
@@ -272,7 +272,7 @@ func _fabric(color: Color) -> StandardMaterial3D:
 
 
 func _dome(angle: float, t: float) -> Vector3:
-	var radius := 6.7 * cos(t * 1.49)
+	var radius := 6.7 * cos(t * 1.49) * (1.0+.026*cos(angle*GORE_COUNT/2))
 	return Vector3(sin(angle)*radius, 8.6 + 3.8*sin(t * 1.49), cos(angle)*radius)
 
 
@@ -281,7 +281,7 @@ func _build_canopy() -> void:
 	add_child(canopy)
 	var mesh := ImmediateMesh.new()
 	for stripe in 2:
-		mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES,_fabric(Color("#ed6025") if stripe else Color("#ffecd3")))
+		mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES,_fabric(Color("#e8501d") if stripe else Color("#ffecd3")))
 		for i in range(stripe,GORE_COUNT,2):
 			var a := i*TAU/GORE_COUNT
 			var b := (i+1)*TAU/GORE_COUNT

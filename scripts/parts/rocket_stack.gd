@@ -73,6 +73,7 @@ func assemble(parent: Node3D, collidable: bool) -> void:
 		if not turns.is_empty():
 			model.rotation.y = turns[index] * PI / 2
 		parent.add_child(model)
+		SetDressing.lights(model,part.id)
 		if collidable:
 			var shape := CylinderShape3D.new()
 			shape.height = part.height

@@ -46,7 +46,8 @@ func _ready() -> void:
 		SetDressing.box(room,Vector3(.09,.066,.049),belt,Color("#9aaba7"))
 	var fill := OmniLight3D.new()
 	fill.position = Vector3(-.72,1.52,1.0)
-	fill.light_energy = .42
+	fill.light_energy = .32
+	fill.light_color = Color("#ffdbbd")
 	room.add_child(fill)
 	room.add_child(head)
 	head.position.y = 1.14
@@ -71,6 +72,11 @@ func _ready() -> void:
 	paint.albedo_color = Color("#192734")
 	smile.material_override = paint
 	head.add_child(smile)
+	var rim := OmniLight3D.new()
+	rim.position = Vector3(.68,1.58,-.12)
+	rim.light_color = Color("#58dbff")
+	rim.light_energy = .68
+	room.add_child(rim)
 	var camera := Camera3D.new()
 	camera.position = Vector3(0,1.077,1.79)
 	camera.fov = 40

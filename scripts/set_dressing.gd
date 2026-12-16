@@ -3,6 +3,13 @@ extends RefCounted
 
 
 static func sky(parent: Node3D, indoor: bool) -> void:
+	if not parent.get_viewport() is SubViewport and parent.get_script()!=null:
+		var site := preload("res://scripts/daylight.gd").new()
+		site.indoor = indoor
+		parent.add_child(site)
+		if not indoor and parent.scene_file_path.ends_with("menu.tscn"):
+			box(parent,Vector3(4000,1,4000),Vector3.DOWN*.5,Color("#6d824d"))
+		return
 	var environment := Environment.new()
 	var atmosphere := ProceduralSkyMaterial.new()
 	atmosphere.sky_top_color = Color("#132f48") if indoor else Color("#2677b3")
@@ -60,7 +67,8 @@ static func console(parent: Node3D, offset: Vector2) -> VBoxContainer:
 	var panel := PanelContainer.new()
 	panel.position = offset
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#10232bef")
+	style.bg_color = Color("#091c27e9")
+	style.set_corner_radius_all(13)
 	style.border_color = Color("#48727c")
 	style.set_border_width_all(1)
 	style.content_margin_left = 24
@@ -90,6 +98,25 @@ static func button(rows: BoxContainer, title: String, action: Callable) -> Butto
 	control.text = title
 	control.add_theme_font_size_override("font_size", 23)
 	control.custom_minimum_size.y = 43
+	for state in ["normal","hover","pressed","disabled"]:
+		var surface := StyleBoxFlat.new()
+		surface.set_corner_radius_all(6)
+		surface.bg_color = Color({"normal":"203d49","hover":"296069","pressed":"147a77","disabled":"172933"}[state])
+		if state!="disabled" and (title.begins_with("Go to") or title.begins_with("Stage ")):
+			surface.bg_color = Color("#167e77") if state=="normal" else Color("#289993")
+		control.add_theme_stylebox_override(state,surface)
 	control.pressed.connect(action)
 	rows.add_child(control)
 	return control
+
+
+static func lights(model: Node,id: StringName) -> void:
+	if not id in ["capsule","lamp"]:
+		return
+	var assembly := preload("res://scripts/worklight.gd").new()
+	if id=="lamp":
+		assembly.mount(Vector3(.155,0,0),Vector3(1,-.42,0))
+	else:
+		for side in [-1,1]:
+			assembly.mount(Vector3(side*.252,-.241,.652),Vector3(side*.25,-.65,1))
+	model.add_child(assembly)

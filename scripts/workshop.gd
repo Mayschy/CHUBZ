@@ -1,6 +1,15 @@
 extends Node
 
+var lights := false
+signal lighting(enabled: bool)
+
+func toggle_lights() -> void:
+	lights = not lights
+	lighting.emit(lights)
+
+
 const CATALOG = {
+	"lamp":preload("res://data/parts/lamp.tres"),
 	"engine":RocketStack.ENGINE,"tank":RocketStack.TANK,"capsule":RocketStack.CAPSULE,
 	"heavy":preload("res://data/parts/heavy.tres"),
 	"wide":preload("res://data/parts/wide.tres"),

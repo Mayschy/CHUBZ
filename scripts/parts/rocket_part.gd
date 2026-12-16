@@ -32,7 +32,7 @@ func diameter(top: bool) -> String:
 
 func sockets(entry: Dictionary) -> Array:
 	var result := []
-	var radial := id in ["fin","wing","brace","ejector"]
+	var radial := id in ["lamp","fin","wing","brace","ejector"]
 	if not radial:
 		var bottom := "bell" if thrust else "base"
 		result.append(port(entry,"bottom",Vector3.DOWN,height/2,bottom,diameter(false),
