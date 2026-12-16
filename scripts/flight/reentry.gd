@@ -128,7 +128,7 @@ func _heat_step(stack: RocketStack, speed: float, density: float, shield: int, c
 		if not entry.has("thermal"):
 			entry.thermal = _material(&"shield")
 		var incidence := smoothstep(.45, .96, wake.y)
-		var spent := maxf(flux - 12, 0) * incidence * dt / 3200
+		var spent := maxf(flux - 12, 0) * incidence * dt / 12800
 		entry.thermal.ablator = maxf(entry.thermal.ablator - spent, 0)
 		shield_left = entry.thermal.ablator
 		if capsule >= 0 and shield_left > 0:

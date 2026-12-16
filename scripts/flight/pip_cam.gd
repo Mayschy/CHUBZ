@@ -2,6 +2,9 @@ extends SubViewport
 
 # Eye height, mouth width, mouth height, brow tilt, head roll, lift.
 const POSES = {
+	"AWE": [1.32,.68,1.35,.17,.13,.054],
+	"ORBIT": [.72,1.55,1.15,.42,-.22,.085],
+	"RELIEF": [.53,1.26,.55,.18,-.045,.02],
 	"IDLE": [1.0,.76,.37,.04,0.,0.],
 	"EXCITED": [.78,1.48,.9,-.24,-.09,.025],
 	"NERVOUS": [1.08,.88,.33,-.38,.13,-.018],
@@ -11,6 +14,9 @@ const POSES = {
 	"NO_FUEL": [1.27,.68,.87,-.25,-.18,.01],
 	"CRASH": [.11,1.34,.41,-.43,.34,-.008]
 }
+var space_time := 0.0
+var orbit_time := 0.0
+var stable := false
 var landed := false
 var separation := 0.0
 var hands := []
@@ -97,14 +103,24 @@ func react(body: RocketBody, flying: bool, delta: float) -> void:
 	elif landed:
 		next = "EXCITED"
 	elif flying:
-		if body.recovery.heat_load>.72:
+		if body.altitude()>body.world.top: space_time += delta
+		if stable: orbit_time += delta
+		if body.recovery.heat_load>.72 or body.recovery.flux>55:
 			next = "SCARED"
+		elif body.recovery.chute_state=="Deploying":
+			next = "RELIEF"
 		elif body.recovery.chute_state=="Deployed":
 			next = "ZERO_G"
 		elif separation>1.0:
 			next = "NO_FUEL"
 		elif separation>0:
 			next = "EXCITED"
+		elif stable and orbit_time<5:
+			next = "ORBIT"
+		elif body.altitude()>body.world.top and space_time<5:
+			next = "AWE" if space_time<2.5 else "EXCITED"
+		elif body.altitude()>body.world.top and load_g<.16:
+			next = "ZERO_G"
 		elif spin > 1.35 or body.linear_velocity.dot(body.up()) < -15:
 			next = "SCARED"
 		elif load_g > 2.45:
@@ -134,10 +150,10 @@ func animate(delta: float) -> void:
 	suit.scale.y = 1+.007*sin(time*2.7)
 	for hand in hands:
 		var rest: Vector3 = hand[1]
-		var lift := .085 if mood=="EXCITED" or mood=="SCARED" else .0
+		var lift := .085 if mood in ["EXCITED","SCARED","ORBIT","AWE"] else .0
 		hand[0].position = hand[0].position.lerp(rest+Vector3.UP*(lift+.009*sin(time*3+rest.x)),w)
 	var blink := smoothstep(.0,.09,absf(fmod(time,3.8)-1.9))
-	var happy := mood in ["EXCITED","ZERO_G"]
+	var happy := mood in ["EXCITED","ZERO_G","ORBIT","RELIEF"]
 	smile.scale = smile.scale.lerp(Vector3.ONE if happy else Vector3.ONE*.002,w)
 	for feature in features:
 		var mesh: MeshInstance3D = feature[0]

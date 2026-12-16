@@ -150,7 +150,10 @@ func encode() -> String:
 	for entry in layout:
 		var p: Vector3 = entry.pos
 		rows.append([entry.id,p.x,p.y,p.z,entry.turn,entry.uid,entry.limit,entry.stage,entry.stop])
-	return JSON.stringify({"version":2,"stages":stages,"parts":rows},"",true,true)
+	var result := {"version":2,"stages":stages,"parts":rows}
+	if layout.any(func(row): return row.get("bottom_first",false)):
+		result.bottom_first = true
+	return JSON.stringify(result,"",true,true)
 
 
 func integer(value: Variant,low: int,high: int) -> bool:
@@ -188,6 +191,8 @@ func decode(raw: String) -> bool:
 			entry.stage = int(row[7])
 			entry.stop = int(row[8])
 		parsed.append(entry)
+	if not legacy and data.get("bottom_first")==true:
+		for row in parsed: row.bottom_first = true
 	layout = parsed
 	stages = count
 	return true

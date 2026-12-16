@@ -24,7 +24,7 @@ func setup(hangar: Node) -> void:
 	SetDressing.label(self,"STAGING",27)
 	SetDressing.label(self,"Drag actions between stages",18)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(365,532)
+	scroll.custom_minimum_size = Vector2(365,466)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(scroll)
 	list = VBoxContainer.new()
@@ -32,6 +32,7 @@ func setup(hangar: Node) -> void:
 	scroll.add_child(list)
 	SetDressing.button(self,"+ Add stage",add_stage)
 	SetDressing.button(self,"Load recovery demo",demo)
+	SetDressing.button(self,"Chubz Orbiter Mk.I",demo.bind(true))
 
 
 func finish_limit(_changed: bool) -> void:
@@ -49,9 +50,12 @@ func change_limit(value: float) -> void:
 	editor.refresh()
 
 
-func demo() -> void:
+func demo(orbiter := false) -> void:
 	var old := Workshop.snapshot()
-	Workshop.example()
+	if orbiter:
+		if not Workshop.decode(FileAccess.get_file_as_string("res://data/orbiter.json")): return
+	else:
+		Workshop.example()
 	editor.record(old)
 	editor.selected = -1
 	editor.rebuild()

@@ -25,6 +25,7 @@ var on_ground := false
 var touchdown := 0.0
 var controlled := true
 var stack: RocketStack
+var priority := false
 var fuel := 0.0
 var throttle := 0.0
 var steering := Vector3.ZERO
@@ -36,7 +37,14 @@ func configure(design: RocketStack) -> void:
 	gravity_scale = 0
 	max_contacts_reported = 8
 	stack = design
+	priority = stack.entries.any(func(row): return row.get("bottom_first",false))
 	fuel = stack.fuel_capacity
+	if priority:
+		fuel = 0
+		for i in stack.entries.size():
+			var row: Dictionary = stack.entries[i]
+			row.remaining = row.get("remaining",stack.parts[i].propellant)
+			fuel += row.remaining
 	stack.assemble(self, true)
 	add_child(recovery)
 	for i in stack.parts.size():
@@ -100,6 +108,13 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		row.power = throttle*row.limit/100.0 if row.get("active",false) else 0.0
 		demand += spec.thrust*row.power*state.step/(spec.specific_impulse*RocketForces.STANDARD_GRAVITY)
 	var supply := minf(1.0,fuel/demand) if demand>0 else 0.0
+	if priority:
+		var draw := demand
+		for row in stack.entries:
+			var amount := minf(draw,row.remaining)
+			row.remaining -= amount
+			draw -= amount
+			if draw<=0: break
 	fuel = maxf(0,fuel-demand)
 	delivered_thrust = 0.0
 	for i in engines:
@@ -111,6 +126,8 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var area := .75
 	var fins := 0.0
 	for part in stack.parts:
+		if part.id=="shield" and engines.is_empty():
+			area = lerpf(area,PI*part.radius*part.radius,smoothstep(.35,.95,recovery.wake.y))
 		if part.id in ["wide","heavy","adapter"]:
 			area = 1.65
 		if part.id in ["wing","fin"]:
@@ -139,7 +156,8 @@ func _update_mass() -> void:
 	var fraction := fuel/stack.fuel_capacity if stack.fuel_capacity>0 else 0.0
 	for i in stack.parts.size():
 		var part := stack.parts[i]
-		moment += stack.positions[i]*(part.dry_mass+part.propellant*fraction)
+		var propellant: float = stack.entries[i].remaining if priority else part.propellant*fraction
+		moment += stack.positions[i]*(part.dry_mass+propellant)
 	center_of_mass = moment/mass
 
 

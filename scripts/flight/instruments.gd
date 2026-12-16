@@ -110,7 +110,7 @@ func _draw():
 	draw_rect(Rect2(46,154,294,9),Color.DARK_SLATE_GRAY)
 	draw_rect(Rect2(46,154,294*fuel,9),ICE)
 	var right := size.x-363
-	panel(Rect2(right,30,339,238))
+	panel(Rect2(right,30,339,276))
 	label(right+20,63,"CHUBTERRA    /    TRACK",18,ICE)
 	for i in 2:
 		var key: String = ["Ap","Pe"][i]
@@ -119,10 +119,17 @@ func _draw():
 	var warning := str(orbit.get("status",""))
 	if fuel<.1 and b.stack.fuel_capacity>0: warning = "LOW FUEL"
 	if load_g>5: warning = "HIGH G-FORCE"
-	if b.recovery.status=="UNSAFE TO DEPLOY": warning = "UNSAFE PARACHUTE DEPLOYMENT"
+	if b.recovery.status=="UNSAFE TO DEPLOY" and b.recovery.chute_state=="Armed": warning = "UNSAFE PARACHUTE DEPLOYMENT"
 	if b.recovery.heat>500: warning = "OVERHEATING"
 	label(right+20,213,warning,16,AMBER)
-	label(right+20,247,"H  Altitude     V  Speed     M  Map",16,ICE)
+	var isp := 0.0
+	for i in b.engines:
+		var row: Dictionary = b.stack.entries[i]
+		if row.get("active",false) or not flight.launched:
+			isp = maxf(isp,b.stack.parts[i].specific_impulse)
+	var dv := isp*RocketForces.STANDARD_GRAVITY*log(1+b.fuel/b.stack.dry_mass)
+	label(right+20,248,"Δv  ~%.0f m/s    SAS  %s"%[dv,"ON" if b.stabilization else "OFF"],17,ICE)
+	label(right+20,283,"H  Altitude     V  Speed     M  Map",16,ICE)
 	panel(Rect2(x-225,y-128,450,277))
 	draw_circle(center,118,Color("#4f6873"))
 	for i in 2:

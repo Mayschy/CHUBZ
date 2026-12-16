@@ -71,6 +71,7 @@ func _ready() -> void:
 
 
 var chart := preload("res://scripts/flight/map.gd").new()
+var pilot := preload("res://scripts/flight/guidance.gd").new()
 var orbit_camera := false
 var angles := Vector2(.51,.21)
 var aim := Vector2(.51,.21)
@@ -100,6 +101,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		chart.queue_redraw()
 		return
 	match event.physical_keycode:
+		KEY_G:
+			if rocket.priority and not finished:
+				pilot.toggle(self)
+		KEY_X:
+			pilot.mode = ""
+			throttle_command = 0
 		KEY_C: orbit_camera = not orbit_camera
 		KEY_F:
 			aim = Vector2(.51,.21)
@@ -107,6 +114,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_H: hud.agl = not hud.agl
 		KEY_V: hud.surface = not hud.surface
 		KEY_SPACE:
+			pilot.mode = ""
 			_ignite()
 		KEY_T:
 			rocket.stabilization = not rocket.stabilization
@@ -171,6 +179,8 @@ func _physics_process(delta: float) -> void:
 	throttle_command = clampf(throttle_command + delta * _axis(KEY_SHIFT, KEY_CTRL), 0.0, 1.0)
 	rocket.throttle = throttle_command
 	rocket.steering = Vector3(_axis(KEY_W, KEY_S), _axis(KEY_Q, KEY_E), _axis(KEY_A, KEY_D))
+	if rocket.steering or _axis(KEY_SHIFT,KEY_CTRL): pilot.mode = ""
+	if pilot.mode: pilot.step(self)
 
 
 func _process(delta: float) -> void:
@@ -206,8 +216,10 @@ func _process(delta: float) -> void:
 		if recovery.warning:
 			conditions.text += "\n"+recovery.warning
 	stage_info.text = "Stage %d / %d    Engines %d\n%s" % [stage,Workshop.stages,rocket.active_count(),remaining()]
+	if rocket.priority: stage_info.text += "\nG   "+(pilot.mode if pilot.mode else "Guidance")+"     X   Cut"
 	ignition.disabled = stage>=Workshop.stages or finished or rocket.broken
 	ignition.text = "Stage %d [Space]" % (stage+1) if stage<Workshop.stages else "Sequence complete"
+	portrait.stable = hud.orbit.get("pe",-1)>world.top
 	portrait.react(rocket,launched,delta)
 	if rocket.broken:
 		crew.text = "Pip · Vehicle lost."
@@ -217,6 +229,8 @@ func _process(delta: float) -> void:
 			crew.text = "Pip · Back on solid ground." if success else "Pip · That was a rough one."
 		elif recovery.inflation > 0:
 			crew.text = "Pip · Nice and slow."
+		elif portrait.stable:
+			crew.text = "Pip · Look! A whole planet."
 		elif rocket.fuel <= 0.0:
 			crew.text = "Pip · It got very quiet."
 		elif rocket.angular_velocity.length() > 0.85:
@@ -289,7 +303,7 @@ func separate(cuts: Array) -> void:
 		var stack := RocketStack.from_rows(rows,Workshop.CATALOG)
 		body.world = world
 		body.configure(stack)
-		body.fuel = stack.fuel_capacity*fraction
+		if not body.priority: body.fuel = stack.fuel_capacity*fraction
 		body._update_mass()
 		body.transform = old.transform.translated_local(stack.origin-old.stack.origin)
 		body.controlled = stack.parts.has(RocketStack.CAPSULE)
