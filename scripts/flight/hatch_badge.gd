@@ -1,5 +1,5 @@
 extends CanvasLayer
-## Crew-hatch status. Inside: a dot under the instruments says whether Pip may
+## Crew-hatch status. Inside: a dot under the instruments says whether Chubz may
 ## step out right now and why not, and fills a ring while F is held. Outside:
 ## a reticle in the middle of the view turns into a green "F" ring at the hatch.
 
@@ -72,4 +72,3 @@ func _reticle(access, font: Font) -> void:
 		face.draw_string(font,center+Vector2(-42,64),"BOARD",HORIZONTAL_ALIGNMENT_LEFT,-1,24,OPEN)
 	else:
 		face.draw_arc(center,5,0,TAU,16,Color(1,1,1,.55),2,true)
-

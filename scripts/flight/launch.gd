@@ -78,13 +78,13 @@ func _ready() -> void:
 	var rows := SetDressing.console(self, Vector2(24, 202))
 	SetDressing.label(rows, "FLIGHT   /   STAGING", 21)
 
-	crew = SetDressing.label(rows, "Pip · Harness snug.", 23)
+	crew = SetDressing.label(rows, "Chubz · Harness snug.", 23)
 	stage_info = SetDressing.label(rows,"",21)
 	conditions = SetDressing.label(rows,"",20)
 	ignition = SetDressing.button(rows, "Stage 1 [Space]", _manual_stage)
 	ignition.disabled = rocket.fuel <= 0.0
 	if ignition.disabled:
-		crew.text = "Pip · Did we pack a tank?"
+		crew.text = "Chubz · Did we pack a tank?"
 	SetDressing.label(rows, "W / S  Pitch     A / D  Yaw\nQ / E  Roll      Shift / Ctrl  Throttle\nT  Stability assist    L  Lights\nRMB  Orbit   C  Mode   F  Focus\nHold F  Exit when stopped    N  Legs", 21)
 	SetDressing.button(rows, "Return to Workshop", Navigation.leave.bind(Navigation.HALL))
 	var map_layer := CanvasLayer.new()
@@ -244,25 +244,25 @@ func _process(delta: float) -> void:
 	portrait.stable = hud.orbit.get("pe",-1)>world.top
 	portrait.react(rocket,launched,delta)
 	if rocket.broken:
-		crew.text = "Pip · Vehicle lost."
+		crew.text = "Chubz · Vehicle lost."
 		return
 	if launched:
 		if rocket.wet>.02:
-			crew.text = "Pip · We float! Mostly."
+			crew.text = "Chubz · We float! Mostly."
 		elif finished and rocket.on_ground:
-			crew.text = "Pip · Back on solid ground." if success else "Pip · That was a rough one."
+			crew.text = "Chubz · Back on solid ground." if success else "Chubz · That was a rough one."
 		elif recovery.inflation > 0:
-			crew.text = "Pip · Nice and slow."
+			crew.text = "Chubz · Nice and slow."
 		elif portrait.stable:
-			crew.text = "Pip · Look! A whole planet."
+			crew.text = "Chubz · Look! A whole planet."
 		elif rocket.fuel <= 0.0:
-			crew.text = "Pip · It got very quiet."
+			crew.text = "Chubz · It got very quiet."
 		elif rocket.angular_velocity.length() > 0.85:
-			crew.text = "Pip · Which way was up?"
+			crew.text = "Chubz · Which way was up?"
 		elif rocket.delivered_thrust > rocket.mass * 17:
-			crew.text = "Pip · My cheeks are vibrating."
+			crew.text = "Chubz · My cheeks are vibrating."
 		else:
-			crew.text = "Pip · Flight systems nominal. Probably."
+			crew.text = "Chubz · Flight systems nominal. Probably."
 
 
 func _axis(positive: Key, negative: Key) -> float:
@@ -387,7 +387,7 @@ func restore_contact(a,b) -> void:
 
 
 ## Touchdown no longer ends the flight. It records the result, cuts the throttle
-## once and offers the optional mission menu. Pip can step out, walk around,
+## once and offers the optional mission menu. Chubz can step out, walk around,
 ## climb back in and take off again; every new touchdown updates the record.
 func _finish(ok: bool) -> void:
 	chart.hide()
@@ -442,7 +442,7 @@ func _follow_camera(weight: float) -> void:
 	if clearance>0:
 		var sideways := offset.slide(up).normalized()
 		var vertical := .6-ground.clearance(camera_target)
-		camera.position = camera_target+up*vertical+sideways*sqrt(maxf(0,distance*distance-vertical*vertical))
+		camera.position = camera_target+up*vertical+sideways*sqrt(maxf(1.0,distance*distance-vertical*vertical))
 	camera.look_at(camera_target,up)
 
 
@@ -473,7 +473,7 @@ func _setup_portrait() -> void:
 	layer.add_child(label)
 	label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	label.position = Vector2(1570,693)
-	label.text = "PIP CAM"
+	label.text = "CHUBZ CAM"
 	label.add_theme_constant_override("outline_size",6)
 	label.add_theme_color_override("font_outline_color",Color("#102530"))
 	label.add_theme_font_size_override("font_size",22)

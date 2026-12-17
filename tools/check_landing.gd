@@ -162,7 +162,13 @@ func run():
 	var clock := Time.get_ticks_msec()
 	terrain_checks()
 
+	var workshop = root.get_node("Workshop")
+	for y in [1.18,2.22]:
+		workshop.layout.append(workshop.item("ladder",Vector3(.765,y,0)))
+	check(workshop.valid(),"L-3 sections fit the tank rail")
 	var f = await new_flight()
+	workshop.layout.pop_back()
+	workshop.layout.pop_back()
 	print("  scene load errors: ",log_hook.count," ",log_hook.first)
 	check(f!=null and f.rocket!=null and f.relief!=null and f.ground!=null and log_hook.count==0,"Launch scene loads without errors")
 	f.relief.settle(f.camera.global_position)
@@ -266,76 +272,68 @@ func hill_checks(f) -> void:
 
 	# Step outside.
 	var access = f.boarding
+	var ladders := get_nodes_in_group("chubz_ladder").size()
 	await key(KEY_F,true)
 	await ticks(48)
 	await key(KEY_F,false)
 	check(access.outside and access.remote,"Hold F exits on remote ground")
 	if not access.outside:
 		return
-	var pip = access.player
+	var chubz = access.player
 	var floored := false
 	for i in 90:
 		await physics_frame
-		if pip.is_on_floor():
+		if chubz.is_on_floor():
 			floored = true
 			break
-	var pip_agl: float = f.ground.agl(pip.global_position)
-	print("  pip agl %.2f  on floor %s  rope height %.2f" % [pip_agl,pip.is_on_floor(),(access.rope_top-access.frame.global_position).dot(b.up())])
-	check(floored and absf(pip_agl)<.6,"Pip stands on the ground")
-	var start: Vector3 = pip.global_position
-	pip.forced_move = Vector2(0,1)
+	var chubz_agl: float = f.ground.agl(chubz.global_position)
+	check(get_nodes_in_group("chubz_ladder").size()==ladders,"Exit adds no automatic ladder")
+	check(floored and absf(chubz_agl)<.6,"Chubz stands on the ground")
+	var start: Vector3 = chubz.global_position
+	chubz.forced_move = Vector2(0,1)
 	await ticks(60)
-	pip.forced_move = Vector2(1,0)
+	chubz.forced_move = Vector2(1,0)
 	await ticks(40)
-	pip.forced_move = Vector2.ZERO
+	chubz.forced_move = Vector2.ZERO
 	await ticks(30)
-	pip_agl = f.ground.agl(pip.global_position)
-	var walked: float = pip.global_position.distance_to(start)
-	print("  walked %.2f m  agl %.2f  on floor %s" % [walked,pip_agl,pip.is_on_floor()])
-	check(walked>1.5 and pip.is_on_floor() and pip_agl>-.5 and pip_agl<.6,"Walk on hill terrain")
+	chubz_agl = f.ground.agl(chubz.global_position)
+	var walked: float = chubz.global_position.distance_to(start)
+	print("  walked %.2f m  agl %.2f  on floor %s" % [walked,chubz_agl,chubz.is_on_floor()])
+	check(walked>1.5 and chubz.is_on_floor() and chubz_agl>-.5 and chubz_agl<.6,"Walk on hill terrain")
 	check(not access.near_hatch(),"Hatch out of reach on the ground")
 
-	# A longer run away from the rope: the collision patch must follow Pip.
+	# A longer run away from the rocket: the collision patch must follow Chubz.
 	var patches_before: int = f.ground.built
-	start = pip.global_position
+	start = chubz.global_position
 	var worst := INF
 	var off_floor := 0
 	await key(KEY_SHIFT,true)
-	pip.forced_move = Vector2(0,1)
+	chubz.forced_move = Vector2(0,1)
 	for i in 1080:
 		await physics_frame
-		worst = minf(worst,f.ground.agl(pip.global_position))
-		if not pip.is_on_floor(): off_floor += 1
-	pip.forced_move = Vector2.ZERO
+		worst = minf(worst,f.ground.agl(chubz.global_position))
+		if not chubz.is_on_floor(): off_floor += 1
+	chubz.forced_move = Vector2.ZERO
 	await key(KEY_SHIFT,false)
 	await ticks(40)
-	walked = pip.global_position.distance_to(start)
-	pip_agl = f.ground.agl(pip.global_position)
+	walked = chubz.global_position.distance_to(start)
+	chubz_agl = f.ground.agl(chubz.global_position)
 	print("  run %.1f m  min agl %.2f  final agl %.2f  ticks off floor %d  patches built %d -> %d  on floor %s" % [
-		walked,worst,pip_agl,off_floor,patches_before,f.ground.built,pip.is_on_floor()])
-	check(walked>60 and worst>-.5 and absf(pip_agl)<.6 and pip.is_on_floor(),"Long walk stays on terrain")
-	check(f.ground.built>patches_before,"Ground patch follows Pip")
+		walked,worst,chubz_agl,off_floor,patches_before,f.ground.built,chubz.is_on_floor()])
+	check(walked>60 and worst>-.5 and absf(chubz_agl)<.6 and chubz.is_on_floor(),"Long walk stays on terrain")
+	check(f.ground.built>patches_before,"Ground patch follows Chubz")
 	check(f.throttle_command==0 and b.throttle==0,"Shift outside does not touch throttle")
 
-	# Back to the rope and climb.
 	access.place_player()
-	await ticks(2)
-	pip.forced_move = Vector2(0,-1)
-	var reached := false
-	var climbed := false
-	for i in 600:
+	await ticks(30)
+	chubz.forced_move = Vector2(0,-1)
+	for i in 180:
 		await physics_frame
-		climbed = climbed or pip.climbing
-		if access.near_hatch():
-			reached = true
-			break
-	pip.forced_move = Vector2.ZERO
-	print("  climbing seen %s  reached hatch %s  pip height %.2f  hatch height %.2f" % [climbed,reached,
-		f.world.altitude(pip.global_position),f.world.altitude(access.capsule)])
-	check(climbed and reached,"Climb rope ladder to hatch")
+		if access.near_hatch(): break
+	check(chubz.climbing and access.near_hatch(),"Climb installed L-3 sections from ground to hatch")
 	await key(KEY_F,true)
 	await key(KEY_F,false)
-	check(not access.outside and access.player==null and f.camera.current,"F boards from rope")
+	check(not access.outside and access.player==null and f.camera.current,"F boards at hatch")
 
 	# Fly again.
 	var low: float = f.ground.agl(b.position)
@@ -367,8 +365,13 @@ func water_checks() -> void:
 	check(not spot.is_empty(),"Found lake")
 	if spot.is_empty(): return
 	var bed := elevation(spot)
+	var workshop = root.get_node("Workshop")
+	workshop.layout.append(workshop.item("ladder",Vector3(.765,2.38,0)))
+	workshop.layout.append(workshop.item("ladder",Vector3(-.765,2.38,0),2))
 	print("  lake %.0f m from pad, bed %.1f m" % [Terrain.pad_distance(spot[0]*R,spot[1]*R,spot[2]*R),bed])
 	var f = await new_flight()
+	workshop.layout.pop_back()
+	workshop.layout.pop_back()
 	var b: RocketBody = f.rocket
 	launch_and_cut(f)
 	teleport(f,spot,Terrain.SEA+15,6.0)
@@ -398,16 +401,44 @@ func water_checks() -> void:
 	check(not b.broken and b.wet>.02 and b.wet<1.0,"Rocket floats partly submerged")
 	check(absf(b.altitude()-Terrain.SEA)<4.0 and lowest>bed+2,"Floats near surface, never reaches bed")
 	check(spread<.5,"Floating rocket settles")
+	for i in 900:
+		if f.boarding.can_exit(): break
+		await physics_frame
 	var state: Array = f.boarding.exit_state()
-	check(state[0]=="locked" and "water" in state[1],"Exit locked on water")
+	check(state[0]=="ok","Exit allowed after settling on water")
 	check(f.finished and f.mission.visible and f.mission.outcome=="SPLASHDOWN","Splashdown reported")
 	await key(KEY_F,true)
 	await ticks(48)
 	await key(KEY_F,false)
-	check(not f.boarding.outside,"Hold F refused on water")
+	var access = f.boarding
+	check(access.outside and access.remote,"Hold F exits afloat")
+	if not access.outside:
+		return
+	var chubz = access.player
+	await ticks(180)
+	var start: Vector3 = chubz.global_position
+	chubz.forced_move = Vector2(0,1)
+	var drift := 0.0
+	for i in 120:
+		await physics_frame
+		drift = maxf(drift,absf(f.world.altitude(chubz.global_position)-Terrain.SEA))
+	chubz.forced_move = Vector2.ZERO
+	check(chubz.swimming and drift<1 and not chubz.is_on_floor(),"Swim near surface above deep lake bed")
+	check(chubz.global_position.distance_to(start)>1.5,"Swim away from rocket")
+	check(not access.near_hatch(),"Cannot board from across lake")
+	chubz.forced_move = Vector2(0,-1)
+	var climbed := false
+	for i in 300:
+		await physics_frame
+		climbed = climbed or chubz.climbing
+		if access.near_hatch(): break
+	check(climbed and access.near_hatch(),"Swim back and climb installed L-3 to the hatch")
+	await key(KEY_F,true)
+	await key(KEY_F,false)
+	check(not access.outside and f.camera.current,"F boards floating craft at hatch")
 
 
-## Unpowered drop from 15 m above the water at 6 m/s: about 18 m/s at entry,
+## Unpowered drop from 15 m above the water at 23 m/s: about 29 m/s at entry,
 ## below WATER_CRASH, so the hull survives but it is not a gentle splashdown.
 func water_hard_entry_check() -> void:
 	var spot := find_lake()
@@ -415,13 +446,13 @@ func water_hard_entry_check() -> void:
 	var f = await new_flight()
 	var b: RocketBody = f.rocket
 	launch_and_cut(f)
-	teleport(f,spot,Terrain.SEA+15,6.0)
+	teleport(f,spot,Terrain.SEA+15,23.0)
 	for i in 240:
 		await physics_frame
 		if b.wet>0 and f.finished: break
 	await ticks(60)
 	print("  hard entry: entry %.1f  broken %s  wet %.2f  splashes %d  outcome %s" % [b.touchdown,b.broken,b.wet,f.splashes.size(),f.mission.outcome])
-	check(b.touchdown>12 and b.touchdown<RocketBody.WATER_CRASH and not b.broken and b.wet>0,"Hard water entry below crash speed survives")
+	check(b.touchdown>24 and b.touchdown<=30 and f.mission.outcome=="HARD LANDING" and not b.broken and b.wet>0,"Hard water entry below crash speed survives")
 	check(f.splashes.size()>0 and f.finished and f.mission.visible,"Hard water entry reported")
 	await ticks(360)
 	print("  hard entry after 6 s: base altitude %.2f  wet %.2f  speed %.2f" % [b.altitude(),b.wet,b.linear_velocity.length()])
@@ -449,7 +480,7 @@ func water_crash_check() -> void:
 	var f = await new_flight()
 	var b: RocketBody = f.rocket
 	launch_and_cut(f)
-	teleport(f,spot,Terrain.SEA+15,40.0)
+	teleport(f,spot,Terrain.SEA+15,26.0)
 	for i in 120:
 		await physics_frame
 		if b.broken: break

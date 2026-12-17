@@ -1,8 +1,5 @@
 extends Node3D
-## Crew access. On the pad a temporary service lift; anywhere else, once the
-## vehicle has come to rest on solid ground, Pip drops a rope ladder from the
-## hatch and can walk around, climb back in and fly on. No player or extra
-## physics bodies survive ignition.
+## Service lift before launch. After landing, only installed ladders provide access.
 const HOLD := .65
 const DECK_LOW := .085
 const PLAYER = preload("res://scripts/hall_player.gd")
@@ -14,9 +11,11 @@ const MINT := Color("#42d3c4")
 @onready var flight = get_parent()
 var outside := false
 var player: CharacterBody3D
-var lift: AnimatableBody3D
+# The rider is carried manually. AnimatableBody3D would defer Jolt's
+# collision pose to the next step even after force_update_transform().
+var lift: StaticBody3D
 var rig: Node3D
-var bridge: AnimatableBody3D
+var bridge: StaticBody3D
 var label: Label
 var layers := []
 var capsule := Vector3.ZERO
@@ -26,9 +25,7 @@ var hold := 0.
 var holding := false
 var hatch_local := Vector3.ZERO
 var remote := false           # outside away from the pad lift
-var frame: Node3D             # level frame under Pip on remote ground
-var rope: Node3D
-var rope_top := Vector3.ZERO
+var frame: Node3D             # level frame under Chubz on remote ground
 var marker: Node3D
 var settle := 0.0             # seconds the vehicle has been at rest
 var flash := 0.0              # a refused exit attempt, for the badge
@@ -50,7 +47,7 @@ func _ready():
 	label.visible = false
 
 
-## Why Pip may or may not leave right now: [state, text]. state is "ok",
+## Why Chubz may or may not leave right now: [state, text]. state is "ok",
 ## "wait" (will open by itself) or "locked".
 func exit_state() -> Array:
 	var rocket: RocketBody = flight.rocket
@@ -58,8 +55,6 @@ func exit_state() -> Array:
 		return ["locked",""]
 	if not flight.launched:
 		return ["ok","EXIT   hold F"]
-	if rocket.wet>.02:
-		return ["locked","EXIT LOCKED   water outside"]
 	if rocket.delivered_thrust>0:
 		return ["locked","EXIT LOCKED   engines running"]
 	if not rocket.on_ground:
@@ -147,6 +142,7 @@ func _physics_process(dt):
 		if on_bridge and player.velocity.y<=.01:
 			player.position.y += high-bridge.position.y
 		bridge.position.y = high
+		bridge.force_update_transform()
 	var motion: float = flight._axis(KEY_E,KEY_Q)
 	if not nearby or (above and not riding and here.y<deck_height):
 		motion = 0.
@@ -156,6 +152,8 @@ func _physics_process(dt):
 		if riding: player.position.y += next-deck_height
 		deck_height = next
 		lift.position.y = deck_height
+		# Flush before the rider's move_and_slide queries the deck this tick.
+		lift.force_update_transform()
 	var prompt := "F   Board capsule" if near_hatch() else "Reach the capsule hatch"
 	if nearby:
 		prompt += "     Q / E   Lower / raise lift     %.1f m" % deck_height
@@ -187,9 +185,9 @@ func disembark():
 	player.hall_mode = false
 	player.scale = Vector3.ONE*.5
 	if remote:
+		player.lake_world = flight.world
 		frame = Node3D.new()
 		add_child(frame)
-		hang_rope()
 		frame.add_child(player)
 		player.camera.far = 60000
 	else:
@@ -206,7 +204,8 @@ func disembark():
 
 func place_player():
 	if remote:
-		player.position = Vector3(.4,.05,0)
+		_place_frame()
+		player.position = Vector3(0,.05,0)
 		player.velocity = Vector3.ZERO
 		player.rotation = Vector3(0,PI/2,0)
 		player.look_x = .32
@@ -231,7 +230,6 @@ func board():
 	rig = null
 	bridge = null
 	frame = null
-	rope = null
 	marker = null
 	remote = false
 	settle = 0.0
@@ -272,8 +270,7 @@ func build_lift(stack: RocketStack):
 	# On rockets with wide booster clusters, bridge the remaining distance
 	# at hatch height rather than moving the lift through the boosters.
 	if gap>1.17:
-		bridge = AnimatableBody3D.new()
-		bridge.sync_to_physics = false
+		bridge = StaticBody3D.new()
 		bridge.collision_layer = 16
 		bridge.position = Vector3(-1.25-(gap-.78)*.5,high,0)
 		rig.add_child(bridge)
@@ -293,8 +290,7 @@ func build_lift(stack: RocketStack):
 	block(mast,Vector3(.48,.22,1.46),Vector3(1.53,length,0),EDGE,true)
 	for i in range(1,ceili(length)):
 		block(mast,Vector3(.1,.085,1.08),Vector3(1.53,i,0),STEEL,true)
-	lift = AnimatableBody3D.new()
-	lift.sync_to_physics = false
+	lift = StaticBody3D.new()
 	lift.collision_layer = 16
 	lift.position.y = high
 	rig.add_child(lift)
@@ -321,21 +317,25 @@ func build_lift(stack: RocketStack):
 
 # --- remote ground -------------------------------------------------------------
 
-## Hang a rope ladder from beside the hatch straight down to the ground, on the
-## first side whose drop is not blocked by the vehicle itself.
-func hang_rope() -> void:
+## Pick a clear spot beside the hull, preferably facing the camera.
+func _place_frame() -> void:
 	var rocket: RocketBody = flight.rocket
 	var stack := rocket.stack
 	capsule = rocket.to_global(hatch_local)
 	var up: Vector3 = flight.world.radial(capsule).normalized()
 	var east := Vector3.FORWARD.cross(up).normalized()
 	if east.is_zero_approx(): east = Vector3.RIGHT
-	var widest := 0.0
-	for part in stack.parts:
-		widest = maxf(widest,part.radius)
 	var space := get_world_3d().direct_space_state
+	# Face the installed ladder on exit so swimming back leads to the rungs.
+	var has_rail := false
+	for rail in get_tree().get_nodes_in_group("chubz_ladder"):
+		if rocket.is_ancestor_of(rail):
+			var outward: Vector3 = rail.global_basis.x.slide(up)
+			if outward.length()>.5:
+				east = outward.normalized()
+				has_rail = true
+				break
 	var side := east
-	var top := capsule
 	var foot := capsule
 	var best := INF
 	for k in 12:
@@ -344,7 +344,6 @@ func hang_rope() -> void:
 		var candidate := capsule+dir*reach
 		var out := PhysicsRayQueryParameters3D.create(capsule,candidate+dir*.3)
 		out.collision_mask = 1
-		out.exclude = []
 		var drop := PhysicsRayQueryParameters3D.create(candidate+up*.2,candidate-up*(flight.ground.agl(candidate)+6))
 		drop.collision_mask = 1
 		var hit := space.intersect_ray(drop)
@@ -352,59 +351,17 @@ func hang_rope() -> void:
 		var through := space.intersect_ray(out)
 		if not through.is_empty() and through.collider==rocket and through.position.distance_to(capsule)>reach*.5:
 			blocked = true
-		# Prefer an unblocked side, then the one facing the camera.
+		# Prefer an unblocked side, then the ladder or the camera.
 		var score := (100.0 if blocked else 0.0)-dir.dot((flight.camera.global_position-capsule).slide(up).normalized())
+		if k==0 and has_rail:
+			score -= 3
 		if score<best:
 			best = score
 			side = dir
-			top = candidate
-			foot = hit.position if not hit.is_empty() and hit.collider!=rocket else candidate-up*flight.ground.agl(candidate)
-	rope_top = top
-	var height := maxf(.4,(top-foot).dot(up))
+			foot = hit.position if not hit.is_empty() and hit.collider!=rocket else candidate-up*flight.ground.clearance(candidate)
+	# A ray through water hits the lake bed. Start at the surface instead.
+	foot += up*maxf(0.0,Terrain.SEA-flight.world.altitude(foot))
 	frame.global_transform = Transform3D(Basis(side,up,side.cross(up)),foot)
-	if rope:
-		rope.queue_free()
-	rope = Node3D.new()
-	frame.add_child(rope)
-	var cord := StandardMaterial3D.new()
-	cord.albedo_color = Color("#c98a3c")
-	cord.roughness = .8
-	var rung := StandardMaterial3D.new()
-	rung.albedo_color = EDGE
-	for z in [-.17,.17]:
-		var line := MeshInstance3D.new()
-		var mesh := CylinderMesh.new()
-		mesh.top_radius = .014
-		mesh.bottom_radius = .014
-		mesh.height = height+.25
-		mesh.radial_segments = 5
-		mesh.material = cord
-		line.mesh = mesh
-		line.position = Vector3(0,(height+.25)*.5,z)
-		rope.add_child(line)
-	var steps := int(height/.3)
-	var bar := BoxMesh.new()
-	bar.size = Vector3(.034,.028,.36)
-	bar.material = rung
-	for i in range(1,steps+1):
-		var step := MeshInstance3D.new()
-		step.mesh = bar
-		step.position = Vector3(0,i*.3,0)
-		rope.add_child(step)
-	var hook := MeshInstance3D.new()
-	hook.mesh = BoxMesh.new()
-	hook.mesh.size = Vector3(.22,.08,.5)
-	hook.material_override = rung
-	hook.position = Vector3(-.08,height+.22,0)
-	rope.add_child(hook)
-	# Climbable sections, measured like the mounted L-3 ladder.
-	var y := .9
-	while y<height+1.2:
-		var hold_point := Node3D.new()
-		hold_point.position = Vector3(0,y,0)
-		hold_point.add_to_group("chubz_ladder")
-		rope.add_child(hold_point)
-		y += 1.4
 
 
 func _roam() -> void:
@@ -412,23 +369,21 @@ func _roam() -> void:
 	capsule = rocket.to_global(hatch_local)
 	if rocket.broken:
 		marker.visible = false
-		label.text = "The rocket is gone. Pip watched it from outside.\nWASD   Walk     Tab   Mission"
+		label.text = "The rocket is gone. Chubz watched it from outside.\nWASD   Walk     Tab   Mission"
 		return
-	# The hull may settle or topple while Pip is out: re-hang the rope.
-	if capsule.distance_to(rope_top)>.9+rocket.stack.parts[rocket.stack.parts.find(RocketStack.CAPSULE)].radius:
-		var keep := player.global_transform
-		hang_rope()
-		player.global_transform = keep
-	var prompt := "F   Board capsule" if near_hatch() else "Climb the rope ladder to the hatch"
+	var prompt := "F   Board capsule" if near_hatch() else "Capsule hatch"
 	var away := player.global_position.distance_to(capsule)
 	if not near_hatch():
 		prompt += "     %.0f m" % away
 	if near_vehicle(): prompt += "     N   Legs"
-	label.text = prompt+"\nWASD   Walk     W / S   Climb     Space   Jump     Tab   Mission"
+	var movement := "WASD   Swim" if player.swimming else "WASD   Walk     Space   Jump"
+	if not get_tree().get_nodes_in_group("chubz_ladder").is_empty():
+		movement += "     W / S   Climb"
+	label.text = prompt+"\n"+movement+"     Tab   Mission"
 	var sunk: bool = flight.ground.agl(player.global_position)< -4.0
 	if away>ROAM or sunk:
 		place_player()
-		label.text = "Pip found the way back to the rocket.\n"+label.text
+		label.text = "Chubz found the way back to the rocket.\n"+label.text
 
 
 func _build_marker() -> void:
@@ -473,7 +428,7 @@ func _build_marker() -> void:
 
 
 ## The hatch ring: green and pulsing when F will board, pale with a distance
-## when Pip still has to get there. Drawn through the hull.
+## when Chubz still has to get there. Drawn through the hull.
 func _mark() -> void:
 	if not marker or flight.rocket.broken:
 		return

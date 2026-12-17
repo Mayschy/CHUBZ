@@ -38,7 +38,7 @@ var throttle := 0.0
 var steering := Vector3.ZERO
 var stabilization := true
 var delivered_thrust := 0.0
-const WATER_CRASH := 24.0     # vertical m/s that shatters the hull on entry
+const WATER_CRASH := 30.0     # vertical m/s that shatters the hull on entry
 const BUOYANCY := 1.75        # weight a fully flooded hull displaces (arcade water)
 var wet := 0.0                # submerged volume fraction
 var splash := 0.0             # entry speed of the latest splash, consumed by the flight scene
@@ -201,7 +201,7 @@ func _water(state: PhysicsDirectBodyState3D) -> bool:
 		var entry := maxf(0,-state.linear_velocity.dot(up))
 		splash = maxf(1.0,entry)
 		touchdown = maxf(touchdown,entry)
-		if entry>=WATER_CRASH:
+		if entry>WATER_CRASH:
 			# Only a breaking entry counts as impact: impact_speed persists and any
 			# later contact compares it against crash_speed (12 m/s < WATER_CRASH).
 			impact_speed = maxf(impact_speed,entry)

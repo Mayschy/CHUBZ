@@ -1,7 +1,7 @@
 extends Node3D
 ## Collision for the relief. Each patch is a HeightMapShape3D sampled from
 ## `Terrain` in the tangent frame of its centre and shared by every body near
-## it (rocket, spent stages, debris, Pip). A patch is rebuilt on a worker thread
+## it (rocket, spent stages, debris, Chubz). A patch is rebuilt on a worker thread
 ## while its predecessor still covers the body, so walking and low flight do not
 ## hitch. Patches are placed from double-precision planet coordinates each tick.
 
@@ -18,24 +18,12 @@ var shaper := Terrain.new()   # worker-thread instance
 var patches := []             # {body, center(PackedFloat64Array), basis, idle}
 var task := -1
 var job := {}
-var shelf := StaticBody3D.new()
-var shelf_on := false
 var built := 0
 var placed_origin := Vector3i(1<<30,0,0)
 
 
 func _ready() -> void:
 	physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
-	# Pip wades instead of walking along lake beds. Only the player collides with it.
-	shelf.collision_layer = 32
-	shelf.collision_mask = 0
-	var shape := CollisionShape3D.new()
-	shape.shape = BoxShape3D.new()
-	shape.shape.size = Vector3(36,1,36)
-	shape.position.y = -.5
-	shelf.add_child(shape)
-	add_child(shelf)
-	shelf.process_mode = Node.PROCESS_MODE_DISABLED
 
 
 func _exit_tree() -> void:
@@ -118,7 +106,6 @@ func track(bodies: Array, player: Node3D = null) -> void:
 			patches.remove_at(i)
 		elif moved:
 			patch.body.position = local(patch.center)
-	_wade(player)
 
 
 func _nearest(at: Vector3) -> int:
@@ -135,21 +122,6 @@ func _nearest(at: Vector3) -> int:
 func _offset(patch: Dictionary, at: Vector3) -> float:
 	var d: Vector3 = at-local(patch.center)
 	return d.slide(patch.basis.y).length()
-
-
-func _wade(player: Node3D) -> void:
-	var deep := false
-	if player and is_instance_valid(player):
-		var at := player.global_position
-		var floor_e := elevation_at(at)
-		var level := Terrain.SEA-.45
-		if floor_e<level and world.altitude(at)>floor_e-1.0:
-			deep = true
-			var up: Vector3 = world.radial(at).normalized()
-			shelf.global_transform = Transform3D(Basis(Quaternion(Vector3.UP,up)),at-up*(world.altitude(at)-level))
-	if deep!=shelf_on:
-		shelf_on = deep
-		shelf.process_mode = Node.PROCESS_MODE_INHERIT if deep else Node.PROCESS_MODE_DISABLED
 
 
 func _make(at: Vector3, deferred: bool) -> int:

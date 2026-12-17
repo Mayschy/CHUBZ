@@ -24,6 +24,9 @@ var head := Node3D.new()
 var camera := Camera3D.new()
 var active := true
 var hall_mode := true
+var lake_world
+var swimming := false
+const FLOAT_DEPTH := .48
 var climbing := false
 var ladder_cooldown := 0.0
 var look_x := 0.0
@@ -33,7 +36,7 @@ var forced_jump := false
 
 func _ready() -> void:
 	collision_layer = 8
-	collision_mask = 1 | 2 | 4 | 16 | 32
+	collision_mask = 1 | 2 | 4 | 16
 	floor_max_angle = deg_to_rad(52)
 	floor_constant_speed = true
 	floor_block_on_wall = false
@@ -121,6 +124,8 @@ func _process(dt: float):
 	var level := level_basis().transposed()*velocity
 	var speed := Vector2(level.x,level.z).length()
 	var step := minf(1,speed/WALK) if is_on_floor() else minf(1,absf(level.y)*.5) if climbing else 0.0
+	if swimming:
+		step = clampf(speed*.35,.25,1.0)
 	phase = fmod(phase+dt*(6+speed*1.12),TAU)
 	var hall := get_parent()
 	var pulling: bool = hall_mode and (hall.carried!=null or hall.towing)
@@ -140,6 +145,8 @@ func _process(dt: float):
 		foot.rotation.x = -.32*stride
 		var arm: Node3D = arms[i]
 		var swing := .72*stride-.25-.45*joy-.25*giggle
+		if swimming:
+			swing = 1.0+.85*stride
 		var glove: Node3D = gloves[i]
 		var elbow: Node3D = elbows[i]
 		var pose := Basis.from_euler(Vector3(swing,0,side*(.18+joy*1.35)))
@@ -236,7 +243,7 @@ func reachable_ladder() -> Node3D:
 
 
 ## Orientation of "level ground" for this body. Identity in the hall and on the
-## pad; on remote ground Pip lives in a frame squared to local gravity, so the
+## pad; on remote ground Chubz lives in a frame squared to local gravity, so the
 ## loose movement below is computed in that frame and converted for the solver.
 func level_basis() -> Basis:
 	var parent := get_parent() as Node3D
@@ -263,11 +270,16 @@ func _move(delta: float, level: Basis) -> void:
 	ladder_cooldown = maxf(0,ladder_cooldown-delta)
 	var jump := active and (Input.is_physical_key_pressed(KEY_SPACE) or forced_jump)
 	var rail := reachable_ladder() if climbing or d.y!=0 else null
-	if rail and absf(d.x)<.5 and not jump:
+	var depth: float = Terrain.SEA-lake_world.altitude(global_position) if lake_world else 0.0
+	swimming = depth>FLOAT_DEPTH-.04 and (not is_on_floor() or depth>FLOAT_DEPTH)
+	if lake_world:
+		floor_snap_length = 0.0 if swimming else .4
+	# Back away from a submerged rung instead of climbing down into the lake.
+	if rail and absf(d.x)<.5 and not jump and not (swimming and d.y>0):
+		swimming = false
 		climbing = true
 		var outward := level.transposed()*rail.global_basis.x.normalized()
-		# Ease toward a comfortable distance from the rungs instead of pulling
-		# through them, so a free-hanging rope ladder holds Pip like a mounted one.
+		# Keep a comfortable distance from the rungs.
 		var gap: float = rail.to_local(global_position+global_basis.y*.86).x
 		velocity = -d.y*Vector3.UP*3.4*unit-outward*.6*unit*clampf((gap-.22)*5.0,-1.0,1.0)
 		slide(level)
@@ -280,12 +292,18 @@ func _move(delta: float, level: Basis) -> void:
 	var wish := (transform.basis * Vector3(d.x,0,d.y)) * (RUN if run else WALK)
 	var flat := Vector2(velocity.x,velocity.z)
 	var goal := Vector2(wish.x,wish.z)
+	if swimming:
+		goal = goal.limit_length(1.85)
 	# Loose feel: lazy acceleration, a bit more slide when stopping than when starting.
 	var rate := 9.0 if d != Vector2.ZERO else 5.0
 	flat = flat.lerp(goal,1.0 - exp(-rate * delta))
 	velocity.x = flat.x
 	velocity.z = flat.y
-	if is_on_floor():
+	if swimming:
+		# Damped buoyancy keeps the eyes above the lake, even after a jump.
+		var target := clampf((depth-FLOAT_DEPTH)*9.0,-.5,3.0)
+		velocity.y = lerpf(maxf(velocity.y,-.75),target,1.0-exp(-14.0*delta))
+	elif is_on_floor():
 		velocity.y = 0.0
 		if active and (Input.is_physical_key_pressed(KEY_SPACE) or forced_jump):
 			velocity.y = JUMP*unit

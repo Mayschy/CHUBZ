@@ -47,8 +47,13 @@ func place(planet: Vector3, above: float):
 	b.reset_physics_interpolation()
 
 func run():
+	var workshop = root.get_node("Workshop")
+	for y in [1.18,2.22]:
+		workshop.layout.append(workshop.item("ladder",Vector3(.765,y,0)))
 	change_scene_to_file("res://scenes/launch.tscn")
 	await scene_changed
+	workshop.layout.pop_back()
+	workshop.layout.pop_back()
 	f = current_scene
 	await ticks(30)
 	await shot("01_pad")
