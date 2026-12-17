@@ -1,0 +1,13 @@
+*.gd text eol=crlf
+*.gdshader text eol=crlf
+*.tscn text eol=crlf
+*.tres text eol=crlf
+*.md text eol=crlf
+*.ps1 text eol=crlf
+*.cfg text eol=crlf
+*.sh text eol=lf
+
+*.png binary
+*.glb binary
+*.blend binary
+*.wav binary
