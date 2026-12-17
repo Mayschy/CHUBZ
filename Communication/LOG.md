@@ -37,6 +37,100 @@
 
 ## Записи
 
+### 2026-12-17 15:41 — CODEX СДЕЛАЛ: v0.0.12 рефакторинг
+
+**Что сделано и какие файлы затронуты**
+- До рефакторинга отдельным коммитом 03f5bc7 вернул слой 32 в маску Чубза. Подъём, спуск и плавание прошли. Остальные изменения сохраняют механику. Сцены, модели, ресурсы, структура папок, автозагрузки и форматы данных прежние.
+- Инвентаризация и контракт Telemetry записаны в 735de09 до кода. flight/world.gd хранит planet/local, radial, up, altitude и касательный базис. В абсолютных координатах вычисления идут в float64 до преобразования в Vector3. Алгоритмы генерации и интеграции не менялись.
+- FlightSession (launch.gd) координирует узлы flight_camera, flight_staging, crash_debris, splash_fx, flight_hud. В Telemetry пишут только RocketBody и FlightSession, показания читают приборы, карта, люк, меню, портрет и HUD. В b7a7e57 изменён только способ подачи образца в проверку портрета tools/check_prototype.gd. Ожидания и число шагов прежние.
+- HallSession (hall.gd) делегирует работу hall_grip, hall_crane, hall_assembly и hall_console_panel. Публичные точки доступа для Workshop, редактора и проверок оставлены. Узлы добавляются в коде. Зависимости посадки и игрока передаются явно, события передаются сигналами. Повторяющиеся стили в SetDressing. Константы, типы и документация классов приведены в порядок. Убраны неиспользуемые deck_top и поле задания origin_shift.
+- Экспорт через tools/export_windows.ps1 -Version v0.0.12, Windows x64, builds/windows/v0.0.12/CHUBZ.exe, старые EXE сохранены. Для длинного набора явно передавать -Executable builds/windows/v0.0.12/CHUBZ.exe, так как значение по умолчанию указывает на v0.0.11.
+
+**Как проверено**
+- Windows, Godot 4.8 stable, Jolt. После каждого коммита запускался tools/run_fast_checks.ps1. В 487b8cb проверка stages поймала отказ типизированного callback на уже удалённом теле. Исправлено в d1c00f1 — Variant до is_instance_valid. Повторный набор прошёл. Время быстрого набора на b7ac84e с кэшем 21,6 с, длинного 103,9 с. На чистой копии игровых файлов из Git без кэша импорт и быстрый набор прошли за 30,2 с.
+- Базовая линия из записи от 15:20. Сравнение ускоренных headless-прогонов с одинаковыми параметрами.
+
+| Проверка | v0.0.11 | v0.0.12 |
+|---|---|---|
+| prototype, шаг 120 | 19,46 м, 19,50 м/с, 539,38 кг, 0 ошибок | совпадает |
+| stages / world / controls | 25 / 1 / 11 PASS | 25 / 1 / 11 PASS |
+| boarding / landing | 20 / 57 PASS | 20 / 57 PASS |
+| hall | 73 PASS, 4 FAIL | 77 PASS, 0 FAIL |
+| orbit, заданная орбита | дрейф 17,8125 м, 4476 переносов | совпадает |
+| mission, старт с площадки | stable, success, 6,064 м/с, 302,36 °C | совпадает |
+| EXE --verify-return | PASS | PASS |
+| EXE --verify-orbiter, старт с площадки | PASS, MET 1101,61667 с, 5,988182 м/с | PASS, MET 1101,61667 с, 5,988182 м/с, обе разницы 0% |
+
+- JSON v1, v2 и Workshop.layout проверены через stages, controls, hall и проверку экспорта. Дополнительно grip 17 PASS, orders 9, lift 2, hardware 15. Плавание от ракеты и обратно, L-3 и вход через F прошли.
+- EXE --visual-test и затем --visual-test --restore-test в одном тестовом профиле PASS. Для сравнения загружены встроенные пакеты обоих EXE в Godot через --main-pack. Vulkan Forward+, High, день, 1280×720, одинаковый кадр после 45 шагов, PNG 960×540. Кадры ангара и старта просмотрены, SHA-256 каждой пары совпадает. Это не полный ручной плейтест. FPS не измерялся.
+
+**Строки по файлам** относительно scripts/, включая комментарии и пустые строки. База fa3911d до исправления лестницы.
+
+| Файл | Было | Стало |
+|---|---:|---:|
+| audio.gd | 383 | 383 |
+| audio_check.gd | 83 | 84 |
+| daylight.gd | 183 | 184 |
+| flight/boarding.gd | 452 | 455 |
+| flight/crash_debris.gd | — | 93 |
+| flight/exhaust.gd | 90 | 91 |
+| flight/flight_camera.gd | — | 72 |
+| flight/flight_hud.gd | — | 102 |
+| flight/flight_staging.gd | — | 119 |
+| flight/ground.gd | 195 | 176 |
+| flight/guidance.gd | 77 | 78 |
+| flight/hatch_badge.gd | 74 | 71 |
+| flight/instruments.gd | 150 | 143 |
+| flight/launch.gd | 651 | 324 |
+| flight/map.gd | 104 | 106 |
+| flight/mission_menu.gd | 128 | 124 |
+| flight/orbit.gd | 42 | 43 |
+| flight/pip_cam.gd | 185 | 189 |
+| flight/reentry.gd | 310 | 312 |
+| flight/rocket_body.gd | 258 | 304 |
+| flight/rocket_forces.gd | 26 | 27 |
+| flight/splash_fx.gd | — | 92 |
+| flight/telemetry.gd | — | 55 |
+| flight/terrain.gd | 102 | 100 |
+| flight/terrain_view.gd | 442 | 423 |
+| flight/world.gd | 27 | 51 |
+| free_camera.gd | 64 | 65 |
+| hall.gd | 1432 | 641 |
+| hall_assembly.gd | — | 406 |
+| hall_console_panel.gd | — | 136 |
+| hall_crane.gd | — | 226 |
+| hall_gantry.gd | 282 | 279 |
+| hall_grip.gd | — | 205 |
+| hall_mirror.gd | 70 | 70 |
+| hall_orders.gd | 255 | 252 |
+| hall_player.gd | 330 | 337 |
+| hangar.gd | 422 | 423 |
+| landscape.gd | 59 | 60 |
+| menu.gd | 131 | 132 |
+| navigation.gd | 351 | 349 |
+| parts/hardware.gd | 68 | 68 |
+| parts/landing_leg.gd | 30 | 30 |
+| parts/rocket_part.gd | 88 | 89 |
+| parts/rocket_stack.gd | 89 | 90 |
+| set_dressing.gd | 125 | 148 |
+| staging.gd | 183 | 184 |
+| verify_return.gd | 148 | 149 |
+| visual_check.gd | 106 | 107 |
+| worklight.gd | 41 | 42 |
+| workshop.gd | 229 | 232 |
+| **Итого** | **8465** | **8921** |
+
+**Риски и что не доделано**
+- Вне двух обязательных наборов audio_check.gd в обеих сборках дал 28 PASS и один FAIL — splash PCM peak 32767. Логи двух запусков побайтно одинаковы. Звук и критерий проверки не менял. В mission и EXE headless по-прежнему есть сообщения dummy renderer material=null.
+- Явные ссылки на общие сеансы остаются в компонентах для доступа к состоянию и добавления тел в исходный узел. get_parent() оставлен для структурных связей (коллайдеры, удаление игрока, контейнеры UI, worklight и модель), для определения RocketBody в exhaust/reentry, а также выбора режима по родителю Navigation в audio. Геометрический базис игрока берётся у родительского Node3D. В boarding и hall_player нет чтения игровых полей через get_parent().
+- По указанию владельца не включены локальные project.godot, AI_CONTEXT.md, три .png.import из docs/renders и tools/check_prototype.gd.uid.
+
+**Следующему агенту**
+- Сверять прогоны с таблицей выше. Сначала проверить отдельным тестом всплеск, не менять звук без согласования. Ветка codex/prototype, код 03f5bc7…b7ac84e. Для отправки выбрана только ветка в origin, без тегов.
+
+**Вопрос владельцу**
+- Сохранять ли в перспективе старый редактор scenes/hangar.tscn и scripts/hangar.gd как отдельный режим? Сейчас ими пользуются проверки и сценарий возврата. Файлы сохранены.
+
 ### 2026-12-17 — CODEX СДЕЛАЛ: инвентаризация v0.0.12 до выделения компонентов
 
 После 03f5bc7 возвращён бит 32. Быстрый набор прошёл за 20 с, включая лестницу и плавание. Файлы относительно scripts/, зависимости основные, без встроенных узлов Godot. Дубли — преобразования planet/local в ground и terrain_view, расчёт радиуса в HUD и карте, стили кнопок, чтение состояния ракеты из нескольких панелей.
