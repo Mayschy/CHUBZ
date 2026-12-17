@@ -43,10 +43,10 @@ func _ready() -> void:
 	tag.text = Session.nick
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	tag.fixed_size = true
-	tag.pixel_size = .0012
+	tag.pixel_size = .0006
 	tag.font_size = 64
 	tag.outline_size = 16
-	tag.position.y = 2.15
+	tag.position.y = 2.05
 	pip.add_child(tag)
 	center.y = stack.height * .5
 	camera = Camera3D.new()
