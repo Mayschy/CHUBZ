@@ -25,6 +25,11 @@ func run():
 		for i in range(0,pcm.size(),2):
 			peak = maxi(peak,absi(pcm.decode_s16(i)))
 		check(peak>1000 and peak<32767,kind+" PCM peak "+str(peak))
+		if kind=="step":
+			var onset := 0
+			for i in range(0,132,2):
+				onset = maxi(onset,absi(pcm.decode_s16(i)))
+			check(onset<peak*.25 and peak<21500,"Soft heel attack without a sharp transient")
 		if kind in ["roar","hum"]:
 			var seam := absi(pcm.decode_s16(0)-pcm.decode_s16(pcm.size()-2))
 			var energy := 0.

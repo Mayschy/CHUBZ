@@ -1,0 +1,255 @@
+extends Node3D
+## Parts counter and pneumatic drop station. Only loose stock is dispensed.
+const DESK := Vector3(-10,0,15)
+const DROP := Vector3(-15,0,15)
+const SHEET := preload("res://assets/order_sheet.png")
+const ITEMS := ["capsule","chute","shield","lamp","adapter",
+	"tank","wide","engine","heavy","ring","wide_ring","brace","ejector","fin","wing"]
+var hall
+var ui := CanvasLayer.new()
+var status: Label
+var beacon := StandardMaterial3D.new()
+var busy := 0.0
+var pending := ""
+var aim_left := 0.0
+var aim_from := Vector2.ZERO
+var aim_to := Vector2.ZERO
+
+func _ready():
+	hall = get_parent()
+	var desk := preload("res://assets/models/dispatch.glb").instantiate()
+	desk.position = DESK
+	desk.scale = Vector3.ONE*.74
+	add_child(desk)
+	hall.legend(desk,Vector3(0,2.18,.138),"PARTS   /   02",.25)
+	hall.legend(desk,Vector3(0,1.85,.138),"[ E ]    ORDER PARTS",.15,Color("#ffbc60"))
+	var base := StaticBody3D.new()
+	add_child(base)
+	hall.solid(base,DESK+Vector3.UP*.58,Vector3(3.57,1.16,1.43))
+	hall.solid(base,DESK+Vector3(0,1.53,-.25),Vector3(3.46,1.13,.77))
+	pipe()
+	ui.layer = 9
+	ui.visible = false
+	add_child(ui)
+
+func pipe():
+	var steel := StandardMaterial3D.new()
+	steel.albedo_color = Color("#405363")
+	steel.metallic = .58
+	var rim := StandardMaterial3D.new()
+	rim.albedo_color = Color("#ee8b2f")
+	rim.metallic = .25
+	beacon.emission_enabled = true
+	beacon.emission = Color("#54e2c3")
+	beacon.albedo_color = beacon.emission
+	cylinder(2.46,2.46,39,26,steel,false)
+	for y in range(9,45,6):
+		cylinder(2.55,2.55,.18,y,rim)
+	cylinder(2.63,2.46,1.1,6.1,rim,false)
+	cylinder(2.69,2.69,.2,5.55,steel,false)
+	cylinder(2.64,2.64,.09,5.7,beacon,false)
+	cylinder(2.73,2.73,.12,5.37,rim,false)
+	var lip := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 2.44
+	torus.outer_radius = 2.74
+	lip.mesh = torus
+	lip.position = DROP+Vector3.UP*5.36
+	lip.material_override = rim
+	add_child(lip)
+	var throat := StandardMaterial3D.new()
+	throat.albedo_color = Color("#060f19")
+	throat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	cylinder(2.46,2.46,5.6,8.16,throat,false)
+	cylinder(2.46,2.46,.1,11,throat)
+	for n in 16:
+		var lock := MeshInstance3D.new()
+		var bolt := BoxMesh.new()
+		bolt.size = Vector3(.21,.56,.14)
+		lock.mesh = bolt
+		lock.rotation.y = TAU*n/16.
+		lock.position = DROP+Vector3.UP*6.14+lock.basis.z*2.56
+		lock.material_override = steel
+		add_child(lock)
+	hall.legend(self,DROP+Vector3(0,7.53,2.49),"SUPPLY   /   02",.44,Color.WHITE)
+	var zone := MeshInstance3D.new()
+	var stripe := TorusMesh.new()
+	stripe.inner_radius = 2.64
+	stripe.outer_radius = 2.8
+	zone.mesh = stripe
+	zone.scale.y = .12
+	zone.position = DROP+Vector3.UP*.014
+	zone.material_override = rim
+	add_child(zone)
+
+func cylinder(bottom: float, top: float, height: float, y: float, mat: Material, closed := true):
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = top
+	mesh.bottom_radius = bottom
+	mesh.height = height
+	mesh.radial_segments = 64
+	mesh.cap_bottom = closed
+	mesh.cap_top = closed
+	var section := MeshInstance3D.new()
+	section.position = DROP+Vector3.UP*y
+	section.mesh = mesh
+	section.material_override = mat
+	add_child(section)
+
+func nearby() -> bool:
+	return hall.player.global_position.distance_to(DESK)<3.8
+
+func open():
+	aim_left = 0
+	if hall.carried:
+		hall.end_carry()
+	hall.stop_hold()
+	hall.end_tow()
+	hall.console_open = true
+	hall.player.active = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if not ui.get_child_count():
+		build_catalog()
+	status.text = "Select a part to deliver it through the chute."
+	ui.visible = true
+
+func hide_ui():
+	ui.visible = false
+
+func _input(event: InputEvent):
+	if event is InputEventMouseMotion and event.relative.length_squared()>0:
+		aim_left = 0
+
+func _physics_process(dt: float):
+	if aim_left>0 and hall.player.active:
+		aim_left = maxf(0,aim_left-dt)
+		var t := smoothstep(0,.42,.42-aim_left)
+		hall.player.rotation.y = lerp_angle(aim_from.x,aim_to.x,t)
+		hall.player.look_x = lerpf(aim_from.y,aim_to.y,t)
+		hall.player.head.rotation.x = hall.player.look_x
+	if busy > 0:
+		busy = maxf(0,busy-dt)
+		if pending!="" and busy<=1.4:
+			var id := pending
+			pending = ""
+			if blocked():
+				hall.show_notice("Order cancelled. Clear the orange circle.")
+			else:
+				deliver(id)
+		if busy == 0:
+			beacon.emission = Color("#54e2c3")
+
+func order(id: String):
+	if not ui.visible or not id in Workshop.CATALOG:
+		return
+	if busy>0:
+		status.text = "Delivery in progress. Please wait."
+		return
+	if blocked():
+		status.text = "Delivery blocked. Clear the orange circle first."
+		return
+	busy = 1.85
+	pending = id
+	beacon.emission = Color("#ff8c35")
+	hall.close_console()
+	var dir: Vector3 = DROP+Vector3.UP*3.1-hall.player.camera.global_position
+	aim_from = Vector2(hall.player.rotation.y,hall.player.look_x)
+	aim_to = Vector2(atan2(-dir.x,-dir.z),asin(dir.normalized().y))
+	aim_left = .42
+
+func blocked() -> bool:
+	var query := PhysicsShapeQueryParameters3D.new()
+	var zone := CylinderShape3D.new()
+	zone.radius = 2.6
+	zone.height = 10.3
+	query.shape = zone
+	query.transform.origin = DROP+Vector3.UP*5.2
+	query.collision_mask = hall.ATTACHED_LAYER | hall.FREE_LAYER | hall.GANTRY_LAYER | 8
+	return not get_world_3d().direct_space_state.intersect_shape(query,1).is_empty()
+
+func deliver(id: String):
+	Navigation.sound.release_air()
+	var body: RigidBody3D = hall.spawn_part(id,DROP)
+	body.position.y += 5.2
+	body.reset_physics_interpolation()
+	body.linear_velocity = Vector3(0,-6,.62)
+	body.angular_velocity = Vector3(0,.68,0)
+	hall.show_notice(Workshop.CATALOG[id].title+"   /   Delivered at bay 02",Color("#94ffdf"))
+
+func surface(fill: String, edge: String) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(fill)
+	style.border_color = Color(edge)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(12)
+	return style
+
+func build_catalog():
+	var shade := ColorRect.new()
+	shade.color = Color("#030f19ba")
+	ui.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	shade.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := PanelContainer.new()
+	var skin := surface("#0c202b","#496570")
+	skin.content_margin_left = 36
+	skin.content_margin_right = 36
+	skin.content_margin_top = 26
+	skin.content_margin_bottom = 30
+	panel.add_theme_stylebox_override("panel",skin)
+	center.add_child(panel)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation",19)
+	panel.add_child(rows)
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation",24)
+	rows.add_child(header)
+	SetDressing.label(header,"02   /   SUPPLY",25).modulate = Color("#ffb75a")
+	SetDressing.label(header,"Parts counter",40).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	SetDressing.button(header,"   Close   [ Esc ]   ",hall.close_console)
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation",15)
+	grid.add_theme_constant_override("v_separation",15)
+	rows.add_child(grid)
+	var ids := Workshop.CATALOG.keys()
+	ids.sort()
+	for id in ITEMS:
+		var part: RocketPart = Workshop.CATALOG[id]
+		var card := Button.new()
+		card.custom_minimum_size = Vector2(260,226)
+		card.add_theme_stylebox_override("normal",surface("#173543","#2c4b57"))
+		card.add_theme_stylebox_override("hover",surface("#235260","#78e6d6"))
+		card.add_theme_stylebox_override("pressed",surface("#127e79","#a7ffeb"))
+		card.pressed.connect(order.bind(id))
+		grid.add_child(card)
+		var tile := AtlasTexture.new()
+		tile.atlas = SHEET
+		var n := ids.find(id)
+		tile.region = Rect2(n%5*320,floori(n/5.)*200,320,200)
+		card.icon = tile
+		card.expand_icon = true
+		card.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		card.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		card.add_theme_constant_override("icon_max_width",216)
+		var caption := Label.new()
+		caption.text = part.title
+		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		caption.add_theme_font_size_override("font_size",22)
+		caption.position = Vector2(0,149)
+		caption.size.x = 260
+		card.add_child(caption)
+		var mass := Label.new()
+		mass.text = "%.0f kg   /   %.2f m" % [part.dry_mass+part.propellant,part.height]
+		mass.add_theme_font_size_override("font_size",18)
+		mass.modulate = Color("#97d4d7")
+		mass.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		mass.position = Vector2(0,184)
+		mass.size.x = 260
+		card.add_child(mass)
+	status = Label.new()
+	rows.add_child(status)
+	status.add_theme_font_size_override("font_size",23)
+	status.modulate = Color("#ffbc60")

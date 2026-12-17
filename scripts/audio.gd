@@ -32,6 +32,7 @@ var roar: AudioStreamPlayer
 var scrape: AudioStreamPlayer
 var machinery: Array[AudioStreamPlayer]
 var next_machine := 0
+var dispatch: AudioStreamPlayer
 var boot: AudioStreamPlayer
 var ignition: AudioStreamPlayer
 var muted_driver := AudioServer.get_driver_name() == "Dummy"
@@ -47,6 +48,16 @@ func _ready():
 	machinery = [voice("valve",1.6),voice("press",1.2),voice("hoist",2.7),scrape]
 	boot = voice("step",.27)
 	ignition = voice("ignition",1.4)
+	dispatch = AudioStreamPlayer.new()
+	dispatch.stream = machinery[0].stream
+	dispatch.pitch_scale = 1.33
+	add_child(dispatch)
+	voices[dispatch] = "valve"
+	level(dispatch,.28)
+
+
+func release_air():
+	if not muted_driver: dispatch.play()
 
 
 func bank(kind: String, seconds: float, count: int) -> Array[AudioStreamPlayer]:
@@ -118,8 +129,10 @@ func voice(kind: String, seconds: float) -> AudioStreamPlayer:
 				var friction := phase*433+sin(phase*4)*2+sin(phase*21)
 				amplitude = (.1*sin(friction)+.06*sin(friction*2.7)+mid)*sin(PI*t/seconds)
 			"step":
-				amplitude = (.74*sin(phase*93+4*sin(phase*4))+mid)*exp(-26*t)
-				amplitude += (.32*noise+.17*sin(phase*443))*exp(-45*absf(t-.054))
+				# Padded sole: cushioned heel, then a soft roll onto the toe.
+				var heel := (.49*sin(phase*(96-85*t))+.63*body)*exp(-22*t)
+				var toe := (.24*air+.13*sin(phase*138))*exp(-34*absf(t-.071))
+				amplitude = (heel+toe)*smoothstep(0,.014,t)
 		if i<overlap:
 			preroll[i] = amplitude
 			continue
@@ -204,7 +217,7 @@ func _process(dt: float):
 		stage = 0
 		stride = 0
 		last_hook = scene.hook_y if hall else 0
-		for player in [boot,ignition]+machinery:
+		for player in [boot,ignition,dispatch]+machinery:
 			player.stop()
 	if hall:
 		current = "hall"
@@ -243,8 +256,8 @@ func workshop(scene: Node, dt: float):
 		stride += Vector2(velocity.x,velocity.z).length()*dt
 		if stride>=1.88:
 			stride = 0
-			boot.pitch_scale = random.randf_range(.9,1.12)
-			level(boot,.40)
+			boot.pitch_scale = random.randf_range(.92,1.06)
+			level(boot,.35)
 			if not muted_driver:
 				boot.play()
 	grate_delay -= dt
