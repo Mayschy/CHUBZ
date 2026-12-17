@@ -17,6 +17,7 @@ var pending: String = ""
 var aim_left: float = 0.0
 var aim_from: Vector2 = Vector2.ZERO
 var aim_to: Vector2 = Vector2.ZERO
+var orderer: int = 0              # online host: peer whose order is pending (0 = local)
 
 func _ready() -> void:
 	var desk := preload("res://assets/models/dispatch.glb").instantiate()
@@ -133,27 +134,58 @@ func _physics_process(dt: float) -> void:
 		busy = maxf(0,busy-dt)
 		if pending!="" and busy<=1.4:
 			var id := pending
+			var peer := orderer
 			pending = ""
+			orderer = 0
 			if blocked():
 				notice_requested.emit("Order cancelled. Clear the orange circle.",Color.WHITE)
+				if peer and hall.net:
+					hall.net.tell(peer,"Order cancelled. Clear the orange circle.",Color.WHITE)
 			else:
 				deliver(id)
+				if peer and hall.net:
+					hall.net.tell(peer,Workshop.CATALOG[id].title+"   /   Delivered at bay 02",SetDressing.SIGN_TEXT)
 		if busy == 0:
 			beacon.emission = Color("#54e2c3")
 
 func order(id: String) -> void:
 	if not ui.visible or not id in Workshop.CATALOG:
 		return
+	# Online guest: the host decides and dispatches (hall_net act "order").
+	if hall.net and hall.net.forward_order(id):
+		status.text = "Sending the order to %s..." % Session.player_name(1)
+		return
+	var refusal := request(id)
+	if refusal != "":
+		status.text = refusal
+		return
+	close_requested.emit()
+	aim_at_drop()
+
+## Validates and queues a delivery; "" when accepted, otherwise the reason.
+## Online the host also calls this for a guest's order (no menu, no aim).
+func request(id: String) -> String:
+	if not id in Workshop.CATALOG:
+		return "Unknown part."
 	if busy>0:
-		status.text = "Delivery in progress. Please wait."
-		return
+		return "Delivery in progress. Please wait."
 	if blocked():
-		status.text = "Delivery blocked. Clear the orange circle first."
-		return
+		return "Delivery blocked. Clear the orange circle first."
 	busy = 1.85
 	pending = id
+	orderer = 0
+	beacon.emission = Color("#ff8c35")
+	return ""
+
+## Client side after the host accepted: same beacon and auto-aim as Solo, no spawn.
+func accepted() -> void:
+	busy = 1.85
+	pending = ""
 	beacon.emission = Color("#ff8c35")
 	close_requested.emit()
+	aim_at_drop()
+
+func aim_at_drop() -> void:
 	var dir: Vector3 = DROP+Vector3.UP*3.1-hall.player.camera.global_position
 	aim_from = Vector2(hall.player.rotation.y,hall.player.look_x)
 	aim_to = Vector2(atan2(-dir.x,-dir.z),asin(dir.normalized().y))

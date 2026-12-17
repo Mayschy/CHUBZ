@@ -199,6 +199,74 @@ func host_run() -> void:
 	await seconds(.3)
 	check(net.holds.is_empty() and (not is_instance_valid(heavy) or heavy.gravity_scale == 1.0), "Last release drops or attaches the engine")
 
+	# --- v0.0.15: the guest sees the snap ghost of the part it carries; the host attaches
+	var fin: RigidBody3D = null
+	for body in hall().free_parts.get_children():
+		if body.get_meta("id") == "fin" and body.get_parent() == hall().free_parts:
+			fin = body
+			break
+	check(fin != null and hall().hanging, "A fin on the floor and a rocket on the hook")
+	if fin:
+		var fin_id: int = net._net_id(fin)
+		var stand := fin.global_position + Vector3(0, 0, 2.0)
+		net.avatars[a].global_position = Vector3(stand.x, .2, stand.z)
+		await ask(a, "face", [0.0, -.35])
+		await seconds(.5)
+		await ask(a, "grab", [fin_id, Vector3.ZERO])
+		await until(func(): return net.holds.has(a), 3)
+		check(net.holds.has(a) and net.holds[a].body == fin, "Alfa holds the fin")
+		var layout_size: int = workshop.layout.size()
+		for n in 20:
+			report = await ask(a, "ghost")
+			if report is Dictionary and report.holding == fin_id:
+				break
+			await seconds(.1)
+		check(report is Dictionary and report.holding == fin_id and not report.visible,
+			"Alfa knows it holds the fin; no ghost far from the rocket (%s)" % str(report.get("label") if report is Dictionary else report))
+		# Walk it up to the tank: stand in front of the rocket and look up at its side.
+		net.avatars[a].global_position = Vector3(0, .2, 5.2)
+		await ask(a, "face", [0.0, .9])
+		net.holds[a].distance = 4.0
+		var near := await until(func(): return not hall().assembly.best_snap(fin).is_empty(), 4)
+		await seconds(.5)
+		check(near, "Host: the fin is near a free socket (%s)" % str(fin.global_position))
+		report = await ask(a, "ghost")
+		check(report is Dictionary and report.visible and report.snap and report.label.contains("ttach"),
+			"Alfa sees the green ghost and the attach hint (%s)" % str(report.get("label") if report is Dictionary else report))
+		await ask(a, "release")
+		await until(func(): return workshop.layout.size() > layout_size, 3)
+		check(workshop.layout.size() == layout_size + 1 and (not is_instance_valid(fin) or fin.get_parent() != hall().free_parts),
+			"Host attaches the fin on Alfa's release (layout %d -> %d)" % [layout_size, workshop.layout.size()])
+		await seconds(.8)
+		report = await ask(a, "ghost")
+		check(report is Dictionary and not report.visible and report.layout == workshop.encode(), "Alfa's ghost hides after release and its rocket has the fin")
+
+	# --- v0.0.15: the guest orders a part at the parts terminal; the host dispatches it
+	var counter: Vector3 = hall().orders.DESK + Vector3.BACK * 2.7
+	net.avatars[a].global_position = Vector3(counter.x, .2, counter.z)
+	await seconds(.6)
+	var stock: int = hall().free_parts.get_child_count()
+	var ordered = await ask(a, "order", ["ladder"])
+	check(ordered is Dictionary and ordered.opened and ordered.sent == 1, "Alfa opens the parts terminal and sends an order (%s)" % str(ordered))
+	await until(func(): return hall().free_parts.get_child_count() > stock, 4)
+	var newest: Node = hall().free_parts.get_child(-1)
+	check(hall().free_parts.get_child_count() == stock + 1 and newest.get_meta("id") == "ladder", "Host delivers Alfa's ladder through the chute (%d -> %d)" % [stock, hall().free_parts.get_child_count()])
+	ordered = await ask(a, "order_state")
+	check(ordered is Dictionary and ordered.reply == "" and not ordered.open, "Alfa gets the host's OK and the menu closes (%s)" % str(ordered))
+	await seconds(1.5)
+	report = await ask(a, "report")
+	check(report.free == hall().free_parts.get_child_count(), "Alfa mirrors the delivered part (%d / %d)" % [report.free, hall().free_parts.get_child_count()])
+	report = await ask(b, "report")
+	check(report.free == hall().free_parts.get_child_count(), "Bravo mirrors the delivered part too")
+	# The ladder still lies on the pad: the host refuses and Alfa reads why.
+	await ask(a, "order", ["tank"])
+	await seconds(.8)
+	ordered = await ask(a, "order_state")
+	check(ordered is Dictionary and ordered.reply.contains("blocked") and ordered.open and ordered.status.contains("blocked")
+		and hall().free_parts.get_child_count() == stock + 1, "Host refuses a blocked pad and Alfa sees the reason (%s)" % str(ordered))
+	await ask(a, "close_menu")
+	net.avatars[a].global_position = Vector3(0, .2, 12)
+
 	# --- emotions and layout
 	await ask(a, "emote", [3])
 	await seconds(.6)
@@ -331,6 +399,21 @@ func client_command(command: String, args: Array):
 				finish())
 		"expect_host_exit":
 			expecting_exit = true
+		"ghost":
+			return {"visible": h.ghost.visible, "snap": not h.net.snap.is_empty(), "label": h.target_label.text,
+				"holding": h.net.holding, "layout": workshop.encode()}
+		"order":
+			var press := InputEventKey.new()
+			press.keycode = KEY_E
+			press.pressed = true
+			root.push_input(press)
+			var opened: bool = h.orders.ui.visible
+			h.orders.order(String(args[0]))
+			return {"opened": opened, "sent": h.net.orders_sent}
+		"order_state":
+			return {"reply": h.net.order_reply, "open": h.orders.ui.visible, "status": h.orders.status.text if h.orders.status else ""}
+		"close_menu":
+			h.close_console()
 	return true
 
 

@@ -41,6 +41,10 @@ var my_grip: RemoteGrip
 var holding: int = -1
 var states_received: int = 0
 var tossed: Dictionary = {}       # client: parts animated by a toss last frame
+var ghosting: bool = false        # client: this net node drives hall.ghost for the held part
+var snap: Dictionary = {}         # client: best_snap of the held part this frame
+var orders_sent: int = 0          # client: orders sent to the host (tests)
+var order_reply: String = ""      # client: last answer from the host ("" = accepted)
 
 
 func _ready() -> void:
@@ -432,6 +436,17 @@ func act(kind: String, args: Array) -> void:
 				hall.assembly.detach(uid)
 		"emote":
 			body.emote(clampi(int(args[0]), 1, 4))
+		"order":
+			# Parts terminal: same checks and dispatch as the host's own menu.
+			var id := String(args[0])
+			var refusal := "Unknown part."
+			if body.global_position.distance_to(hall.orders.DESK) > 3.8 + GRAB_SLACK:
+				refusal = "Walk up to the parts counter first."
+			elif id in Workshop.CATALOG:
+				refusal = hall.orders.request(id)
+				if refusal == "":
+					hall.orders.orderer = peer
+			Session.send(rpc_id.bind(peer, "order_result", refusal == "", refusal), 64)
 
 
 ## Host never forwards; a client asks the host to detach (RMB hold finished).
@@ -442,7 +457,44 @@ func forward_detach(uid: int) -> bool:
 	return true
 
 
+## A client asks the host for a part from the parts terminal.
+func forward_order(id: String) -> bool:
+	if not Session.is_client():
+		return false
+	orders_sent += 1
+	order_reply = "..."
+	send_act("order", [id])
+	return true
+
+
+## Host: a short notice on one client's screen.
+func tell(peer: int, text: String, tint: Color) -> void:
+	if Session.is_host() and Session.players.has(peer):
+		Session.send(rpc_id.bind(peer, "notice", text, tint), text.length() + 16)
+
+
 # ---------------------------------------------------------------- client
+
+
+@rpc("authority", "reliable")
+func order_result(ok: bool, text: String) -> void:
+	if not is_inside_tree() or not Session.is_client():
+		return
+	order_reply = "" if ok else text
+	if ok:
+		hall.show_notice("Order accepted   /   delivery at bay 02", SetDressing.READY)
+		if hall.orders.ui.visible:
+			hall.orders.accepted()
+	elif hall.orders.ui.visible:
+		hall.orders.status.text = text
+	else:
+		hall.show_notice(text, SetDressing.WARNING)
+
+
+@rpc("authority", "reliable")
+func notice(text: String, tint: Color) -> void:
+	if is_inside_tree() and Session.is_client():
+		hall.show_notice(text, tint)
 
 
 @rpc("authority", "reliable")
@@ -629,13 +681,45 @@ func _client_frame(delta: float) -> void:
 		if is_instance_valid(part) and not now_tossed.has(part):
 			RemoteGrip.animate(part, 0., false, false)
 	tossed = now_tossed
-	if holding >= 0 and parts.has(holding):
-		var what: String = Workshop.CATALOG[parts[holding].get_meta("id")].title
-		var helpers := 0
-		for peer in avatars:
-			if avatars[peer].grip.body == parts[holding]:
-				helpers += 1
-		hall.target_label.text = "%s   %s   R turn / T flip / wheel distance" % [what, "carrying together" if helpers else "release to attach"]
+	_ghost_step()
+
+
+## The held part's snap preview, computed on the mirrored rocket and layout
+## exactly like hall_grip.carry_step does in Solo. The host still decides on release.
+func _ghost_step() -> void:
+	var body: Node3D = parts.get(holding) if holding >= 0 else null
+	if not is_instance_valid(body) or hall.console_open:
+		snap = {}
+		if ghosting:
+			ghosting = false
+			hall.ghost.visible = false
+		return
+	ghosting = true
+	var what: String = Workshop.CATALOG[body.get_meta("id")].title
+	var helpers := 0
+	for peer in avatars:
+		if avatars[peer].grip.body == body:
+			helpers += 1
+	var together := "   carrying together" if helpers else ""
+	hall.ghost.visible = false
+	if my_grip.toss_t > 0:
+		snap = {}
+		hall.target_label.text = "Catch!" if my_grip.toss_caught else "Heads up!"
+		return
+	snap = hall.assembly.best_snap(body)
+	var text := ""
+	if not snap.is_empty():
+		hall.assembly.show_ghost(String(body.get_meta("id")), snap)
+		text = "%s   release to %s" % [what, "hook it" if snap.has("hook") else "attach"]
+		if snap.has("offset"):
+			text = "%s   %03d°    %+.2f m from tank centre    Release to attach" % [what, roundi(snap.turn * 90), snap.offset]
+	elif hall.snap_blocked != "":
+		text = "%s   %s" % [what, hall.snap_blocked]
+	elif not hall.hanging:
+		text = "%s   %s" % [what, "bring it under the crane hook" if body.get_meta("id") == "capsule" else "hook a capsule first"]
+	else:
+		text = "%s   bring it close to a free socket   R turn / T flip / wheel distance" % what
+	hall.target_label.text = text + together
 
 
 func _all_grips() -> Array:
@@ -666,8 +750,15 @@ func client_event(event: InputEvent) -> bool:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_E:
-				if hall.orders.nearby() or hall.console_panel.near_console():
-					hall.show_notice("Only %s can use the terminals in online play" % Session.player_name(1), SetDressing.WARNING)
+				if hall.console_open:
+					return false
+				if hall.orders.nearby():
+					# Parts terminal works for guests: the menu is local, orders go to the host.
+					if holding >= 0:
+						send_act("release", [])
+					return false
+				if hall.console_panel.near_console():
+					hall.show_notice("Only %s can use the assembly console in online play" % Session.player_name(1), SetDressing.WARNING)
 					return true
 				return false
 			KEY_N:
@@ -686,6 +777,8 @@ func client_event(event: InputEvent) -> bool:
 				if event.pressed:
 					grab_aimed()
 				else:
+					if holding >= 0 and snap.is_empty() and hall.snap_blocked != "":
+						hall.show_notice(hall.snap_blocked, SetDressing.WARNING)
 					send_act("release", [])
 				return true
 			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
