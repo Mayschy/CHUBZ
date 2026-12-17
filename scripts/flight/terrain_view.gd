@@ -143,8 +143,7 @@ func follow(eye: Vector3) -> void:
 	if changed.is_empty() and not redo_scatter and not redo_water:
 		return
 	job = {"anchor":a,"frame":f,"full":full,"levels":changed,"centers":wanted,"lowest":finest,
-		"water":uv if redo_water else null,"scatter":cell if redo_scatter else null,
-		"origin_shift":world.origin}
+		"water":uv if redo_water else null,"scatter":cell if redo_scatter else null}
 	task = WorkerThreadPool.add_task(_build.bind(job),false,"Chubterra relief")
 
 

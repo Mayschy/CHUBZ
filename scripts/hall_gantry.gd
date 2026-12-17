@@ -268,10 +268,6 @@ func set_height(value: float) -> void:
 			i += 1
 
 
-func deck_top() -> float:
-	return height
-
-
 ## True when a point (global) is above the deck footprint.
 func over_deck(point: Vector3) -> bool:
 	var local := to_local(point)
