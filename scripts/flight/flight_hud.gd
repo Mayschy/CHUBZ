@@ -82,7 +82,7 @@ func _setup_portrait() -> void:
 	frame.offset_right = -32
 	frame.offset_bottom = -32
 	var border := StyleBoxFlat.new()
-	border.border_color = Color("#58bcba")
+	border.border_color = SetDressing.FRAME_EDGE
 	border.set_border_width_all(3)
 	frame.add_theme_stylebox_override("panel",border)
 	var view := TextureRect.new()

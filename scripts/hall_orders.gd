@@ -24,7 +24,7 @@ func _ready():
 	desk.scale = Vector3.ONE*.74
 	add_child(desk)
 	hall.legend(desk,Vector3(0,2.18,.138),"PARTS   /   02",.25)
-	hall.legend(desk,Vector3(0,1.85,.138),"[ E ]    ORDER PARTS",.15,Color("#ffbc60"))
+	hall.legend(desk,Vector3(0,1.85,.138),"[ E ]    ORDER PARTS",.15,SetDressing.PROMPT)
 	var base := StaticBody3D.new()
 	add_child(base)
 	hall.solid(base,DESK+Vector3.UP*.58,Vector3(3.57,1.16,1.43))
@@ -176,15 +176,10 @@ func deliver(id: String):
 	body.reset_physics_interpolation()
 	body.linear_velocity = Vector3(0,-6,.62)
 	body.angular_velocity = Vector3(0,.68,0)
-	notice_requested.emit(Workshop.CATALOG[id].title+"   /   Delivered at bay 02",Color("#94ffdf"))
+	notice_requested.emit(Workshop.CATALOG[id].title+"   /   Delivered at bay 02",SetDressing.SIGN_TEXT)
 
 func surface(fill: String, edge: String) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(fill)
-	style.border_color = Color(edge)
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(12)
-	return style
+	return SetDressing.surface(Color(fill),12,Color(edge),2)
 
 func build_catalog():
 	var shade := ColorRect.new()
@@ -254,4 +249,4 @@ func build_catalog():
 	status = Label.new()
 	rows.add_child(status)
 	status.add_theme_font_size_override("font_size",23)
-	status.modulate = Color("#ffbc60")
+	status.modulate = SetDressing.PROMPT

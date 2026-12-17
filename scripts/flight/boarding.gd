@@ -446,7 +446,7 @@ func _mark() -> void:
 	var toward: Vector3 = (eye-capsule).normalized()
 	if absf(toward.dot(up))>.98: up = player.camera.global_basis.y
 	marker.global_transform = Transform3D(Basis.looking_at(-toward,up).scaled(Vector3.ONE*scale_by*pulse),capsule)
-	var tint := Color("#5dff9a") if ready else Color(MINT,.8)
+	var tint := SetDressing.HATCH_OPEN if ready else Color(MINT,.8)
 	ring.material_override.albedo_color = tint
 	key.modulate = tint
 	key.text = "F" if ready else ""

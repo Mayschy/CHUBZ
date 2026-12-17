@@ -18,7 +18,7 @@ func build_console_model() -> void:
 	hall.add_child(desk)
 	hall.legend(desk,Vector3(0,2.32,.137),"ASSEMBLY   /   01",.205)
 	display = hall.legend(desk,Vector3(0,2.01,.137),"",.123)
-	hall.legend(desk,Vector3(0,1.71,.137),"[ E ]    STAGES    /    LAUNCH",.104,Color("#ffbc60"))
+	hall.legend(desk,Vector3(0,1.71,.137),"[ E ]    STAGES    /    LAUNCH",.104,SetDressing.PROMPT)
 
 func near_console() -> bool:
 	return Vector2(hall.player.position.x - hall.CONSOLE.x,hall.player.position.z - hall.CONSOLE.z).length() < 4.5
@@ -92,7 +92,7 @@ func refresh() -> void:
 		mass,fuel,thrust/1000,twr,Workshop.layout.size(),hall.hook_y]
 	hall.launch.disabled = not Workshop.valid()
 	hall.status.text = "Needs capsule, engine, tank, all joined" if hall.launch.disabled else "Ready" if twr > 1 else "Too heavy for lift-off"
-	hall.status.modulate = Color("#ffc574") if hall.launch.disabled or twr <= 1 else Color("#81ead8")
+	hall.status.modulate = SetDressing.WARNING if hall.launch.disabled or twr <= 1 else SetDressing.READY
 
 
 func _launch() -> void:

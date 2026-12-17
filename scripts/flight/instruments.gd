@@ -81,11 +81,7 @@ func markers(c: Control):
 	c.draw_polyline(PackedVector2Array([center+Vector2(-38,0),center+Vector2(-12,0),center+Vector2(0,9),center+Vector2(12,0),center+Vector2(38,0)]),AMBER,4,true)
 
 func panel(rect: Rect2):
-	var style := StyleBoxFlat.new()
-	style.bg_color = INK
-	style.border_color = Color("#527580")
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(15)
+	var style := SetDressing.surface(INK,15,Color("#527580"),2)
 	draw_style_box(style,rect)
 
 func label(x: float,y: float,s: String,px:=20,color:=Color.WHITE):

@@ -298,7 +298,7 @@ func attach(body: RigidBody3D,hit: Dictionary) -> void:
 	body.queue_free()
 	hall.selected = Workshop.layout.size() - 1
 	rebuild(first)
-	notice_requested.emit("%s %s" % [Workshop.part(row).title,"hooked to the crane" if first else "attached"],Color("#81ead8"))
+	notice_requested.emit("%s %s" % [Workshop.part(row).title,"hooked to the crane" if first else "attached"],SetDressing.READY)
 
 
 func detach(uid: int) -> bool:
@@ -306,7 +306,7 @@ func detach(uid: int) -> bool:
 	if index < 0:
 		return false
 	if not is_leaf(uid):
-		notice_requested.emit("Remove the parts attached to it first",Color("#ff8a70"))
+		notice_requested.emit("Remove the parts attached to it first",SetDressing.BLOCKED)
 		return false
 	var row: Dictionary = Workshop.layout[index]
 	var world := hall.rocket.global_transform * Transform3D(Basis(Vector3.UP,row.turn * PI / 2),local_of(row))
@@ -322,7 +322,7 @@ func detach(uid: int) -> bool:
 		body.set_meta("flipped",true)
 		body.get_child(0).rotation.x = PI
 	body.linear_velocity = Vector3(0,1.0,0)
-	notice_requested.emit("%s detached" % part.title,Color("#ffc574"))
+	notice_requested.emit("%s detached" % part.title,SetDressing.WARNING)
 	return true
 
 
@@ -366,10 +366,10 @@ func start_hold() -> void:
 	hold_ready = is_leaf(hall.hold_uid)
 	selection_requested.emit(index_of(hall.hold_uid))
 	if not hold_ready:
-		notice_requested.emit("Remove the parts attached to it first",Color("#ff8a70"))
-		hall.ring.color = Color("#ff8a70")
+		notice_requested.emit("Remove the parts attached to it first",SetDressing.BLOCKED)
+		hall.ring.color = SetDressing.BLOCKED
 	else:
-		hall.ring.color = Color("#4df0df")
+		hall.ring.color = SetDressing.HOLD_RING
 
 
 func stop_hold() -> void:

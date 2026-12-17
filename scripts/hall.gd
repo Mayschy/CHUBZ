@@ -95,7 +95,7 @@ var console_panel := preload("res://scripts/hall_console_panel.gd").new()
 
 class Ring extends Control:
 	var progress := 0.0
-	var color := Color("#4df0df")
+	var color := SetDressing.HOLD_RING
 
 	func _draw() -> void:
 		var center := size / 2
@@ -297,7 +297,7 @@ func slot_position(row: int,i: int,copy: int) -> Vector3:
 	return Vector3(slot_x(i,copy),.3,ROW_Z[row])
 
 
-func legend(parent: Node3D, at: Vector3, caption: String, size: float, color := Color("#94ffdf")) -> Label3D:
+func legend(parent: Node3D, at: Vector3, caption: String, size: float, color := SetDressing.SIGN_TEXT) -> Label3D:
 	var text := Label3D.new()
 	text.position = at
 	text.text = caption

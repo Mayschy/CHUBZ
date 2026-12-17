@@ -34,22 +34,15 @@ func _ready() -> void:
 	tab.add_theme_font_size_override("font_size",22)
 	tab.custom_minimum_size.y = 46
 	for state in ["normal","hover","pressed"]:
-		var face := StyleBoxFlat.new()
-		face.set_corner_radius_all(10)
-		face.bg_color = Color("#0b2733e6") if state=="normal" else Color("#17505a")
-		face.border_color = Color("#58bcba")
-		face.set_border_width_all(2)
+		var fill := Color("#0b2733e6") if state=="normal" else Color("#17505a")
+		var face := SetDressing.surface(fill,10,SetDressing.FRAME_EDGE,2)
 		face.content_margin_left = 16
 		face.content_margin_right = 16
 		tab.add_theme_stylebox_override(state,face)
 	tab.pressed.connect(toggle)
 	corner.add_child(tab)
 	card = PanelContainer.new()
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#091c27ee")
-	style.set_corner_radius_all(13)
-	style.border_color = Color("#48727c")
-	style.set_border_width_all(1)
+	var style := SetDressing.surface(Color("#091c27ee"),13,SetDressing.PANEL_EDGE,1)
 	style.content_margin_left = 22
 	style.content_margin_right = 22
 	style.content_margin_top = 16

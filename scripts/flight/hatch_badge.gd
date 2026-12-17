@@ -3,7 +3,7 @@ extends CanvasLayer
 ## step out right now and why not, and fills a ring while F is held. Outside:
 ## a reticle in the middle of the view turns into a green "F" ring at the hatch.
 
-const OPEN := Color("#5dff9a")
+const OPEN := SetDressing.HATCH_OPEN
 const WAIT := Color("#ffc35c")
 const SHUT := Color("#93a7b0")
 const INK := Color("#0b1f29")
@@ -11,7 +11,7 @@ const INK := Color("#0b1f29")
 const Telemetry = preload("res://scripts/flight/telemetry.gd")
 var telemetry: Telemetry
 var face := Control.new()
-var pill := StyleBoxFlat.new()
+var pill := SetDressing.surface(Color(INK,.86),22,SetDressing.PANEL_EDGE,1)
 
 
 func _ready() -> void:
@@ -20,10 +20,6 @@ func _ready() -> void:
 	face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	face.draw.connect(_draw_face)
-	pill.bg_color = Color(INK,.86)
-	pill.set_corner_radius_all(22)
-	pill.border_color = Color("#48727c")
-	pill.set_border_width_all(1)
 	add_child(face)
 
 

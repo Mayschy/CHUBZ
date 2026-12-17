@@ -1,6 +1,34 @@
 class_name SetDressing
 extends RefCounted
 
+const WARNING := Color("#ffc574")
+const READY := Color("#81ead8")
+const BLOCKED := Color("#ff8a70")
+const PROMPT := Color("#ffbc60")
+const DARK_TEXT := Color("#09252b")
+const PANEL_EDGE := Color("#48727c")
+const FRAME_EDGE := Color("#58bcba")
+const HOLD_RING := Color("#4df0df")
+const SIGN_TEXT := Color("#94ffdf")
+const HATCH_OPEN := Color("#5dff9a")
+const PANEL_FILL := Color("#091c27e9")
+const PRIMARY := Color("#167e77")
+const PRIMARY_ACTIVE := Color("#289993")
+const BUTTON_COLORS := {
+	"normal": Color("#203d49"), "hover": Color("#296069"),
+	"pressed": Color("#147a77"), "disabled": Color("#172933")
+}
+
+
+static func surface(fill: Color, radius: int, edge := Color.BLACK, width := 0) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.set_corner_radius_all(radius)
+	if width > 0:
+		style.border_color = edge
+		style.set_border_width_all(width)
+	return style
+
 
 static func sky(parent: Node3D, indoor: bool, hall_scale := 1.0, hall_model := "") -> Node:
 	if not parent.get_viewport() is SubViewport and parent.get_script()!=null:
@@ -69,11 +97,7 @@ static func console(parent: Node3D, offset: Vector2) -> VBoxContainer:
 	parent.add_child(canvas)
 	var panel := PanelContainer.new()
 	panel.position = offset
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#091c27e9")
-	style.set_corner_radius_all(13)
-	style.border_color = Color("#48727c")
-	style.set_border_width_all(1)
+	var style := surface(PANEL_FILL,13,PANEL_EDGE,1)
 	style.content_margin_left = 24
 	style.content_margin_right = 24
 	style.content_margin_top = 18
@@ -102,12 +126,10 @@ static func button(rows: BoxContainer, title: String, action: Callable) -> Butto
 	control.add_theme_font_size_override("font_size", 23)
 	control.custom_minimum_size.y = 43
 	for state in ["normal","hover","pressed","disabled"]:
-		var surface := StyleBoxFlat.new()
-		surface.set_corner_radius_all(6)
-		surface.bg_color = Color({"normal":"203d49","hover":"296069","pressed":"147a77","disabled":"172933"}[state])
+		var fill: Color = BUTTON_COLORS[state]
 		if state!="disabled" and (title.begins_with("Go to") or title.begins_with("Stage ")):
-			surface.bg_color = Color("#167e77") if state=="normal" else Color("#289993")
-		control.add_theme_stylebox_override(state,surface)
+			fill = PRIMARY if state=="normal" else PRIMARY_ACTIVE
+		control.add_theme_stylebox_override(state,surface(fill,6))
 	control.pressed.connect(action)
 	rows.add_child(control)
 	return control

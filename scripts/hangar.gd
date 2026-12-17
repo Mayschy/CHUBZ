@@ -140,7 +140,7 @@ func refresh() -> void:
 	status.text = "Check joints / first ignition" if launch.disabled else "Ready" if twr > 1 else "Too heavy for lift-off"
 	if mismatch and dragging:
 		status.text = "Diameter mismatch · use T-21"
-	status.modulate = Color("#ffc574") if launch.disabled or twr <= 1 else Color("#81ead8")
+	status.modulate = SetDressing.WARNING if launch.disabled or twr <= 1 else SetDressing.READY
 
 
 func record(snapshot: Array) -> void:

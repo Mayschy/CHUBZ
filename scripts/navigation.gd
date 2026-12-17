@@ -183,10 +183,8 @@ func _panel(id: String, title: String) -> VBoxContainer:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var card := PanelContainer.new()
 	center.add_child(card)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#102530f5")
+	var style := SetDressing.surface(Color("#102530f5"),14)
 	style.set_content_margin_all(38)
-	style.set_corner_radius_all(14)
 	style.border_width_top = 3
 	style.border_color = Color("#6fe7cf")
 	card.add_theme_stylebox_override("panel",style)
@@ -206,13 +204,11 @@ func button(parent: Container, title: String, action: Callable, primary := false
 	item.custom_minimum_size.y = 63
 	item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	item.add_theme_font_size_override("font_size",26)
-	item.add_theme_color_override("font_color",Color("#09252b") if primary else Color("#f3f9ff"))
-	item.add_theme_color_override("font_hover_color",Color("#09252b"))
-	item.add_theme_color_override("font_focus_color",Color("#09252b") if primary else Color.WHITE)
+	item.add_theme_color_override("font_color",SetDressing.DARK_TEXT if primary else Color("#f3f9ff"))
+	item.add_theme_color_override("font_hover_color",SetDressing.DARK_TEXT)
+	item.add_theme_color_override("font_focus_color",SetDressing.DARK_TEXT if primary else Color.WHITE)
 	for state in ["normal","hover","pressed","disabled"]:
-		var style := StyleBoxFlat.new()
-		style.set_corner_radius_all(7)
-		style.bg_color = Color("#69e4cd") if primary else Color("#193746ed")
+		var style := SetDressing.surface(Color("#69e4cd") if primary else Color("#193746ed"),7)
 		if state == "hover":
 			style.bg_color = Color("#a0f4e3")
 		elif state == "pressed":

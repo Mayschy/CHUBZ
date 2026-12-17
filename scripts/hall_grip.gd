@@ -142,7 +142,7 @@ func end_carry() -> void:
 	if not hit.is_empty():
 		hall.assembly.attach(body,hit)
 	elif hall.snap_blocked != "":
-		notice_requested.emit(hall.snap_blocked,Color("#ffc574"))
+		notice_requested.emit(hall.snap_blocked,SetDressing.WARNING)
 
 static func pull_velocity(offset: Vector3, mass_kg: float) -> Vector3:
 	var effort := clampf(sqrt(mass_kg/1500.0),0,1)
@@ -176,7 +176,7 @@ func carry_step(dt: float) -> void:
 
 func begin_tow(hit := Vector3.INF) -> void:
 	if hall.crane.on_gantry():
-		notice_requested.emit("Step off the stair to pull it",Color("#ffc574"))
+		notice_requested.emit("Step off the stair to pull it",SetDressing.WARNING)
 		return
 	hall.towing = true
 	var grip: Vector3 = hall.gantry.to_local(hit) if hit.is_finite() else Vector3.ZERO
