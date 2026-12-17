@@ -1,7 +1,7 @@
 param(
     [string]$Godot = $env:GODOT_BIN,
     [ValidatePattern('^v\d+\.\d+\.\d+$')]
-    [string]$Version = 'v0.0.10'
+    [string]$Version = 'v0.0.11'
 )
 
 $ErrorActionPreference = 'Stop'
