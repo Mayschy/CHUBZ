@@ -8,7 +8,16 @@ const EDGE := Color("#f39230")
 const GRIP := Color("#102533")
 const MINT := Color("#42d3c4")
 
-@onready var flight = get_parent()
+signal disembarking
+signal boarded
+
+var rocket: RocketBody
+var launched := false
+var camera: Camera3D
+var chart: Control
+var mission: CanvasLayer
+var ground: Node3D
+var axis: Callable
 var outside := false
 var player: CharacterBody3D
 # The rider is carried manually. AnimatableBody3D would defer Jolt's
@@ -17,7 +26,6 @@ var lift: StaticBody3D
 var rig: Node3D
 var bridge: StaticBody3D
 var label: Label
-var layers := []
 var capsule := Vector3.ZERO
 var deck_height := 0.
 var high := 0.
@@ -50,10 +58,9 @@ func _ready():
 ## Why Chubz may or may not leave right now: [state, text]. state is "ok",
 ## "wait" (will open by itself) or "locked".
 func exit_state() -> Array:
-	var rocket: RocketBody = flight.rocket
 	if rocket.broken:
 		return ["locked",""]
-	if not flight.launched:
+	if not launched:
 		return ["ok","EXIT   hold F"]
 	if rocket.delivered_thrust>0:
 		return ["locked","EXIT LOCKED   engines running"]
@@ -69,52 +76,51 @@ func can_exit() -> bool:
 
 
 func _input(event):
-	if not event is InputEventKey or event.echo or flight.rocket.broken:
+	if not event is InputEventKey or event.echo or rocket.broken:
 		return
 	var code: int = event.physical_keycode if event.physical_keycode else event.keycode
 	if code == KEY_F:
 		if outside:
-			if event.pressed and near_hatch() and not flight.rocket.broken:
+			if event.pressed and near_hatch() and not rocket.broken:
 				board()
 			get_viewport().set_input_as_handled()
-		elif not event.pressed or flight.chart.visible:
+		elif not event.pressed or chart.visible:
 			holding = false
 			hold = 0.
 			label.visible = false
 		elif can_exit():
 			holding = true
-		elif flight.rocket.on_ground:
+		elif rocket.on_ground:
 			flash = 1.2
 	elif outside and event.pressed and code==KEY_N and near_vehicle():
-		flight.rocket.toggle_legs()
+		rocket.toggle_legs()
 		get_viewport().set_input_as_handled()
 
 
 func near_hatch() -> bool:
 	if remote:
-		var up: Vector3 = flight.world.up(capsule)
+		var up: Vector3 = rocket.world.up(capsule)
 		var offset: Vector3 = player.global_position+up*.43-capsule
-		var reach: float = flight.rocket.stack.parts[flight.rocket.stack.parts.find(RocketStack.CAPSULE)].radius+1.15
+		var reach: float = rocket.stack.parts[rocket.stack.parts.find(RocketStack.CAPSULE)].radius+1.15
 		return absf(offset.dot(up))<.9 and offset.slide(up).length()<reach
 	var torso := player.position + Vector3.UP*.43
 	return absf(torso.y-capsule.y)<.69 and Vector2(torso.x-capsule.x,torso.z-capsule.z).length() < 1.68
 
 
 func near_vehicle() -> bool:
-	var offset: Vector3 = player.global_position-flight.rocket.global_position
-	return offset.slide(flight.rocket.up()).length()<4.5
+	var offset: Vector3 = player.global_position-rocket.global_position
+	return offset.slide(rocket.up()).length()<4.5
 
 
 func _physics_process(dt):
-	var rocket: RocketBody = flight.rocket
 	var resting: bool = rocket.on_ground and rocket.linear_velocity.length()<.35 and rocket.angular_velocity.length()<.25
 	settle = settle+dt if resting else 0.0
 	flash = maxf(0,flash-dt)
 	# F held through "still moving" starts the exit as soon as it is allowed.
-	if not holding and not outside and flight.launched and can_exit() and not flight.chart.visible and Input.is_physical_key_pressed(KEY_F):
+	if not holding and not outside and launched and can_exit() and not chart.visible and Input.is_physical_key_pressed(KEY_F):
 		holding = true
 	if holding:
-		if not can_exit() or flight.chart.visible or not Input.is_physical_key_pressed(KEY_F):
+		if not can_exit() or chart.visible or not Input.is_physical_key_pressed(KEY_F):
 			holding = false
 			hold = 0.
 			label.visible = false
@@ -124,7 +130,7 @@ func _physics_process(dt):
 			label.text = "Leaving capsule    %d%%" % mini(100,roundi(100*hold/HOLD))
 			if hold>=HOLD: disembark()
 	if not outside: return
-	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED and not flight.mission.open:
+	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED and not mission.open:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_mark()
 	if remote:
@@ -135,7 +141,7 @@ func _physics_process(dt):
 	var riding := above and absf(here.y-deck_height)<.08 and player.velocity.y<=.01
 	var nearby := absf(here.x)<2.6 and absf(here.z)<2.1
 	var docked := is_equal_approx(deck_height,high)
-	capsule = flight.rocket.to_global(hatch_local)
+	capsule = rocket.to_global(hatch_local)
 	high = maxf(DECK_LOW,capsule.y-.48)
 	if bridge:
 		var on_bridge := here.x< -1.25 and absf(here.z)<.43 and absf(here.y-bridge.position.y)<.08
@@ -143,7 +149,7 @@ func _physics_process(dt):
 			player.position.y += high-bridge.position.y
 		bridge.position.y = high
 		bridge.force_update_transform()
-	var motion: float = flight._axis(KEY_E,KEY_Q)
+	var motion: float = axis.call(KEY_E,KEY_Q)
 	if not nearby or (above and not riding and here.y<deck_height):
 		motion = 0.
 	var next := clampf(deck_height+motion*dt*2.7,DECK_LOW,high)
@@ -166,26 +172,22 @@ func _physics_process(dt):
 
 
 func disembark():
-	if outside or (flight.launched and not can_exit()): return
+	if outside or (launched and not can_exit()): return
 	holding = false
 	hold = 0.
-	var stack: RocketStack = flight.rocket.stack
+	var stack: RocketStack = rocket.stack
 	var index := stack.parts.find(RocketStack.CAPSULE)
 	if index<0: return
 	hatch_local = stack.positions[index]
-	capsule = flight.rocket.to_global(hatch_local)
-	remote = flight.launched
+	capsule = rocket.to_global(hatch_local)
+	remote = launched
 	outside = true
-	flight.pilot.mode = ""
-	for node in flight.get_children():
-		if node is CanvasLayer and node.visible and not node.has_meta("keep_outside"):
-			node.hide()
-			layers.append(node)
+	disembarking.emit()
 	player = PLAYER.new()
 	player.hall_mode = false
 	player.scale = Vector3.ONE*.5
 	if remote:
-		player.lake_world = flight.world
+		player.lake_world = rocket.world
 		frame = Node3D.new()
 		add_child(frame)
 		frame.add_child(player)
@@ -233,10 +235,8 @@ func board():
 	marker = null
 	remote = false
 	settle = 0.0
-	for layer in layers: layer.show()
-	layers.clear()
 	label.visible = false
-	flight.camera.current = true
+	boarded.emit()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
@@ -319,10 +319,9 @@ func build_lift(stack: RocketStack):
 
 ## Pick a clear spot beside the hull, preferably facing the camera.
 func _place_frame() -> void:
-	var rocket: RocketBody = flight.rocket
 	var stack := rocket.stack
 	capsule = rocket.to_global(hatch_local)
-	var up: Vector3 = flight.world.up(capsule)
+	var up: Vector3 = rocket.world.up(capsule)
 	var east := Vector3.FORWARD.cross(up).normalized()
 	if east.is_zero_approx(): east = Vector3.RIGHT
 	var space := get_world_3d().direct_space_state
@@ -344,7 +343,7 @@ func _place_frame() -> void:
 		var candidate := capsule+dir*reach
 		var out := PhysicsRayQueryParameters3D.create(capsule,candidate+dir*.3)
 		out.collision_mask = 1
-		var drop := PhysicsRayQueryParameters3D.create(candidate+up*.2,candidate-up*(flight.ground.agl(candidate)+6))
+		var drop := PhysicsRayQueryParameters3D.create(candidate+up*.2,candidate-up*(ground.agl(candidate)+6))
 		drop.collision_mask = 1
 		var hit := space.intersect_ray(drop)
 		var blocked: bool = not hit.is_empty() and hit.collider==rocket
@@ -352,20 +351,19 @@ func _place_frame() -> void:
 		if not through.is_empty() and through.collider==rocket and through.position.distance_to(capsule)>reach*.5:
 			blocked = true
 		# Prefer an unblocked side, then the ladder or the camera.
-		var score := (100.0 if blocked else 0.0)-dir.dot((flight.camera.global_position-capsule).slide(up).normalized())
+		var score := (100.0 if blocked else 0.0)-dir.dot((camera.global_position-capsule).slide(up).normalized())
 		if k==0 and has_rail:
 			score -= 3
 		if score<best:
 			best = score
 			side = dir
-			foot = hit.position if not hit.is_empty() and hit.collider!=rocket else candidate-up*flight.ground.clearance(candidate)
+			foot = hit.position if not hit.is_empty() and hit.collider!=rocket else candidate-up*ground.clearance(candidate)
 	# A ray through water hits the lake bed. Start at the surface instead.
-	foot += up*maxf(0.0,Terrain.SEA-flight.world.altitude(foot))
+	foot += up*maxf(0.0,Terrain.SEA-rocket.world.altitude(foot))
 	frame.global_transform = Transform3D(Basis(side,up,side.cross(up)),foot)
 
 
 func _roam() -> void:
-	var rocket: RocketBody = flight.rocket
 	capsule = rocket.to_global(hatch_local)
 	if rocket.broken:
 		marker.visible = false
@@ -380,7 +378,7 @@ func _roam() -> void:
 	if not get_tree().get_nodes_in_group("chubz_ladder").is_empty():
 		movement += "     W / S   Climb"
 	label.text = prompt+"\n"+movement+"     Tab   Mission"
-	var sunk: bool = flight.ground.agl(player.global_position)< -4.0
+	var sunk: bool = ground.agl(player.global_position)< -4.0
 	if away>ROAM or sunk:
 		place_player()
 		label.text = "Chubz found the way back to the rocket.\n"+label.text
@@ -430,7 +428,7 @@ func _build_marker() -> void:
 ## The hatch ring: green and pulsing when F will board, pale with a distance
 ## when Chubz still has to get there. Drawn through the hull.
 func _mark() -> void:
-	if not marker or flight.rocket.broken:
+	if not marker or rocket.broken:
 		return
 	var eye: Vector3 = player.camera.global_position
 	var ring: MeshInstance3D = marker.get_child(0)
@@ -440,7 +438,7 @@ func _mark() -> void:
 	var distance: float = eye.distance_to(capsule)
 	var scale_by := clampf(distance*.16,.55,7.0)
 	var pulse := 1.0+(.12*sin(Time.get_ticks_msec()*.008) if ready else 0.0)
-	var up: Vector3 = flight.world.up(capsule)
+	var up: Vector3 = rocket.world.up(capsule)
 	var toward: Vector3 = (eye-capsule).normalized()
 	if absf(toward.dot(up))>.98: up = player.camera.global_basis.y
 	marker.global_transform = Transform3D(Basis.looking_at(-toward,up).scaled(Vector3.ONE*scale_by*pulse),capsule)

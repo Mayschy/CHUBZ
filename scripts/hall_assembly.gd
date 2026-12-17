@@ -1,6 +1,9 @@
 extends Node
 ## Maps Workshop.layout to bodies and resolves snapping, attachment and removal.
 
+signal notice_requested(text: String, tint: Color)
+signal selection_requested(index: int)
+
 var hall: HallSession
 
 
@@ -161,7 +164,7 @@ func after_rebuild(loose: Array) -> void:
 		body.position.y += 1.0
 	if hall.info:
 		hall.staging.draw_stages()
-	hall.select_part(hall.selected if hall.selected < Workshop.layout.size() else -1)
+	selection_requested.emit(hall.selected if hall.selected < Workshop.layout.size() else -1)
 	hall.snap_hit = {}
 	hall.crane.update_cables()
 
@@ -295,7 +298,7 @@ func attach(body: RigidBody3D,hit: Dictionary) -> void:
 	body.queue_free()
 	hall.selected = Workshop.layout.size() - 1
 	rebuild(first)
-	hall.show_notice("%s %s" % [Workshop.part(row).title,"hooked to the crane" if first else "attached"],Color("#81ead8"))
+	notice_requested.emit("%s %s" % [Workshop.part(row).title,"hooked to the crane" if first else "attached"],Color("#81ead8"))
 
 
 func detach(uid: int) -> bool:
@@ -303,7 +306,7 @@ func detach(uid: int) -> bool:
 	if index < 0:
 		return false
 	if not is_leaf(uid):
-		hall.show_notice("Remove the parts attached to it first",Color("#ff8a70"))
+		notice_requested.emit("Remove the parts attached to it first",Color("#ff8a70"))
 		return false
 	var row: Dictionary = Workshop.layout[index]
 	var world := hall.rocket.global_transform * Transform3D(Basis(Vector3.UP,row.turn * PI / 2),local_of(row))
@@ -319,7 +322,7 @@ func detach(uid: int) -> bool:
 		body.set_meta("flipped",true)
 		body.get_child(0).rotation.x = PI
 	body.linear_velocity = Vector3(0,1.0,0)
-	hall.show_notice("%s detached" % part.title,Color("#ffc574"))
+	notice_requested.emit("%s detached" % part.title,Color("#ffc574"))
 	return true
 
 
@@ -361,9 +364,9 @@ func start_hold() -> void:
 	hall.hold_uid = uid
 	hold_time = 0.0
 	hold_ready = is_leaf(hall.hold_uid)
-	hall.select_part(index_of(hall.hold_uid))
+	selection_requested.emit(index_of(hall.hold_uid))
 	if not hold_ready:
-		hall.show_notice("Remove the parts attached to it first",Color("#ff8a70"))
+		notice_requested.emit("Remove the parts attached to it first",Color("#ff8a70"))
 		hall.ring.color = Color("#ff8a70")
 	else:
 		hall.ring.color = Color("#4df0df")
@@ -397,8 +400,8 @@ func hold_step(delta: float) -> void:
 
 func toggle_legs() -> void:
 	if hall.rig.legs.is_empty():
-		hall.show_notice("Attach landing legs to a tank first")
+		notice_requested.emit("Attach landing legs to a tank first",Color.WHITE)
 		return
 	var down := not bool(hall.rig.legs[0].row.get("deployed",false))
 	for leg in hall.rig.legs: leg.row.deployed = down
-	hall.show_notice("Landing legs extending" if down else "Landing legs folding")
+	notice_requested.emit("Landing legs extending" if down else "Landing legs folding",Color.WHITE)

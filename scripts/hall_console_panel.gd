@@ -1,6 +1,8 @@
 extends Node
 ## Builds the assembly console, handles design persistence and reports launch readiness.
 
+signal capture_requested
+
 var hall: HallSession
 
 
@@ -62,7 +64,7 @@ func close_console() -> void:
 	hall.console_open = false
 	for canvas in console_ui:
 		canvas.visible = false
-	hall.capture()
+	capture_requested.emit()
 
 
 func refresh() -> void:

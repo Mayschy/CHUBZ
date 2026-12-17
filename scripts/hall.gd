@@ -110,6 +110,15 @@ func _ready() -> void:
 	for component in [grip, crane, assembly, console_panel]:
 		component.hall = self
 		add_child(component)
+	grip.notice_requested.connect(show_notice)
+	assembly.notice_requested.connect(show_notice)
+	assembly.selection_requested.connect(select_part)
+	console_panel.capture_requested.connect(capture)
+	orders.hall = self
+	orders.notice_requested.connect(show_notice)
+	orders.close_requested.connect(close_console)
+	gantry.site = site
+	player.grip = grip
 	for material in [highlight,ghost_good]:
 		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -133,7 +142,9 @@ func _ready() -> void:
 	assembly.spawn_all()
 	add_child(player)
 	player.respawn()
-	add_child(preload("res://scripts/hall_mirror.gd").new())
+	var mirror := preload("res://scripts/hall_mirror.gd").new()
+	mirror.player = player
+	add_child(mirror)
 	build_hud()
 	console_panel.build_console_ui()
 	add_child(orders)

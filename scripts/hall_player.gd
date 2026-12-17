@@ -23,6 +23,8 @@ var phase := 0.0
 var head := Node3D.new()
 var camera := Camera3D.new()
 var active := true
+const Grip = preload("res://scripts/hall_grip.gd")
+var grip: Grip
 var hall_mode := true
 var lake_world
 var swimming := false
@@ -127,8 +129,7 @@ func _process(dt: float):
 	if swimming:
 		step = clampf(speed*.35,.25,1.0)
 	phase = fmod(phase+dt*(6+speed*1.12),TAU)
-	var hall := get_parent()
-	var pulling: bool = hall_mode and (hall.carried!=null or hall.towing)
+	var pulling: bool = hall_mode and grip.pulling()
 	var weight := 1-exp(-14*dt)
 	var bounce := absf(sin(phase))*step*.065
 	var joy := float(emotion==3)*absf(sin(mood_time*6))
@@ -152,7 +153,7 @@ func _process(dt: float):
 		var pose := Basis.from_euler(Vector3(swing,0,side*(.18+joy*1.35)))
 		elbow.visible = false
 		if pulling:
-			var tip := suit.to_local(hall.hand_point(i))
+			var tip := suit.to_local(grip.hand_point(i))
 			var reach := tip-arm.position
 			if reach.length()>.55:
 				var joint := arm.position+reach*.37+Vector3(side*.22,-.29,0)
@@ -246,7 +247,7 @@ func reachable_ladder() -> Node3D:
 ## pad; on remote ground Chubz lives in a frame squared to local gravity, so the
 ## loose movement below is computed in that frame and converted for the solver.
 func level_basis() -> Basis:
-	var parent := get_parent() as Node3D
+	var parent := get_parent_node_3d()
 	return parent.global_basis.orthonormalized() if parent else Basis()
 
 

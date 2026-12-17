@@ -11,6 +11,7 @@ const MIN_H := 2.0
 const MAX_H := 11.0
 const LAYER := 32
 
+var site: Node
 var height := 4.0
 var ramp := CollisionShape3D.new()
 var deck := CollisionShape3D.new()
@@ -56,7 +57,7 @@ func _ready() -> void:
 	rubber.albedo_color = Color("#151d24")
 	rubber.roughness = .9
 	for paint in [steel,amber,navy]:
-		get_parent().site.finish_surface(paint)
+		site.finish_surface(paint)
 		paint.uv1_world_triplanar = false
 		paint.uv1_scale = Vector3.ONE*.72
 	for side in [-1,1]:

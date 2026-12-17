@@ -5,7 +5,10 @@ const Telemetry = preload("res://scripts/flight/telemetry.gd")
 var telemetry := Telemetry.new()
 var world := preload("res://scripts/flight/world.gd").new()
 var site: WorldEnvironment
-var rocket: RocketBody
+var rocket: RocketBody:
+	set(value):
+		rocket = value
+		boarding.rocket = value
 var camera := Camera3D.new()
 var hud := preload("res://scripts/flight/instruments.gd").new()
 var crew: Label
@@ -29,7 +32,11 @@ var debris := []
 var framing := Vector3.ZERO
 var camera_target := Vector3.ZERO
 var throttle_command := 0.0
-var launched := false
+var launched := false:
+	set(value):
+		launched = value
+		boarding.launched = value
+var layers: Array[CanvasLayer] = []
 var boarding := preload("res://scripts/flight/boarding.gd").new()
 var ground := preload("res://scripts/flight/ground.gd").new()
 var relief := preload("res://scripts/flight/terrain_view.gd").new()
@@ -58,9 +65,11 @@ func _ready() -> void:
 	for component in [camera_rig, staging, crash_fx, splash_fx, flight_hud]:
 		component.flight = self
 		add_child(component)
+	crash_fx.vehicle_lost.connect(_vehicle_lost)
 	crash_fx.splash_requested.connect(splash)
 	ground.world = world
 	add_child(ground)
+	relief.site = site
 	relief.world = world
 	add_child(relief)
 	rocket = RocketBody.new()
@@ -83,7 +92,22 @@ func _ready() -> void:
 	rocket.shattered.connect(_crash.bind(rocket))
 	camera.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
 	camera.far = 220000
+	flight_hud.stage_requested.connect(_manual_stage)
 	flight_hud.setup()
+	boarding.camera = camera
+	boarding.chart = chart
+	boarding.mission = mission
+	boarding.ground = ground
+	boarding.axis = _axis
+	boarding.disembarking.connect(_leave_seat)
+	boarding.boarded.connect(_take_seat)
+	add_child(boarding)
+	mission.telemetry = telemetry
+	mission.relaunch_requested.connect(relaunch)
+	add_child(mission)
+	_sample_mission()
+	badge.telemetry = telemetry
+	add_child(badge)
 	_follow_camera(1.0)
 	relief.settle(camera.global_position)
 
@@ -95,6 +119,20 @@ var orbit_camera := false
 var angles := Vector2(.51,.21)
 var aim := Vector2(.51,.21)
 var zoom := 1.0
+
+func _leave_seat() -> void:
+	pilot.mode = ""
+	for node in get_children():
+		if node is CanvasLayer and node.visible and not node.has_meta("keep_outside"):
+			node.hide()
+			layers.append(node)
+
+
+func _take_seat() -> void:
+	for layer in layers: layer.show()
+	layers.clear()
+	camera.current = true
+
 
 func _unhandled_input(event: InputEvent) -> void:
 	camera_rig.handle_input(event)
@@ -262,6 +300,17 @@ func _return_to_hangar() -> void:
 
 func _follow_camera(weight: float) -> void:
 	camera_rig.follow(weight)
+
+
+func _vehicle_lost() -> void:
+	finished = true
+	success = false
+	portrait.landed = false
+	chart.hide()
+	ignition.disabled = true
+	throttle_command = 0
+	_sample_mission()
+	mission.report("VEHICLE LOST")
 
 
 func _crash(body: RocketBody) -> void:

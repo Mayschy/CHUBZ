@@ -4,6 +4,7 @@ extends Node
 var flight: FlightSession
 
 
+signal vehicle_lost
 signal splash_requested(point: Vector3, strength: float, size: float)
 
 
@@ -11,14 +12,7 @@ func shatter(body: RocketBody) -> void:
 	if not is_inside_tree():
 		return
 	if body==flight.rocket:
-		flight.finished = true
-		flight.success = false
-		flight.portrait.landed = false
-		flight.chart.hide()
-		flight.ignition.disabled = true
-		flight.throttle_command = 0
-		flight._sample_mission()
-		flight.mission.report("VEHICLE LOST")
+		vehicle_lost.emit()
 	body.freeze = true
 	body.collision_layer = 0
 	body.collision_mask = 0

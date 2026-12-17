@@ -18,6 +18,7 @@ const SCATTER_AGL := 850.0
 const KINDS := ["trunk","cone","crown","shrub","rock"]
 
 const World = preload("res://scripts/flight/world.gd")
+var site: Node
 var world: World   # flight world.gd instance: origin and datum
 var shaper := Terrain.new()   # owned by the worker thread
 var levels: Array[MeshInstance3D] = []
@@ -43,7 +44,6 @@ func _ready() -> void:
 	ground.roughness = .94
 	ground.metallic = 0
 	ground.metallic_specular = .28
-	var site = get_parent().get("site")
 	if site and site.has_method("finish_surface"):
 		site.finish_surface(ground)
 		ground.metallic = 0

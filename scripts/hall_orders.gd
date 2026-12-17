@@ -5,7 +5,10 @@ const DROP := Vector3(-15,0,15)
 const SHEET := preload("res://assets/order_sheet.png")
 const ITEMS := ["capsule","chute","shield","lamp","adapter",
 	"tank","wide","engine","heavy","ring","wide_ring","brace","ejector","fin","wing","ladder","leg"]
-var hall
+signal notice_requested(text: String, tint: Color)
+signal close_requested
+
+var hall: HallSession
 var ui := CanvasLayer.new()
 var status: Label
 var beacon := StandardMaterial3D.new()
@@ -16,7 +19,6 @@ var aim_from := Vector2.ZERO
 var aim_to := Vector2.ZERO
 
 func _ready():
-	hall = get_parent()
 	var desk := preload("res://assets/models/dispatch.glb").instantiate()
 	desk.position = DESK
 	desk.scale = Vector3.ONE*.74
@@ -133,7 +135,7 @@ func _physics_process(dt: float):
 			var id := pending
 			pending = ""
 			if blocked():
-				hall.show_notice("Order cancelled. Clear the orange circle.")
+				notice_requested.emit("Order cancelled. Clear the orange circle.",Color.WHITE)
 			else:
 				deliver(id)
 		if busy == 0:
@@ -151,7 +153,7 @@ func order(id: String):
 	busy = 1.85
 	pending = id
 	beacon.emission = Color("#ff8c35")
-	hall.close_console()
+	close_requested.emit()
 	var dir: Vector3 = DROP+Vector3.UP*3.1-hall.player.camera.global_position
 	aim_from = Vector2(hall.player.rotation.y,hall.player.look_x)
 	aim_to = Vector2(atan2(-dir.x,-dir.z),asin(dir.normalized().y))
@@ -174,7 +176,7 @@ func deliver(id: String):
 	body.reset_physics_interpolation()
 	body.linear_velocity = Vector3(0,-6,.62)
 	body.angular_velocity = Vector3(0,.68,0)
-	hall.show_notice(Workshop.CATALOG[id].title+"   /   Delivered at bay 02",Color("#94ffdf"))
+	notice_requested.emit(Workshop.CATALOG[id].title+"   /   Delivered at bay 02",Color("#94ffdf"))
 
 func surface(fill: String, edge: String) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
@@ -208,7 +210,7 @@ func build_catalog():
 	rows.add_child(header)
 	SetDressing.label(header,"02   /   SUPPLY",25).modulate = Color("#ffb75a")
 	SetDressing.label(header,"Parts counter",40).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	SetDressing.button(header,"   Close   [ Esc ]   ",hall.close_console)
+	SetDressing.button(header,"   Close   [ Esc ]   ",close_requested.emit)
 	var grid := GridContainer.new()
 	grid.columns = 6
 	grid.add_theme_constant_override("h_separation",15)

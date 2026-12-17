@@ -1,6 +1,8 @@
 extends Node
 ## FlightHud builds flight overlays and presents stage, recovery and crew feedback.
 
+signal stage_requested
+
 var flight: FlightSession
 
 
@@ -17,7 +19,7 @@ func setup() -> void:
 	flight.crew = SetDressing.label(rows, "Chubz · Harness snug.", 23)
 	flight.stage_info = SetDressing.label(rows,"",21)
 	flight.conditions = SetDressing.label(rows,"",20)
-	flight.ignition = SetDressing.button(rows, "Stage 1 [Space]", flight._manual_stage)
+	flight.ignition = SetDressing.button(rows, "Stage 1 [Space]", stage_requested.emit)
 	flight.ignition.disabled = flight.rocket.fuel <= 0.0
 	if flight.ignition.disabled:
 		flight.crew.text = "Chubz · Did we pack a tank?"
@@ -29,13 +31,7 @@ func setup() -> void:
 	flight.chart.telemetry = flight.telemetry
 	flight.chart.hide()
 	map_layer.add_child(flight.chart)
-	flight.add_child(flight.boarding)
-	flight.mission.telemetry = flight.telemetry
-	flight.mission.relaunch_requested.connect(flight.relaunch)
-	flight.add_child(flight.mission)
-	flight._sample_mission()
-	flight.badge.telemetry = flight.telemetry
-	flight.add_child(flight.badge)
+
 
 
 func refresh(delta: float) -> void:
@@ -47,7 +43,7 @@ func refresh(delta: float) -> void:
 			flight.conditions.text += "\nAblator %.0f%%" % (recovery.shield_left*100)
 		if recovery.warning:
 			flight.conditions.text += "\n"+recovery.warning
-	flight.stage_info.text = "Stage %d / %d    Engines %d\n%s" % [flight.stage,Workshop.stages,flight.rocket.active_count(),flight.remaining()]
+	flight.stage_info.text = "Stage %d / %d    Engines %d\n%s" % [flight.stage,Workshop.stages,flight.rocket.active_count(),flight.staging.remaining()]
 	if flight.guided_design and (flight.stage==0 or flight.pilot.mode or (flight.stage==2 and flight.rocket.altitude()>flight.world.top)): flight.stage_info.text += "\nG   "+(flight.pilot.mode if flight.pilot.mode else "Guidance")+"     X   Cut"
 	flight.ignition.disabled = flight.boarding.outside or flight.stage>=Workshop.stages or flight.rocket.broken
 	flight.ignition.text = "Stage %d [Space]" % (flight.stage+1) if flight.stage<Workshop.stages else "Sequence complete"

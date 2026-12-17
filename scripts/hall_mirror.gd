@@ -10,7 +10,6 @@ var eye := Camera3D.new()
 var player: CharacterBody3D
 
 func _ready():
-	player = get_parent().player
 	position = Vector3(6,1.35,13)
 	var collision := CollisionShape3D.new()
 	collision.shape = BoxShape3D.new()

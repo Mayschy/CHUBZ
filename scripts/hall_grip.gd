@@ -1,6 +1,8 @@
 extends Node
 ## Resolves hand contacts and advances carrying, turning and towing.
 
+signal notice_requested(text: String, tint: Color)
+
 var hall: HallSession
 
 
@@ -43,6 +45,10 @@ func surface_contacts(body: Node3D, hit: Vector3) -> Array:
 	# On very narrow handles stack the second mitt behind the first.
 	var support: Vector3 = points[0].move_toward(origin,.19)+side*.11
 	return [body.to_local(support),body.to_local(points[0])]
+
+func pulling() -> bool:
+	return hall.carried!=null or hall.towing
+
 
 func hand_point(index: int) -> Vector3:
 	var point: Vector3 = (hall.carried if hall.carried else hall.gantry).to_global(hall.contacts[index])
@@ -136,7 +142,7 @@ func end_carry() -> void:
 	if not hit.is_empty():
 		hall.assembly.attach(body,hit)
 	elif hall.snap_blocked != "":
-		hall.show_notice(hall.snap_blocked,Color("#ffc574"))
+		notice_requested.emit(hall.snap_blocked,Color("#ffc574"))
 
 static func pull_velocity(offset: Vector3, mass_kg: float) -> Vector3:
 	var effort := clampf(sqrt(mass_kg/1500.0),0,1)
@@ -170,7 +176,7 @@ func carry_step(dt: float) -> void:
 
 func begin_tow(hit := Vector3.INF) -> void:
 	if hall.crane.on_gantry():
-		hall.show_notice("Step off the stair to pull it",Color("#ffc574"))
+		notice_requested.emit("Step off the stair to pull it",Color("#ffc574"))
 		return
 	hall.towing = true
 	var grip: Vector3 = hall.gantry.to_local(hit) if hit.is_finite() else Vector3.ZERO
