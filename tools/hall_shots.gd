@@ -3,13 +3,15 @@ extends SceneTree
 var workshop: Node
 const OUT := "res://docs/renders/v009/revision/"
 
+var output := OUT
+
 func shot(name: String) -> void:
 	for i in 8:
 		await process_frame
 	await RenderingServer.frame_post_draw
 	var image := root.get_texture().get_image()
 	image.resize(960,540)
-	image.save_png(OUT + name + ".png")
+	image.save_png(output + name + ".png")
 	print("shot ",name)
 
 func view(hall, pos: Vector3, target: Vector3) -> void:
