@@ -3,7 +3,13 @@ extends Node
 
 signal stage_requested
 
+const SPECTATOR_TEXT := "No passenger module — watching the flight"
+
 var flight: FlightSession
+## Online crew portraits beside flight.portrait (see crew_panel.gd).
+var crew_panel := preload("res://scripts/flight/crew_panel.gd").new()
+var banner: PanelContainer
+var banner_text: Label
 
 
 func setup() -> void:
@@ -31,6 +37,49 @@ func setup() -> void:
 	flight.chart.telemetry = flight.telemetry
 	flight.chart.hide()
 	map_layer.add_child(flight.chart)
+	_setup_banner()
+
+
+## Online crew: [{"peer", "name", "color", "seat", "emotion"}], up to 3 shown.
+## The local peer (Session.me()) keeps flight.portrait; others get small portraits.
+## A list with only the local player (or never calling this) keeps the Solo look.
+func set_crew(list: Array) -> void:
+	crew_panel.set_crew(list)
+
+
+## Emote 1..4 on the portrait of `peer` (local peer -> flight.portrait).
+func emote(peer: int, index: int) -> bool:
+	return crew_panel.emote(peer,index)
+
+
+## Top-centre banner for a player who has no seat and only watches the flight.
+func spectator(on: bool, text := "") -> void:
+	banner_text.text = text if text else SPECTATOR_TEXT
+	banner.visible = on
+
+
+func _setup_banner() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "SpectatorBanner"
+	add_child(layer)
+	banner = PanelContainer.new()
+	var style := SetDressing.surface(SetDressing.PANEL_FILL,13,SetDressing.PANEL_EDGE,1)
+	style.content_margin_left = 28
+	style.content_margin_right = 28
+	style.content_margin_top = 10
+	style.content_margin_bottom = 10
+	banner.add_theme_stylebox_override("panel",style)
+	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(banner)
+	banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	banner.offset_top = 28
+	banner_text = Label.new()
+	banner_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	banner_text.add_theme_font_size_override("font_size",26)
+	banner_text.add_theme_color_override("font_color",SetDressing.READY)
+	banner.add_child(banner_text)
+	banner.hide()
 
 
 func refresh(t: FlightSession.Telemetry, delta: float) -> void:
@@ -47,6 +96,7 @@ func refresh(t: FlightSession.Telemetry, delta: float) -> void:
 	flight.ignition.text = "Stage %d [Space]" % (flight.stage+1) if flight.stage<Workshop.stages else "Sequence complete"
 	flight.portrait.stable = t.orbit.get("pe",-1)>t.air_top
 	flight.portrait.react(t,delta)
+	crew_panel.react(t,delta)
 	if t.broken:
 		flight.crew.text = Session.say("Vehicle lost.")
 		return
@@ -100,3 +150,9 @@ func _setup_portrait() -> void:
 	label.add_theme_constant_override("outline_size",6)
 	label.add_theme_color_override("font_outline_color",Color("#102530"))
 	label.add_theme_font_size_override("font_size",22)
+	crew_panel.flight = flight
+	crew_panel.layer = layer
+	crew_panel.main_frame = frame
+	crew_panel.main_label = label
+	add_child(crew_panel)
+	crew_panel.build_main_caption()
