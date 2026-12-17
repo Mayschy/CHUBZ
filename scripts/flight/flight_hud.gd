@@ -33,39 +33,37 @@ func setup() -> void:
 	map_layer.add_child(flight.chart)
 
 
-
-func refresh(delta: float) -> void:
-	var recovery = flight.rocket.recovery
-	flight.conditions.text = recovery.status
-	if recovery.heat>90 or recovery.has_shield:
-		flight.conditions.text += "\nTemperature %.0f °C   Heat load %.0f%%" % [recovery.heat,recovery.heat_load*100]
-		if recovery.has_shield:
-			flight.conditions.text += "\nAblator %.0f%%" % (recovery.shield_left*100)
-		if recovery.warning:
-			flight.conditions.text += "\n"+recovery.warning
-	flight.stage_info.text = "Stage %d / %d    Engines %d\n%s" % [flight.stage,Workshop.stages,flight.rocket.active_count(),flight.staging.remaining()]
-	if flight.guided_design and (flight.stage==0 or flight.pilot.mode or (flight.stage==2 and flight.rocket.altitude()>flight.world.top)): flight.stage_info.text += "\nG   "+(flight.pilot.mode if flight.pilot.mode else "Guidance")+"     X   Cut"
-	flight.ignition.disabled = flight.boarding.outside or flight.stage>=Workshop.stages or flight.rocket.broken
+func refresh(t: FlightSession.Telemetry, delta: float) -> void:
+	flight.conditions.text = t.status
+	if t.heat>90 or t.has_shield:
+		flight.conditions.text += "\nTemperature %.0f °C   Heat load %.0f%%" % [t.heat,t.heat_load*100]
+		if t.has_shield:
+			flight.conditions.text += "\nAblator %.0f%%" % (t.shield_left*100)
+		if t.warning:
+			flight.conditions.text += "\n"+t.warning
+	flight.stage_info.text = "Stage %d / %d    Engines %d\n%s" % [flight.stage,Workshop.stages,t.active_engines,flight.staging.remaining()]
+	if flight.guided_design and (flight.stage==0 or flight.pilot.mode or (flight.stage==2 and t.altitude_asl>t.air_top)): flight.stage_info.text += "\nG   "+(flight.pilot.mode if flight.pilot.mode else "Guidance")+"     X   Cut"
+	flight.ignition.disabled = t.outside or flight.stage>=Workshop.stages or t.broken
 	flight.ignition.text = "Stage %d [Space]" % (flight.stage+1) if flight.stage<Workshop.stages else "Sequence complete"
-	flight.portrait.stable = flight.hud.orbit.get("pe",-1)>flight.world.top
-	flight.portrait.react(flight.telemetry,delta)
-	if flight.rocket.broken:
+	flight.portrait.stable = t.orbit.get("pe",-1)>t.air_top
+	flight.portrait.react(t,delta)
+	if t.broken:
 		flight.crew.text = "Chubz · Vehicle lost."
 		return
-	if flight.launched:
-		if flight.rocket.wet>RocketBody.FLOATING_FRACTION:
+	if t.launched:
+		if t.afloat:
 			flight.crew.text = "Chubz · We float! Mostly."
-		elif flight.finished and flight.rocket.on_ground:
-			flight.crew.text = "Chubz · Back on solid ground." if flight.success else "Chubz · That was a rough one."
-		elif recovery.inflation > 0:
+		elif t.finished and t.on_ground:
+			flight.crew.text = "Chubz · Back on solid ground." if t.success else "Chubz · That was a rough one."
+		elif t.inflation > 0:
 			flight.crew.text = "Chubz · Nice and slow."
 		elif flight.portrait.stable:
 			flight.crew.text = "Chubz · Look! A whole planet."
-		elif flight.rocket.fuel <= 0.0:
+		elif t.fuel <= 0.0:
 			flight.crew.text = "Chubz · It got very quiet."
-		elif flight.rocket.angular_velocity.length() > 0.85:
+		elif t.spin > 0.85:
 			flight.crew.text = "Chubz · Which way was up?"
-		elif flight.rocket.delivered_thrust > flight.rocket.mass * 17:
+		elif t.thrust > t.mass * 17:
 			flight.crew.text = "Chubz · My cheeks are vibrating."
 		else:
 			flight.crew.text = "Chubz · Flight systems nominal. Probably."

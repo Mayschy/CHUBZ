@@ -12,6 +12,8 @@ var spin: float
 var altitude_asl: float
 var altitude_agl: float
 var air_top: float
+
+var active_engines: int
 var fuel: float
 var capacity: float
 var mass: float
@@ -21,12 +23,19 @@ var load_g: float
 var delta_v: float
 var stabilization: bool
 var orbit: Dictionary
+
+var has_shield: bool
+var shield_left: float
+var warning: String
 var chute_state: String
 var status: String
 var heat: float
 var heat_load: float
 var flux: float
 var inflation: float
+
+var on_ground: bool
+var afloat: bool
 var broken: bool
 var launched: bool
 var finished: bool
@@ -35,6 +44,7 @@ var landings: int
 var duration: float
 var ceiling: float
 var peak: float
+
 var outside: bool
 var exit_state: Array
 var holding: bool

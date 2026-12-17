@@ -280,6 +280,12 @@ func write_telemetry(t: Telemetry, flying: bool) -> void:
 	t.stabilization = stabilization
 	t.launched = flying
 	t.broken = broken
+	t.active_engines = active_count()
+	t.has_shield = recovery.has_shield
+	t.shield_left = recovery.shield_left
+	t.warning = recovery.warning
+	t.on_ground = on_ground
+	t.afloat = wet>FLOATING_FRACTION
 	t.chute_state = recovery.chute_state
 	t.status = recovery.status
 	t.heat = recovery.heat

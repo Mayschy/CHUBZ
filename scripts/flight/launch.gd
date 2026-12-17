@@ -227,7 +227,7 @@ func _process(delta: float) -> void:
 	_sample_mission()
 	hud.update_panel(delta)
 	camera_rig.update_sky()
-	flight_hud.refresh(delta)
+	flight_hud.refresh(telemetry,delta)
 
 
 func _sample_mission() -> void:
