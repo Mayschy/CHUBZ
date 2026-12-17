@@ -64,7 +64,7 @@ func step(f):
 			return
 		"Entry":
 			target = -v.normalized()
-			if h<700 and v.length()<105 and vr<0:
+			if h-f.ground.elevation_at(b.position)<700 and v.length()<105 and vr<0:
 				f._ignite()
 				mode = ""
 				return

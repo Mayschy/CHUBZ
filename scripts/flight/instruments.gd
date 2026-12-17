@@ -35,7 +35,8 @@ func update_panel(delta: float):
 	up = b.up()
 	height = b.altitude()
 	orbit = preload("res://scripts/flight/orbit.gd").solve(b.world.radial(b.position+b.basis*b.center_of_mass),b.linear_velocity)
-	altitude = lerpf(altitude,height,1-exp(-25*delta))
+	var shown: float = height-flight.ground.elevation_at(b.position) if agl else height
+	altitude = lerpf(altitude,shown,1-exp(-25*delta))
 	density = RocketForces.air(height)
 	layer = RocketForces.layer(height)
 	load_g = 1 if b.freeze or b.on_ground else b.proper_g

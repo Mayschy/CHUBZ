@@ -38,6 +38,11 @@ var throttle := 0.0
 var steering := Vector3.ZERO
 var stabilization := true
 var delivered_thrust := 0.0
+const WATER_CRASH := 24.0     # vertical m/s that shatters the hull on entry
+const BUOYANCY := 1.75        # weight a fully flooded hull displaces (arcade water)
+var wet := 0.0                # submerged volume fraction
+var splash := 0.0             # entry speed of the latest splash, consumed by the flight scene
+var shaper := Terrain.main()
 
 
 func configure(design: RocketStack) -> void:
@@ -81,7 +86,9 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	for i in state.get_contact_count():
 		var normal := state.get_contact_local_normal(i)
 		var point := state.get_contact_local_position(i)
-		var velocity := incoming + incoming_spin.cross(point - state.center_of_mass)
+		# Contact positions are global; measure the lever arm from the global centre
+		# of mass, or any spin multiplies the distance to the floating origin.
+		var velocity := incoming + incoming_spin.cross(point - state.transform.origin - state.center_of_mass)
 		var relative := velocity - state.get_contact_collider_velocity_at_position(i)
 		if state.get_contact_collider_object(i) is StaticBody3D:
 			on_ground = true
@@ -97,6 +104,8 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			return
 	incoming = state.linear_velocity
 	incoming_spin = state.angular_velocity
+	if _water(state):
+		return
 	# Compensated kick before Jolt drifts the local position.
 	var dv := world.gravity(state.transform.origin)*state.step+residual
 	var initial := state.linear_velocity
@@ -156,6 +165,64 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	state.apply_torque(state.transform.basis * steering * mass * 2.5)
 	if controlled and stabilization:
 		state.apply_torque(-state.angular_velocity * mass * 1.8)
+
+
+## Arcade buoyancy: every part pushes up in proportion to its flooded share,
+## applied at the part so a floating hull rights itself or lolls comically.
+## Returns true when the entry was violent enough to break the vehicle.
+func _water(state: PhysicsDirectBodyState3D) -> bool:
+	var origin := state.transform.origin
+	var height := world.altitude(origin)
+	var reach := stack.height+4.0
+	if height>Terrain.SEA+reach or shaper.elevation_v(world.radial(origin))>=Terrain.SEA:
+		wet = 0.0
+		return false
+	var up := world.radial(origin).normalized()
+	var total := 0.0
+	var flooded := 0.0
+	var forces := []
+	for i in stack.parts.size():
+		var part := stack.parts[i]
+		var axis := (state.transform.basis*RocketPart.orientation(stack.entries[i]).y).normalized()
+		var lean := absf(axis.dot(up))
+		var half := lean*part.height*.5+sqrt(maxf(0,1-lean*lean))*part.radius
+		var at := state.transform.basis*stack.positions[i]
+		var depth := Terrain.SEA-(height+at.dot(up))
+		var share := clampf((depth+half)/maxf(.05,2*half),0,1)
+		var volume := PI*part.radius*part.radius*part.height
+		total += volume
+		flooded += share*volume
+		if share>0:
+			forces.append([share*volume,at])
+	if total<=0:
+		return false
+	var fraction := flooded/total
+	if fraction>0 and wet<=0:
+		var entry := maxf(0,-state.linear_velocity.dot(up))
+		splash = maxf(1.0,entry)
+		touchdown = maxf(touchdown,entry)
+		if entry>=WATER_CRASH:
+			# Only a breaking entry counts as impact: impact_speed persists and any
+			# later contact compares it against crash_speed (12 m/s < WATER_CRASH).
+			impact_speed = maxf(impact_speed,entry)
+			impact_point = origin
+			broken = true
+			throttle = 0
+			delivered_thrust = 0
+			steering = Vector3.ZERO
+			shattered.emit.call_deferred()
+			wet = fraction
+			return true
+	wet = fraction
+	if fraction<=0:
+		return false
+	on_ground = on_ground or fraction>.02
+	var weight := mass*world.gravity(origin).length()
+	for f in forces:
+		state.apply_force(up*weight*BUOYANCY*f[0]/total,f[1])
+	state.apply_central_force(-state.linear_velocity*mass*1.4*fraction)
+	state.apply_torque(-state.angular_velocity*mass*2.2*fraction)
+	return false
 
 
 func _physics_process(_delta: float) -> void:
