@@ -11,9 +11,9 @@ var card: PanelContainer
 var heading: Label
 var verdict: Label
 var stats: Label
-var outcome := ""
-var open := false
-var glow := 0.0
+var outcome: String = ""
+var open: bool = false
+var glow: float = 0.0
 
 
 func _ready() -> void:

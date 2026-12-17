@@ -12,13 +12,13 @@ var hall: HallSession
 var ui := CanvasLayer.new()
 var status: Label
 var beacon := StandardMaterial3D.new()
-var busy := 0.0
-var pending := ""
-var aim_left := 0.0
-var aim_from := Vector2.ZERO
-var aim_to := Vector2.ZERO
+var busy: float = 0.0
+var pending: String = ""
+var aim_left: float = 0.0
+var aim_from: Vector2 = Vector2.ZERO
+var aim_to: Vector2 = Vector2.ZERO
 
-func _ready():
+func _ready() -> void:
 	var desk := preload("res://assets/models/dispatch.glb").instantiate()
 	desk.position = DESK
 	desk.scale = Vector3.ONE*.74
@@ -34,7 +34,7 @@ func _ready():
 	ui.visible = false
 	add_child(ui)
 
-func pipe():
+func pipe() -> void:
 	var steel := StandardMaterial3D.new()
 	steel.albedo_color = Color("#405363")
 	steel.metallic = .58
@@ -84,7 +84,7 @@ func pipe():
 	zone.material_override = rim
 	add_child(zone)
 
-func cylinder(bottom: float, top: float, height: float, y: float, mat: Material, closed := true):
+func cylinder(bottom: float, top: float, height: float, y: float, mat: Material, closed := true) -> void:
 	var mesh := CylinderMesh.new()
 	mesh.top_radius = top
 	mesh.bottom_radius = bottom
@@ -101,7 +101,7 @@ func cylinder(bottom: float, top: float, height: float, y: float, mat: Material,
 func nearby() -> bool:
 	return hall.player.global_position.distance_to(DESK)<3.8
 
-func open():
+func open() -> void:
 	aim_left = 0
 	if hall.carried:
 		hall.end_carry()
@@ -115,14 +115,14 @@ func open():
 	status.text = "Select a part to deliver it through the chute."
 	ui.visible = true
 
-func hide_ui():
+func hide_ui() -> void:
 	ui.visible = false
 
-func _input(event: InputEvent):
+func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and event.relative.length_squared()>0:
 		aim_left = 0
 
-func _physics_process(dt: float):
+func _physics_process(dt: float) -> void:
 	if aim_left>0 and hall.player.active:
 		aim_left = maxf(0,aim_left-dt)
 		var t := smoothstep(0,.42,.42-aim_left)
@@ -141,7 +141,7 @@ func _physics_process(dt: float):
 		if busy == 0:
 			beacon.emission = Color("#54e2c3")
 
-func order(id: String):
+func order(id: String) -> void:
 	if not ui.visible or not id in Workshop.CATALOG:
 		return
 	if busy>0:
@@ -169,7 +169,7 @@ func blocked() -> bool:
 	query.collision_mask = hall.ATTACHED_LAYER | hall.FREE_LAYER | hall.GANTRY_LAYER | 8
 	return not get_world_3d().direct_space_state.intersect_shape(query,1).is_empty()
 
-func deliver(id: String):
+func deliver(id: String) -> void:
 	Navigation.sound.release_air()
 	var body: RigidBody3D = hall.spawn_part(id,DROP)
 	body.position.y += 5.2
@@ -181,7 +181,7 @@ func deliver(id: String):
 func surface(fill: String, edge: String) -> StyleBoxFlat:
 	return SetDressing.surface(Color(fill),12,Color(edge),2)
 
-func build_catalog():
+func build_catalog() -> void:
 	var shade := ColorRect.new()
 	shade.color = Color("#030f19ba")
 	ui.add_child(shade)

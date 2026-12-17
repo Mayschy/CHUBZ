@@ -36,30 +36,30 @@ const FIGURES := [
 ]
 # 0 = sustained, 1 = pulse, 2 = full, 3 = breakdown.
 const ARRANGEMENT := [1,2,0,1,3,2,1,2,3,0,2,1]
-var flight_tick := 0
+var flight_tick: int = 0
 var plucks: Array[AudioStreamPlayer]
 var brushes: Array[AudioStreamPlayer]
 
-var music := 22.0
-var effects := 70.0
-var mode := ""
-var beat := 0
-var next_note := 0.0
-var stride := 0.0
-var last_hook := 0.0
-var grate_delay := 5.0
-var stage := 0
-var scene_id := 0
+var music: float = 22.0
+var effects: float = 70.0
+var mode: String = ""
+var beat: int = 0
+var next_note: float = 0.0
+var stride: float = 0.0
+var last_hook: float = 0.0
+var grate_delay: float = 5.0
+var stage: int = 0
+var scene_id: int = 0
 var random := RandomNumberGenerator.new()
-var voices := {}
-var gains := {}
+var voices: Dictionary = {}
+var gains: Dictionary = {}
 var melody: Array[AudioStreamPlayer]
 var chord: Array[AudioStreamPlayer]
 var hum: AudioStreamPlayer
 var roar: AudioStreamPlayer
 var scrape: AudioStreamPlayer
 var machinery: Array[AudioStreamPlayer]
-var next_machine := 0
+var next_machine: int = 0
 var dispatch: AudioStreamPlayer
 var boot: AudioStreamPlayer
 var ignition: AudioStreamPlayer
@@ -67,7 +67,7 @@ var slosh: AudioStreamPlayer
 var muted_driver := AudioServer.get_driver_name() == "Dummy"
 
 
-func _ready():
+func _ready() -> void:
 	random.seed = 8962
 	melody = bank("keys",2.5,12)
 	chord = bank("pad",4.0,18)
@@ -88,13 +88,13 @@ func _ready():
 	level(dispatch,.21)
 
 
-func splash(power: float):
+func splash(power: float) -> void:
 	level(slosh,clampf(.18+.18*power,0,.5))
 	slosh.pitch_scale = clampf(1.25-.25*power,.8,1.3)*random.randf_range(.94,1.06)
 	if not muted_driver: slosh.play()
 
 
-func release_air():
+func release_air() -> void:
 	if not muted_driver: dispatch.play()
 
 
@@ -202,19 +202,19 @@ func voice(kind: String, seconds: float) -> AudioStreamPlayer:
 	return player
 
 
-func level(player: AudioStreamPlayer, gain: float):
+func level(player: AudioStreamPlayer, gain: float) -> void:
 	gains[player] = gain
 	var volume := music if voices[player] in ["keys","pad","pluck","brush"] else effects
 	player.volume_linear = gain*volume*.01
 
 
-func volume_changed(key: String, value: float):
+func volume_changed(key: String, value: float) -> void:
 	set(key,value)
 	for player in voices:
 		level(player,gains[player])
 
 
-func loop_level(player: AudioStreamPlayer, target: float, dt: float):
+func loop_level(player: AudioStreamPlayer, target: float, dt: float) -> void:
 	var gain := lerpf(gains[player],target,1-exp(-8*dt))
 	if target==0 and gain<.0005:
 		player.stop()
@@ -224,7 +224,7 @@ func loop_level(player: AudioStreamPlayer, target: float, dt: float):
 	level(player,gain)
 
 
-func note(pool: Array[AudioStreamPlayer], midi: int, gain: float):
+func note(pool: Array[AudioStreamPlayer], midi: int, gain: float) -> void:
 	var player: AudioStreamPlayer = pool.pop_front()
 	pool.append(player)
 	player.pitch_scale = pow(2.,(midi-60)/12.)
@@ -237,7 +237,7 @@ func pitch(degree: int) -> int:
 	return 50 + 12*floori(degree/7.0) + SCALE[degree%7]
 
 
-func flight_score():
+func flight_score() -> void:
 	# Continue the same harmony through the atmosphere boundary. Space
 	# stretches the pulse and replaces the rhythm section with slow swells.
 	var space := mode=="space"
@@ -281,7 +281,7 @@ func flight_score():
 			note(melody,pitch(degree-2),.061)
 
 
-func score(dt: float):
+func score(dt: float) -> void:
 	next_note -= dt
 	if next_note>0:
 		return
@@ -306,7 +306,7 @@ func score(dt: float):
 	beat = (beat+1)%tones.size()
 
 
-func _process(dt: float):
+func _process(dt: float) -> void:
 	var scene := get_tree().current_scene
 	if not scene:
 		return
@@ -347,12 +347,12 @@ func _process(dt: float):
 	loop_level(hum,.18 if hall else 0.,dt)
 
 
-func engine_mix(power: float, dt: float):
+func engine_mix(power: float, dt: float) -> void:
 	roar.pitch_scale = lerpf(roar.pitch_scale,.87+.19*power,1-exp(-4*dt))
 	loop_level(roar,.31*sqrt(power),dt)
 
 
-func workshop(scene: Node, dt: float):
+func workshop(scene: Node, dt: float) -> void:
 	var player: CharacterBody3D = scene.player
 	if player.is_on_floor():
 		var velocity := player.get_real_velocity()

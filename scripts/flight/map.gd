@@ -5,27 +5,27 @@ const TEAL = Color("#74e5da")
 const GOLD = Color("#ffc468")
 const Telemetry = preload("res://scripts/flight/telemetry.gd")
 var telemetry: Telemetry
-var angles := Vector2.ZERO
-var zoom := 1.0
-var focus := false
-var view := Basis.IDENTITY
-var center := Vector2.ZERO
-var scale_px := 300.0
-var age := 0.0
-var path := PackedVector2Array()
+var angles: Vector2 = Vector2.ZERO
+var zoom: float = 1.0
+var focus: bool = false
+var view: Basis = Basis.IDENTITY
+var center: Vector2 = Vector2.ZERO
+var scale_px: float = 300.0
+var age: float = 0.0
+var path: PackedVector2Array = PackedVector2Array()
 
-func _ready():
+func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_STOP
 
-func _process(dt):
+func _process(dt: float) -> void:
 	if visible:
 		age += dt
 		if age>.066:
 			age = 0
 			queue_redraw()
 
-func _gui_input(event):
+func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 		angles += event.relative*.005
 	if event is InputEventMouseButton and event.pressed:
@@ -37,15 +37,15 @@ func project(p: Vector3) -> Vector2:
 	var v := view*p
 	return center+Vector2(v.x,-v.y)*scale_px/World.radius
 
-func text_at(point: Vector2,s: String,tint:=Color.WHITE,px:=20):
+func text_at(point: Vector2,s: String,tint:=Color.WHITE,px:=20) -> void:
 	draw_string(ThemeDB.fallback_font,point,s,0,-1,px,tint)
 
-func pin(p: Vector3,s: String,tint: Color):
+func pin(p: Vector3,s: String,tint: Color) -> void:
 	var a := project(p)
 	draw_circle(a,6,tint)
 	text_at(a+Vector2(12,-10),s,tint)
 
-func _draw():
+func _draw() -> void:
 	var b := telemetry
 	var o: Dictionary = b.orbit
 	if o.is_empty(): return

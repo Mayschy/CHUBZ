@@ -6,7 +6,7 @@ var props: Label
 var limiter: HSlider
 var stop: Button
 var list: VBoxContainer
-var slider_start := []
+var slider_start: Array = []
 
 
 func setup(hangar: Node) -> void:
@@ -144,7 +144,7 @@ func bind_drop(button: Control,stage: int,index := -1,key := "") -> void:
 	button.set_drag_forwarding(drag.bind(index,key),accepts,drop.bind(stage))
 
 
-func toggle_feed():
+func toggle_feed() -> void:
 	var old := Workshop.snapshot()
 	var enable := not Workshop.layout.any(func(row): return row.get("bottom_first",false))
 	for row in Workshop.layout: row.bottom_first = enable

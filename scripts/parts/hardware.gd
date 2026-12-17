@@ -3,7 +3,7 @@ extends RefCounted
 const Leg := preload("res://scripts/parts/landing_leg.gd")
 const SMALL := preload("res://assets/models/engine_cover.glb")
 const LARGE := preload("res://assets/models/heavy_cover.glb")
-var legs := []
+var legs: Array = []
 
 
 static func dress(model: Node3D, row: Dictionary, rows: Array) -> void:

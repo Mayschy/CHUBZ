@@ -1,12 +1,12 @@
 extends Camera3D
 
-var speed := 5.0
-var velocity := Vector3.ZERO
-var looking := false
-var angles := Vector3.ZERO
-var destination := Vector3.ZERO
-var focusing := false
-var cursor := Vector2.ZERO
+var speed: float = 5.0
+var velocity: Vector3 = Vector3.ZERO
+var looking: bool = false
+var angles: Vector3 = Vector3.ZERO
+var destination: Vector3 = Vector3.ZERO
+var focusing: bool = false
+var cursor: Vector2 = Vector2.ZERO
 
 
 func focus(center: Vector3, radius: float) -> void:

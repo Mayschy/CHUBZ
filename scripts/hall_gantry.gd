@@ -12,7 +12,7 @@ const MAX_H := 11.0
 const LAYER := 32
 
 var site: Node
-var height := 4.0
+var height: float = 4.0
 var ramp := CollisionShape3D.new()
 var deck := CollisionShape3D.new()
 var front := CollisionShape3D.new()
@@ -24,8 +24,8 @@ var steps := MultiMeshInstance3D.new()
 var rail_meshes: Array[MeshInstance3D] = []
 var deck_mesh := MeshInstance3D.new()
 var posts: Array[MeshInstance3D] = []
-var uprights := []
-var midrails := []
+var uprights: Array = []
+var midrails: Array = []
 var amber := StandardMaterial3D.new()
 var steel := StandardMaterial3D.new()
 var navy := StandardMaterial3D.new()

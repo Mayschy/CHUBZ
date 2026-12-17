@@ -6,19 +6,19 @@ const INK = Color("#091c29ed")
 const Telemetry = preload("res://scripts/flight/telemetry.gd")
 var telemetry: Telemetry
 var ball := ColorRect.new()
-var frame := Basis.IDENTITY
-var surface := true
-var agl := false
-var up := Vector3.UP
-var altitude := 0.0
-var height := 0.0
-var layer := "Troposphere"
-var density := 1.225
-var orbit := {}
-var center := Vector2.ZERO
-var load_g := 1.0
+var frame: Basis = Basis.IDENTITY
+var surface: bool = true
+var agl: bool = false
+var up: Vector3 = Vector3.UP
+var altitude: float = 0.0
+var height: float = 0.0
+var layer: String = "Troposphere"
+var density: float = 1.225
+var orbit: Dictionary = {}
+var center: Vector2 = Vector2.ZERO
+var load_g: float = 1.0
 
-func _ready():
+func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	ball.mouse_filter = MOUSE_FILTER_IGNORE
@@ -31,7 +31,7 @@ func _ready():
 	add_child(overlay)
 	overlay.draw.connect(markers.bind(overlay))
 
-func update_panel(delta: float):
+func update_panel(delta: float) -> void:
 	var b := telemetry
 	up = b.up
 	height = b.altitude_asl
@@ -56,7 +56,7 @@ func update_panel(delta: float):
 func marker_direction(axis: Vector3) -> Vector3:
 	return telemetry.pose.inverse()*axis
 
-func markers(c: Control):
+func markers(c: Control) -> void:
 	for i in 4:
 		var p := frame.transposed()*Vector3.FORWARD.rotated(Vector3.DOWN,i*PI/2)
 		if p.z>=-.03:
@@ -80,17 +80,17 @@ func markers(c: Control):
 		c.draw_string(ThemeDB.fallback_font,point+Vector2(-5,5),["R","P","N"][i] if d.y>=0 else ["r","×","n"][i],0,-1,14,tint)
 	c.draw_polyline(PackedVector2Array([center+Vector2(-38,0),center+Vector2(-12,0),center+Vector2(0,9),center+Vector2(12,0),center+Vector2(38,0)]),AMBER,4,true)
 
-func panel(rect: Rect2):
+func panel(rect: Rect2) -> void:
 	var style := SetDressing.surface(INK,15,Color("#527580"),2)
 	draw_style_box(style,rect)
 
-func label(x: float,y: float,s: String,px:=20,color:=Color.WHITE):
+func label(x: float,y: float,s: String,px:=20,color:=Color.WHITE) -> void:
 	draw_string(ThemeDB.fallback_font,Vector2(x,y),s,HORIZONTAL_ALIGNMENT_LEFT,-1,px,color)
 
 static func metric(m: float) -> String:
 	return "%.2f km"%(m*.001) if absf(m)>=10000 else "%.0f m"%m
 
-func _draw():
+func _draw() -> void:
 	if not telemetry: return
 	var b := telemetry
 	var v := b.velocity

@@ -4,17 +4,17 @@ const PIP = preload("res://assets/models/pip.glb")
 
 var clock := OptionButton.new()
 var staging := preload("res://scripts/staging.gd").new()
-var mismatch := false
+var mismatch: bool = false
 var camera := preload("res://scripts/free_camera.gd").new()
 var markers := Node3D.new()
 var preview := Node3D.new()
-var selected := -1
-var dragging := false
+var selected: int = -1
+var dragging: bool = false
 var plane: Plane
 var offset: Vector3
 var before: Array
-var history := []
-var future := []
+var history: Array = []
+var future: Array = []
 var info: Label
 var status: Label
 var launch: Button

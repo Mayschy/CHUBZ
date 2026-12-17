@@ -5,24 +5,24 @@ const OPEN_SECONDS := 2.4
 const LIMIT_PA := 6500.0
 const GORE_COUNT := 16
 
-var status := ""
-var chute_state := "Packed"
-var inflation := 0.0
-var heat := 20.0
-var heat_load := 0.0
-var warning := ""
-var damaged := false
-var has_shield := false
-var shield_left := 0.0
+var status: String = ""
+var chute_state: String = "Packed"
+var inflation: float = 0.0
+var heat: float = 20.0
+var heat_load: float = 0.0
+var warning: String = ""
+var damaged: bool = false
+var has_shield: bool = false
+var shield_left: float = 0.0
 var canopy: Node3D
-var outlet := Vector3.ZERO
-var elapsed := 0.0
-var effects := {}
+var outlet: Vector3 = Vector3.ZERO
+var elapsed: float = 0.0
+var effects: Dictionary = {}
 var sparks: GPUParticles3D
 var plasma: MeshInstance3D
-var hot_spot := Vector3.ZERO
-var wake := Vector3.ZERO
-var flux := 0.0
+var hot_spot: Vector3 = Vector3.ZERO
+var wake: Vector3 = Vector3.ZERO
+var flux: float = 0.0
 
 
 func arm() -> void:
@@ -30,8 +30,8 @@ func arm() -> void:
 		chute_state = "Armed"
 
 
-var vertical := Vector3.UP
-var braking := Vector3.ZERO
+var vertical: Vector3 = Vector3.UP
+var braking: Vector3 = Vector3.ZERO
 
 func step(body: RocketBody, state: PhysicsDirectBodyState3D) -> void:
 	var stack := body.stack

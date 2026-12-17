@@ -14,28 +14,29 @@ const EYE := 1.45
 const BODY_LAYER := 1 << 19
 
 var suit: Node3D
-var arms := []
-var gloves := []
-var elbows := []
-var feet := []
-var features := []
-var lips := []
-var emotion := 0
-var mood_time := 0.0
-var phase := 0.0
+var arms: Array = []
+var gloves: Array = []
+var elbows: Array = []
+var feet: Array = []
+var features: Array = []
+var lips: Array = []
+var emotion: int = 0
+var mood_time: float = 0.0
+var phase: float = 0.0
 var head := Node3D.new()
 var camera := Camera3D.new()
-var active := true
+var active: bool = true
 const Grip = preload("res://scripts/hall_grip.gd")
 var grip: Grip
-var hall_mode := true
-var lake_world
-var swimming := false
-var climbing := false
-var ladder_cooldown := 0.0
-var look_x := 0.0
-var forced_move := Vector2.ZERO   # test hook: replaces keyboard input when non-zero
-var forced_jump := false
+var hall_mode: bool = true
+const World = preload("res://scripts/flight/world.gd")
+var lake_world: World
+var swimming: bool = false
+var climbing: bool = false
+var ladder_cooldown: float = 0.0
+var look_x: float = 0.0
+var forced_move: Vector2 = Vector2.ZERO   # test hook: replaces keyboard input when non-zero
+var forced_jump: bool = false
 
 
 func _ready() -> void:
@@ -118,11 +119,11 @@ func _ready() -> void:
 		suit.add_child(bead)
 		lips.append(bead)
 
-func emote(index: int):
+func emote(index: int) -> void:
 	emotion = index
 	mood_time = 3.2
 
-func _process(dt: float):
+func _process(dt: float) -> void:
 	mood_time = maxf(0,mood_time-dt)
 	if mood_time<=0: emotion = 0
 	var level := level_basis().transposed()*velocity

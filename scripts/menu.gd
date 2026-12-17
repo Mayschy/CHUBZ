@@ -1,13 +1,13 @@
 extends Node3D
 
 var camera: Camera3D
-var elapsed := 0.0
+var elapsed: float = 0.0
 var message: Label
 var actions: VBoxContainer
 var example_button: Button
 var workshop_button: Button
-var saved := []
-var center := Vector3.ZERO
+var saved: Array = []
+var center: Vector3 = Vector3.ZERO
 
 
 func _ready() -> void:

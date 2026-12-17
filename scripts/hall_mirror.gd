@@ -9,7 +9,7 @@ var view := SubViewport.new()
 var eye := Camera3D.new()
 var player: CharacterBody3D
 
-func _ready():
+func _ready() -> void:
 	position = Vector3(6,1.35,13)
 	var collision := CollisionShape3D.new()
 	collision.shape = BoxShape3D.new()
@@ -55,7 +55,7 @@ func _ready():
 	lamp.light_color = Color("#ffecd7")
 	add_child(lamp)
 
-func _process(_dt):
+func _process(_dt: float) -> void:
 	var offset := to_local(player.camera.global_position)
 	var visible_now: bool = offset.z>.05 and offset.length()<20
 	if visible_now and offset.length()>3:

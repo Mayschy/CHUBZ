@@ -7,18 +7,18 @@ const TIMES = [
 	["030722","172e52","314569","a9c5ff",29.0,42.0,.085,.127,1.0]
 ]
 @onready var settings := get_node("/root/Navigation")
-var indoor := false
-var hall_scale := 1.0
-var hall_model := ""
+var indoor: bool = false
+var hall_scale: float = 1.0
+var hall_model: String = ""
 var structure: Node3D
 var sun := DirectionalLight3D.new()
 var sky_mat := ShaderMaterial.new()
-var fixtures := []
-var emissive := []
+var fixtures: Array = []
+var emissive: Array = []
 var blend: Tween
 var colors := [Color.BLACK,Color.BLACK,Color.BLACK]
-var darkness := 0.0
-var artificial := 0.0
+var darkness: float = 0.0
+var artificial: float = 0.0
 static var aggregate: NoiseTexture2D
 var probe: ReflectionProbe
 static var clouds: NoiseTexture2D

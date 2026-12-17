@@ -22,13 +22,13 @@ const QUALITY := {
 }
 
 var options := {"sensitivity":1,"invert":false,"resolution":0,"fullscreen":false,"vsync":true,"fps":0}
-var time_index := 1
+var time_index: int = 1
 var overlay: ColorRect
-var page := ""
-var has_session := false
-var last_valid := []
-var starter := []
-var choices := {}
+var page: String = ""
+var has_session: bool = false
+var last_valid: Array = []
+var starter: Array = []
+var choices: Dictionary = {}
 var preset_picker: OptionButton
 var sound := preload("res://scripts/audio.gd").new()
 
@@ -298,7 +298,7 @@ func _select_preset(index: int) -> void:
 		choices[key].select(int(options[key]))
 
 
-func _volume(grid: Container, key: String, title: String):
+func _volume(grid: Container, key: String, title: String) -> void:
 	var row := HBoxContainer.new()
 	grid.add_child(row)
 	var label := SetDressing.label(row,title,23)

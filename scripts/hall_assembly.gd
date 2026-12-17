@@ -10,9 +10,9 @@ var hall: HallSession
 const RADIAL := ["lamp","fin","wing","brace","ejector","ladder","leg"]
 const THICKNESS := {"ladder":.38,"leg":.40,"lamp":.216,"fin":.184,"wing":.184,"brace":.246,"ejector":.246}
 var joint: PinJoint3D
-var hold_time := 0.0
-var hold_ready := false
-var last_capsule := -1
+var hold_time: float = 0.0
+var hold_ready: bool = false
+var last_capsule: int = -1
 
 
 # ---------------------------------------------------------------- rocket data

@@ -1,7 +1,7 @@
 extends Node3D
 
 @onready var settings := get_node("/root/Navigation")
-var power := 0.0
+var power: float = 0.0
 var flame := ShaderMaterial.new()
 var glow := OmniLight3D.new()
 var jet: GPUParticles3D

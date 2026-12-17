@@ -16,11 +16,11 @@ const R := Terrain.RADIUS
 const World = preload("res://scripts/flight/world.gd")
 var world: World
 var shaper := Terrain.new()   # worker-thread instance
-var patches := []             # {body, center(PackedFloat64Array), basis, idle}
-var task := -1
-var job := {}
-var built := 0
-var placed_origin := Vector3i(1<<30,0,0)
+var patches: Array = []             # {body, center(PackedFloat64Array), basis, idle}
+var task: int = -1
+var job: Dictionary = {}
+var built: int = 0
+var placed_origin: Vector3i = Vector3i(1<<30,0,0)
 
 
 func _ready() -> void:

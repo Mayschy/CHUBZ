@@ -10,10 +10,10 @@ const FLOATING_FRACTION := .02
 
 @export var crash_speed := 12.0
 var world := preload("res://scripts/flight/world.gd").new()
-var residual := Vector3.ZERO
-var proper_g := 0.0
+var residual: Vector3 = Vector3.ZERO
+var proper_g: float = 0.0
 
-var gear_down := false
+var gear_down: bool = false
 
 func toggle_legs() -> void:
 	gear_down = not gear_down
@@ -26,25 +26,25 @@ func altitude() -> float:
 func up() -> Vector3:
 	return world.up(position)
 
-var broken := false
-var incoming := Vector3.ZERO
-var incoming_spin := Vector3.ZERO
-var impact_speed := 0.0
-var impact_point := Vector3.ZERO
+var broken: bool = false
+var incoming: Vector3 = Vector3.ZERO
+var incoming_spin: Vector3 = Vector3.ZERO
+var impact_speed: float = 0.0
+var impact_point: Vector3 = Vector3.ZERO
 var recovery := preload("res://scripts/flight/reentry.gd").new()
-var engines := {}
-var on_ground := false
-var touchdown := 0.0
-var controlled := true
+var engines: Dictionary = {}
+var on_ground: bool = false
+var touchdown: float = 0.0
+var controlled: bool = true
 var stack: RocketStack
-var priority := false
-var fuel := 0.0
-var throttle := 0.0
-var steering := Vector3.ZERO
-var stabilization := true
-var delivered_thrust := 0.0
-var wet := 0.0                # submerged volume fraction
-var splash := 0.0             # entry speed of the latest splash, consumed by the flight scene
+var priority: bool = false
+var fuel: float = 0.0
+var throttle: float = 0.0
+var steering: Vector3 = Vector3.ZERO
+var stabilization: bool = true
+var delivered_thrust: float = 0.0
+var wet: float = 0.0                # submerged volume fraction
+var splash: float = 0.0             # entry speed of the latest splash, consumed by the flight scene
 var shaper := Terrain.main()
 
 

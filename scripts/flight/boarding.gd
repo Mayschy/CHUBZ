@@ -16,13 +16,13 @@ signal disembarking
 signal boarded
 
 var rocket: RocketBody
-var launched := false
+var launched: bool = false
 var camera: Camera3D
 var chart: Control
 var mission: CanvasLayer
 var ground: Node3D
 var axis: Callable
-var outside := false
+var outside: bool = false
 var player: CharacterBody3D
 # The rider is carried manually. AnimatableBody3D would defer Jolt's
 # collision pose to the next step even after force_update_transform().
@@ -30,21 +30,21 @@ var lift: StaticBody3D
 var rig: Node3D
 var bridge: StaticBody3D
 var label: Label
-var capsule := Vector3.ZERO
-var deck_height := 0.
-var high := 0.
-var hold := 0.
-var holding := false
-var hatch_local := Vector3.ZERO
-var remote := false           # outside away from the pad lift
+var capsule: Vector3 = Vector3.ZERO
+var deck_height: float = 0.
+var high: float = 0.
+var hold: float = 0.
+var holding: bool = false
+var hatch_local: Vector3 = Vector3.ZERO
+var remote: bool = false           # outside away from the pad lift
 var frame: Node3D             # level frame under Chubz on remote ground
 var marker: Node3D
-var settle := 0.0             # seconds the vehicle has been at rest
-var flash := 0.0              # a refused exit attempt, for the badge
+var settle: float = 0.0             # seconds the vehicle has been at rest
+var flash: float = 0.0              # a refused exit attempt, for the badge
 const ROAM := 1500.0
 
 
-func _ready():
+func _ready() -> void:
 	var ui := CanvasLayer.new()
 	add_child(ui)
 	label = Label.new()
@@ -79,7 +79,7 @@ func can_exit() -> bool:
 	return exit_state()[0]=="ok"
 
 
-func _input(event):
+func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or event.echo or rocket.broken:
 		return
 	var code: int = event.physical_keycode if event.physical_keycode else event.keycode
@@ -116,7 +116,7 @@ func near_vehicle() -> bool:
 	return offset.slide(rocket.up()).length()<4.5
 
 
-func _physics_process(dt):
+func _physics_process(dt: float) -> void:
 	var resting: bool = rocket.on_ground and rocket.linear_velocity.length()<MAX_EXIT_SPEED and rocket.angular_velocity.length()<MAX_EXIT_SPIN
 	settle = settle+dt if resting else 0.0
 	flash = maxf(0,flash-dt)
@@ -175,7 +175,7 @@ func _physics_process(dt):
 		place_player()
 
 
-func disembark():
+func disembark() -> void:
 	if outside or (launched and not can_exit()): return
 	holding = false
 	hold = 0.
@@ -208,7 +208,7 @@ func disembark():
 	label.visible = true
 
 
-func place_player():
+func place_player() -> void:
 	if remote:
 		_place_frame()
 		player.position = Vector3(0,.05,0)
@@ -226,7 +226,7 @@ func place_player():
 	player.reset_physics_interpolation()
 
 
-func board():
+func board() -> void:
 	outside = false
 	for node in [player,rig,frame,marker]:
 		if node:
@@ -244,7 +244,7 @@ func board():
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
-func block(parent: Node3D, size: Vector3, pos: Vector3, tint: Color, solid := false):
+func block(parent: Node3D, size: Vector3, pos: Vector3, tint: Color, solid := false) -> void:
 	SetDressing.box(parent,size,pos,tint)
 	if solid:
 		var shape := CollisionShape3D.new()
@@ -254,7 +254,7 @@ func block(parent: Node3D, size: Vector3, pos: Vector3, tint: Color, solid := fa
 		parent.add_child(shape)
 
 
-func build_lift(stack: RocketStack):
+func build_lift(stack: RocketStack) -> void:
 	rig = Node3D.new()
 	add_child(rig)
 	# Choose the least obstructed side for asymmetric boosters.

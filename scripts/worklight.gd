@@ -1,7 +1,7 @@
 extends Node3D
 
-var lenses := []
-var lamps := []
+var lenses: Array = []
+var lamps: Array = []
 
 
 func _ready() -> void:

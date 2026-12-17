@@ -6,12 +6,12 @@ signal notice_requested(text: String, tint: Color)
 var hall: HallSession
 
 
-var grip_yaw := 0.0
-var toss_flip := false
-var pending_turn := 0
-var release_points := []
-var grip_centre := Vector3.ZERO
-var tow_offset := Transform3D()
+var grip_yaw: float = 0.0
+var toss_flip: bool = false
+var pending_turn: int = 0
+var release_points: Array = []
+var grip_centre: Vector3 = Vector3.ZERO
+var tow_offset: Transform3D = Transform3D()
 
 
 # ---------------------------------------------------------------- carrying and snapping

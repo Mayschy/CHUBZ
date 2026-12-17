@@ -1,6 +1,6 @@
 extends Node
 
-var lights := false
+var lights: bool = false
 signal lighting(enabled: bool)
 
 func toggle_lights() -> void:
@@ -26,8 +26,8 @@ const CATALOG = {
 	"shield":preload("res://data/parts/shield.tres"),
 }
 const SAVE := "user://workshop.json"
-var serial := 0
-var stages := 1
+var serial: int = 0
+var stages: int = 1
 var layout := [item("engine",Vector3(0,.5,0)),item("tank",Vector3(0,1.9,0)),
 	item("capsule",Vector3(0,3.42,0))]
 

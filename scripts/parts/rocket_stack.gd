@@ -8,13 +8,13 @@ const ENGINE = preload("res://data/parts/engine.tres")
 var hardware := preload("res://scripts/parts/hardware.gd").new()
 var parts: Array[RocketPart] = []
 var turns: Array[float] = []
-var entries := []
+var entries: Array = []
 var positions: Array[Vector3] = []
-var origin := Vector3.ZERO
+var origin: Vector3 = Vector3.ZERO
 var centers: Array[float] = []
-var height := 0.0
-var dry_mass := 0.0
-var fuel_capacity := 0.0
+var height: float = 0.0
+var dry_mass: float = 0.0
+var fuel_capacity: float = 0.0
 
 
 static func from_rows(rows: Array,catalog: Dictionary) -> RocketStack:

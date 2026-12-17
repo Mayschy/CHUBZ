@@ -44,33 +44,33 @@ const SOLIDS := [
 	[Vector3(26,.8,33.8),Vector3(2.2,1.6,.7)],
 ]
 
-var player = preload("res://scripts/hall_player.gd").new()
+var player := preload("res://scripts/hall_player.gd").new()
 var gantry := Gantry.new()
 var hook := AnimatableBody3D.new()
 var rocket := RigidBody3D.new()
 var rig := preload("res://scripts/parts/hardware.gd").new()
-var hook_y := 12.0
-var hook_goal := 12.0
-var crane_input := 0.0            # test hook: -1 / +1 overrides Q / E at the panel
-var gantry_input := 0.0           # test hook for the stair height
+var hook_y: float = 12.0
+var hook_goal: float = 12.0
+var crane_input: float = 0.0            # test hook: -1 / +1 overrides Q / E at the panel
+var gantry_input: float = 0.0           # test hook for the stair height
 var free_parts := Node3D.new()
 var ghost := Node3D.new()
 var site: Node
-var selected := -1
+var selected: int = -1
 var carried: RigidBody3D
-var carry_distance := 2.3
+var carry_distance: float = 2.3
 var contacts := [Vector3.ZERO,Vector3.ZERO]
 const TOSS_TIME := .48
-var toss := 0.0
-var caught := false
-var snap_hit := {}
-var snap_blocked := ""
-var towing := false
-var hold_uid := -1
-var console_open := false
-var orders = preload("res://scripts/hall_orders.gd").new()
+var toss: float = 0.0
+var caught: bool = false
+var snap_hit: Dictionary = {}
+var snap_blocked: String = ""
+var towing: bool = false
+var hold_uid: int = -1
+var console_open: bool = false
+var orders := preload("res://scripts/hall_orders.gd").new()
 var switches: Array[MeshInstance3D] = []
-var message_time := 0.0
+var message_time: float = 0.0
 var highlight := StandardMaterial3D.new()
 var ghost_good := StandardMaterial3D.new()
 var info: Label
@@ -83,8 +83,8 @@ var notice: Label
 var ring := Ring.new()
 var cross: Control
 var help_box: VBoxContainer
-var tests := false
-var hanging := false
+var tests: bool = false
+var hanging: bool = false
 
 
 var grip := preload("res://scripts/hall_grip.gd").new()

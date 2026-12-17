@@ -1,10 +1,10 @@
 extends RefCounted
 
 const Orbit = preload("res://scripts/flight/orbit.gd")
-var mode := ""
-var peak := 0.0
+var mode: String = ""
+var peak: float = 0.0
 
-func toggle(f):
+func toggle(f: FlightSession) -> void:
 	if mode=="Orbit":
 		mode = "Retro"
 	elif mode:
@@ -16,7 +16,7 @@ func toggle(f):
 		mode = "Retro"
 
 # Feed the same limited steering, stage and throttle commands as a pilot.
-func step(f):
+func step(f: FlightSession) -> void:
 	var b: RocketBody = f.rocket
 	var up := b.up()
 	var east := Vector3.FORWARD.cross(up).normalized()

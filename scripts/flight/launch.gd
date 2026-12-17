@@ -20,22 +20,22 @@ var ignition: Button
 var exhaust: Node3D:
 	get:
 		return rocket.engines.values()[0] if not rocket.engines.is_empty() else null
-var stage := 0
-var detached := []
-var ceiling := 0.0
-var peak := 0.0
-var duration := 0.0
-var finished := false
-var success := false
-var distance := 0.0
+var stage: int = 0
+var detached: Array = []
+var ceiling: float = 0.0
+var peak: float = 0.0
+var duration: float = 0.0
+var finished: bool = false
+var success: bool = false
+var distance: float = 0.0
 var stage_info: Label
 var conditions: Label
 @export var separation_impulse := 520.0
 var portrait := preload("res://scenes/pip_cam.tscn").instantiate()
-var debris := []
-var framing := Vector3.ZERO
-var camera_target := Vector3.ZERO
-var throttle_command := 0.0
+var debris: Array = []
+var framing: Vector3 = Vector3.ZERO
+var camera_target: Vector3 = Vector3.ZERO
+var throttle_command: float = 0.0
 var launched := false:
 	set(value):
 		launched = value
@@ -46,10 +46,10 @@ var ground := preload("res://scripts/flight/ground.gd").new()
 var relief := preload("res://scripts/flight/terrain_view.gd").new()
 var mission := preload("res://scripts/flight/mission_menu.gd").new()
 var badge := preload("res://scripts/flight/hatch_badge.gd").new()
-var airborne := false
-var landings := 0
-var splashes := []
-var recent_splashes := []
+var airborne: bool = false
+var landings: int = 0
+var splashes: Array = []
+var recent_splashes: Array = []
 
 
 var camera_rig := preload("res://scripts/flight/flight_camera.gd").new()
@@ -117,12 +117,12 @@ func _ready() -> void:
 
 
 var chart := preload("res://scripts/flight/map.gd").new()
-var guided_design := false
+var guided_design: bool = false
 var pilot := preload("res://scripts/flight/guidance.gd").new()
-var orbit_camera := false
-var angles := Vector2(.51,.21)
-var aim := Vector2(.51,.21)
-var zoom := 1.0
+var orbit_camera: bool = false
+var angles: Vector2 = Vector2(.51,.21)
+var aim: Vector2 = Vector2(.51,.21)
+var zoom: float = 1.0
 
 func _leave_seat() -> void:
 	pilot.mode = ""
@@ -256,7 +256,7 @@ func remaining() -> String:
 	return staging.remaining()
 
 
-func _manual_stage():
+func _manual_stage() -> void:
 	pilot.mode = ""
 	_ignite()
 

@@ -112,7 +112,7 @@ func separate(cuts: Array) -> void:
 	flight.portrait.separation = 1.5
 
 
-func restore_contact(a,b) -> void:
+func restore_contact(a: PhysicsBody3D, b: PhysicsBody3D) -> void:
 	if is_instance_valid(a) and is_instance_valid(b):
 		a.remove_collision_exception_with(b)
 		b.remove_collision_exception_with(a)

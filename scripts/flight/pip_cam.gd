@@ -18,24 +18,24 @@ const POSES = {
 	"NO_FUEL": [1.27,.68,.87,-.25,-.18,.01],
 	"CRASH": [.11,1.34,.41,-.43,.34,-.008]
 }
-var space_time := 0.0
-var orbit_time := 0.0
-var stable := false
-var manual := ""
-var manual_time := 0.0
-var landed := false
-var separation := 0.0
-var hands := []
+var space_time: float = 0.0
+var orbit_time: float = 0.0
+var stable: bool = false
+var manual: String = ""
+var manual_time: float = 0.0
+var landed: bool = false
+var separation: float = 0.0
+var hands: Array = []
 var suit: Node3D
-var mood := "IDLE"
-var held := 0.0
-var time := 0.0
-var spin := 0.0
-var load_g := 1.0
+var mood: String = "IDLE"
+var held: float = 0.0
+var time: float = 0.0
+var spin: float = 0.0
+var load_g: float = 1.0
 var head := Node3D.new()
-var features := []
+var features: Array = []
 var smile := MeshInstance3D.new()
-var crash_time := 0.0
+var crash_time: float = 0.0
 
 
 func _ready() -> void:
@@ -95,7 +95,7 @@ func _ready() -> void:
 	room.add_child(camera)
 
 
-func emote(index: int):
+func emote(index: int) -> void:
 	manual = ["LAUGH","SAD","JOY","ANGRY"][index-1]
 	manual_time = 3.2
 

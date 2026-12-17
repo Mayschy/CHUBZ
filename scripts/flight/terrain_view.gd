@@ -23,17 +23,17 @@ var world: World   # flight world.gd instance: origin and datum
 var shaper := Terrain.new()   # owned by the worker thread
 var levels: Array[MeshInstance3D] = []
 var water := MeshInstance3D.new()
-var scatter := {}
-var anchor := PackedFloat64Array([0.0,R,0.0])
-var frame := Basis()          # columns: e1, up, e2 of the shown anchor
-var centers := {}             # level -> Vector2i of the shown geometry
-var water_center := Vector2(INF,INF)
-var scatter_cell := Vector2i(1<<30,1<<30)
-var scatter_on := false
-var task := -1
-var job := {}
-var builds := 0               # completed swaps, for tests
-var lowest := 0               # finest level drawn; finer ones add nothing from high up
+var scatter: Dictionary = {}
+var anchor: PackedFloat64Array = PackedFloat64Array([0.0,R,0.0])
+var frame: Basis = Basis()          # columns: e1, up, e2 of the shown anchor
+var centers: Dictionary = {}             # level -> Vector2i of the shown geometry
+var water_center: Vector2 = Vector2(INF,INF)
+var scatter_cell: Vector2i = Vector2i(1<<30,1<<30)
+var scatter_on: bool = false
+var task: int = -1
+var job: Dictionary = {}
+var builds: int = 0               # completed swaps, for tests
+var lowest: int = 0               # finest level drawn; finer ones add nothing from high up
 
 
 func _ready() -> void:
