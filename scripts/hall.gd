@@ -22,8 +22,8 @@ const ATTACHED_LAYER := 2
 const FREE_LAYER := 4
 const RAIL_LAYER := 16
 const GANTRY_LAYER := 32
-const RADIAL := ["lamp","fin","wing","brace","ejector"]
-const THICKNESS := {"lamp":.216,"fin":.184,"wing":.184,"brace":.246,"ejector":.246}
+const RADIAL := ["lamp","fin","wing","brace","ejector","ladder","leg"]
+const THICKNESS := {"ladder":.38,"leg":.40,"lamp":.216,"fin":.184,"wing":.184,"brace":.246,"ejector":.246}
 const ROWS := [["engine","heavy","tank","wide","adapter"],["capsule","chute","shield","ring","wide_ring"],
 	["brace","ejector","fin","wing","lamp"]]
 const ROW_Z := [-14.0,-22.0,-29.5]
@@ -50,6 +50,7 @@ var player = preload("res://scripts/hall_player.gd").new()
 var gantry := Gantry.new()
 var hook := AnimatableBody3D.new()
 var rocket := RigidBody3D.new()
+var rig := preload("res://scripts/parts/hardware.gd").new()
 var joint: PinJoint3D
 var hook_y := 12.0
 var hook_goal := 12.0
@@ -164,7 +165,7 @@ func build_collisions() -> void:
 	body.name = "Floor"
 	body.collision_layer = FLOOR_LAYER
 	add_child(body)
-	solid(body,Vector3(0,-.5,0),Vector3(80,1,80))
+	solid(body,Vector3(0,-3,0),Vector3(80,6,80))
 	for side in [-1,1]:
 		solid(body,Vector3(side * (INNER + .5),26,0),Vector3(1,52,80))
 		solid(body,Vector3(0,26,side * (INNER + .5)),Vector3(80,52,1))
@@ -248,11 +249,15 @@ func build_dressing() -> void:
 	frame.albedo_color = Color("#2c3c46")
 	frame.metallic = .5
 	frame.roughness = .45
+	var supports := StaticBody3D.new()
+	supports.collision_layer = FLOOR_LAYER
+	add_child(supports)
 	for r in ROWS.size():
 		for i in ROWS[r].size():
 			for copy in 2:
 				var x := slot_x(i,copy)
 				var size := Vector3(5.2,.16,5.2) if r < 2 else Vector3(4.2,.16,4.2)
+				solid(supports,Vector3(x,.1475,ROW_Z[r]),Vector3(size.x,.295,size.z))
 				for k in 5:
 					var plank := MeshInstance3D.new()
 					var pm := BoxMesh.new()
@@ -441,7 +446,7 @@ func build_crane() -> void:
 	# the hanging rocket body
 	rocket.collision_layer = ATTACHED_LAYER
 	rocket.collision_mask = FLOOR_LAYER | FREE_LAYER | GANTRY_LAYER
-	rocket.angular_damp = .9
+	rocket.continuous_cd = true
 	rocket.linear_damp = .25
 	rocket.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	rocket.can_sleep = false
@@ -555,6 +560,7 @@ func index_of(uid: int) -> int:
 
 ## Rebuild the hanging rocket from Workshop.layout. `reset` puts it straight under the hook.
 func rebuild(reset := false) -> void:
+	rig.legs.clear()
 	var loose := sanitize()
 	for child in rocket.get_children():
 		rocket.remove_child(child)
@@ -583,6 +589,8 @@ func rebuild(reset := false) -> void:
 		var model := part.model.instantiate() as Node3D
 		model.scale = Vector3.ONE * K
 		holder.add_child(model)
+		rig.dress(model,entry,Workshop.layout)
+		if entry.id=="leg": rig.install(rocket,model,holder.transform,K,entry)
 		SetDressing.lights(model,part.id)
 		rocket.add_child(holder)
 		var collider := CollisionShape3D.new()
@@ -594,7 +602,10 @@ func rebuild(reset := false) -> void:
 		var wet := part.dry_mass + part.propellant
 		mass += wet
 		moment += local * wet
-	rocket.mass = clampf(mass / 20.0,15.0,800.0)
+	rocket.mass = mass
+	var load_factor := sqrt(mass/1500.)
+	rocket.angular_damp = minf(6.,1.35+1.25*load_factor)
+	rocket.linear_damp = minf(2.,.36+.44*load_factor)
 	rocket.center_of_mass = moment / mass
 	rocket.collision_layer = ATTACHED_LAYER
 	if reset or rocket.freeze or cap.uid != last_capsule:
@@ -681,10 +692,10 @@ func spawn_part(id: String,base: Vector3) -> RigidBody3D:
 	var part: RocketPart = Workshop.CATALOG[id]
 	var body := RigidBody3D.new()
 	body.collision_layer = FREE_LAYER
-	body.collision_mask = FLOOR_LAYER | ATTACHED_LAYER | FREE_LAYER | RAIL_LAYER | GANTRY_LAYER
+	body.collision_mask = FLOOR_LAYER | ATTACHED_LAYER | FREE_LAYER | RAIL_LAYER | GANTRY_LAYER | 8
 	body.axis_lock_angular_x = true
 	body.axis_lock_angular_z = true
-	body.mass = maxf(part.dry_mass / 10.0,2.0)
+	body.mass = part.dry_mass+part.propellant
 	body.linear_damp = 1.2
 	body.angular_damp = 6.0
 	body.continuous_cd = true
@@ -809,7 +820,7 @@ func begin_carry(body: RigidBody3D,hit := Vector3.INF) -> void:
 	carried = body
 	body.gravity_scale = 0.0
 	body.linear_velocity = Vector3.ZERO
-	body.collision_mask = FLOOR_LAYER
+	body.collision_mask = FLOOR_LAYER | FREE_LAYER | ATTACHED_LAYER | GANTRY_LAYER | RAIL_LAYER | 8
 	contacts = surface_contacts(body,hit) if hit.is_finite() else [Vector3.ZERO,Vector3.ZERO]
 	grip_yaw = body.rotation.y-player.rotation.y
 	carry_distance = 1.85
@@ -826,7 +837,7 @@ func end_carry() -> void:
 	carried = null
 	ghost.visible = false
 	body.gravity_scale = 1.0
-	body.collision_mask = FLOOR_LAYER | ATTACHED_LAYER | FREE_LAYER | RAIL_LAYER | GANTRY_LAYER
+	body.collision_mask = FLOOR_LAYER | ATTACHED_LAYER | FREE_LAYER | RAIL_LAYER | GANTRY_LAYER | 8
 	var hit := best_snap(body)
 	if not hit.is_empty():
 		attach(body,hit)
@@ -939,15 +950,15 @@ func detach(uid: int) -> bool:
 
 
 static func pull_velocity(offset: Vector3, mass_kg: float) -> Vector3:
-	var effort := clampf(sqrt(mass_kg/55.0),0,1)
-	return (offset*lerpf(16,10,effort)).limit_length(lerpf(46,27,effort))
+	var effort := clampf(sqrt(mass_kg/1500.0),0,1)
+	return (offset*lerpf(16,10,effort)).limit_length(lerpf(22,10,effort))
 
 func carry_step(dt: float) -> void:
 	if not carried:
 		return
 	var camera: Camera3D = player.camera
 	var part: RocketPart = Workshop.CATALOG[carried.get_meta("id")]
-	var effort := clampf(sqrt(carried.mass/55.0),0,1)
+	var effort := clampf(sqrt(carried.mass/1500.0),0,1)
 	var yaw := wrapf(player.rotation.y+grip_yaw-carried.rotation.y,-PI,PI)
 	var rate := lerpf(23,13,effort)
 	var spin := lerpf(carried.angular_velocity.y,clampf(yaw*10,-6,6),1-exp(-rate*dt))
@@ -988,9 +999,11 @@ func show_ghost(id: String,hit: Dictionary) -> void:
 
 func rescue_lost_parts() -> void:
 	for body in free_parts.get_children():
-		if body == carried:
-			continue
-		if body.global_position.y < -1.5 or absf(body.global_position.x) > 40 or absf(body.global_position.z) > 40:
+		var floor_y: float = Workshop.CATALOG[body.get_meta("id")].height*K*.5
+		if body.global_position.y<floor_y-.035:
+			body.global_position.y = floor_y+.005
+			body.linear_velocity.y = maxf(0,body.linear_velocity.y)
+		if absf(body.global_position.x) > 40 or absf(body.global_position.z) > 40:
 			body.global_position = body.get_meta("home") + Vector3(0,3,0)
 			body.linear_velocity = Vector3.ZERO
 
@@ -1059,7 +1072,12 @@ func crane_step(delta: float) -> void:
 	for i in 2:
 		var pressed := dir*(i*2-1)>0
 		switches[i].position.z = move_toward(switches[i].position.z,.378 if pressed else .41,delta*.48)
-	hook_y = move_toward(hook_y,hook_goal,CRANE_SPEED * delta)
+	var speed := CRANE_SPEED
+	if hanging:
+		# A drum under load slows down. Never drive the sling through the slab.
+		speed *= clampf(1.09/sqrt(1.+rocket.mass/2400.),.42,1.)
+		hook_goal = minf(HOOK_MAX,maxf(hook_goal,maxf(needed_hook()-1.14,SLING-rig.lowest_y()+.06)))
+	hook_y = move_toward(hook_y,hook_goal,speed * delta)
 	readout.text = "HOIST   /   %04.1f m" % hook_y
 	hook.position = Vector3(0,hook_y,0)
 
@@ -1086,6 +1104,8 @@ func _input(event: InputEvent) -> void:
 		elif event.keycode == KEY_E and not console_open and near_console() and not on_gantry():
 			open_console()
 			get_viewport().set_input_as_handled()
+		elif event.keycode==KEY_N and not console_open and player.active:
+			toggle_legs()
 		elif event.keycode == KEY_L and not console_open:
 			Workshop.toggle_lights()
 		elif event.keycode in [KEY_R,KEY_T] and carried and player.active:
@@ -1168,6 +1188,15 @@ func hold_step(delta: float) -> void:
 		detach(uid)
 
 
+func toggle_legs() -> void:
+	if rig.legs.is_empty():
+		show_notice("Attach landing legs to a tank first")
+		return
+	var down := not bool(rig.legs[0].row.get("deployed",false))
+	for leg in rig.legs: leg.row.deployed = down
+	show_notice("Landing legs extending" if down else "Landing legs folding")
+
+
 func near_console() -> bool:
 	return Vector2(player.position.x - CONSOLE.x,player.position.z - CONSOLE.z).length() < 4.5
 
@@ -1177,6 +1206,7 @@ func _physics_process(delta: float) -> void:
 		carry_step(delta)
 		hold_step(delta)
 		tow_step()
+	rig.step(delta)
 	crane_step(delta)
 	gantry_step(delta)
 	rescue_lost_parts()
@@ -1196,6 +1226,8 @@ func _process(delta: float) -> void:
 			line = "E  order parts"
 		elif near_console() and not on_gantry():
 			line = "E  open the console"
+		elif player.reachable_ladder():
+			line = "W / S  climb ladder     Space  jump off"
 		elif near_panel():
 			line = "CRANE   hold Q lower  /  E raise     hook %.1f m" % hook_y
 		elif on_gantry():
@@ -1282,7 +1314,7 @@ func build_hud() -> void:
 	help_box = VBoxContainer.new()
 	help_box.position = Vector2(24,1040)
 	root.add_child(help_box)
-	var help := SetDressing.label(help_box,"WASD move   Shift run   Space jump   LMB hold: grab / pull stair   R turn  T flip  Wheel: distance   RMB hold: detach   Q/E: crane or stair   E: terminals   1-4: emotions   Esc: menu",20)
+	var help := SetDressing.label(help_box,"WASD move   Shift run   Space jump   LMB hold: grab / pull stair   R turn  T flip  Wheel: distance   RMB hold: detach   Q/E: crane or stair   E: terminals   N legs  1-4 emotions  Esc menu",20)
 	help.add_theme_color_override("font_outline_color",Color.BLACK)
 	help.add_theme_constant_override("outline_size",5)
 

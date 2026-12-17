@@ -9,6 +9,8 @@ func toggle_lights() -> void:
 
 
 const CATALOG = {
+	"ladder":preload("res://data/parts/ladder.tres"),
+	"leg":preload("res://data/parts/leg.tres"),
 	"lamp":preload("res://data/parts/lamp.tres"),
 	"engine":RocketStack.ENGINE,"tank":RocketStack.TANK,"capsule":RocketStack.CAPSULE,
 	"heavy":preload("res://data/parts/heavy.tres"),

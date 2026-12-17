@@ -4,7 +4,7 @@ const DESK := Vector3(-10,0,15)
 const DROP := Vector3(-15,0,15)
 const SHEET := preload("res://assets/order_sheet.png")
 const ITEMS := ["capsule","chute","shield","lamp","adapter",
-	"tank","wide","engine","heavy","ring","wide_ring","brace","ejector","fin","wing"]
+	"tank","wide","engine","heavy","ring","wide_ring","brace","ejector","fin","wing","ladder","leg"]
 var hall
 var ui := CanvasLayer.new()
 var status: Label
@@ -42,12 +42,12 @@ func pipe():
 	beacon.emission_enabled = true
 	beacon.emission = Color("#54e2c3")
 	beacon.albedo_color = beacon.emission
-	cylinder(2.46,2.46,39,26,steel,false)
+	cylinder(2.46,2.46,38.85,26.075,steel,false)
 	for y in range(9,45,6):
-		cylinder(2.55,2.55,.18,y,rim)
+		cylinder(2.55,2.55,.18,y,rim,false)
 	cylinder(2.63,2.46,1.1,6.1,rim,false)
 	cylinder(2.69,2.69,.2,5.55,steel,false)
-	cylinder(2.64,2.64,.09,5.7,beacon,false)
+	cylinder(2.665,2.665,.09,5.73,beacon,false)
 	cylinder(2.73,2.73,.12,5.37,rim,false)
 	var lip := MeshInstance3D.new()
 	var torus := TorusMesh.new()
@@ -60,7 +60,7 @@ func pipe():
 	var throat := StandardMaterial3D.new()
 	throat.albedo_color = Color("#060f19")
 	throat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	cylinder(2.46,2.46,5.6,8.16,throat,false)
+	cylinder(2.395,2.395,5.6,8.16,throat,false)
 	cylinder(2.46,2.46,.1,11,throat)
 	for n in 16:
 		var lock := MeshInstance3D.new()
@@ -210,7 +210,7 @@ func build_catalog():
 	SetDressing.label(header,"Parts counter",40).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	SetDressing.button(header,"   Close   [ Esc ]   ",hall.close_console)
 	var grid := GridContainer.new()
-	grid.columns = 5
+	grid.columns = 6
 	grid.add_theme_constant_override("h_separation",15)
 	grid.add_theme_constant_override("v_separation",15)
 	rows.add_child(grid)
@@ -228,7 +228,7 @@ func build_catalog():
 		var tile := AtlasTexture.new()
 		tile.atlas = SHEET
 		var n := ids.find(id)
-		tile.region = Rect2(n%5*320,floori(n/5.)*200,320,200)
+		tile.region = Rect2(n%6*320,floori(n/6.)*200,320,200)
 		card.icon = tile
 		card.expand_icon = true
 		card.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER

@@ -5,6 +5,7 @@ const CAPSULE = preload("res://data/parts/capsule.tres")
 const TANK = preload("res://data/parts/tank.tres")
 const ENGINE = preload("res://data/parts/engine.tres")
 
+var hardware := preload("res://scripts/parts/hardware.gd").new()
 var parts: Array[RocketPart] = []
 var turns: Array[float] = []
 var entries := []
@@ -72,7 +73,11 @@ func assemble(parent: Node3D, collidable: bool) -> void:
 			model.set_meta("part_uid",entries[index].uid)
 		if not turns.is_empty():
 			model.basis = RocketPart.orientation(entries[index])
+		if not entries.is_empty():
+			hardware.dress(model,entries[index],entries)
 		parent.add_child(model)
+		if collidable and part.id=="leg":
+			hardware.install(parent,model,model.transform,1.,entries[index])
 		SetDressing.lights(model,part.id)
 		if collidable:
 			var shape := CylinderShape3D.new()

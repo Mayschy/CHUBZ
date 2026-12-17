@@ -8,6 +8,13 @@ var world := preload("res://scripts/flight/world.gd").new()
 var residual := Vector3.ZERO
 var proper_g := 0.0
 
+var gear_down := false
+
+func toggle_legs() -> void:
+	gear_down = not gear_down
+	for row in stack.entries:
+		if row.id=="leg": row.deployed = gear_down
+
 func altitude() -> float:
 	return world.altitude(position)
 
@@ -37,6 +44,7 @@ func configure(design: RocketStack) -> void:
 	gravity_scale = 0
 	max_contacts_reported = 8
 	stack = design
+	gear_down = stack.entries.any(func(row): return row.get("deployed",false))
 	priority = stack.entries.any(func(row): return row.get("bottom_first",false))
 	fuel = stack.fuel_capacity
 	if priority:
@@ -151,6 +159,10 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 
 func _physics_process(_delta: float) -> void:
+	if not stack.hardware.legs.is_empty():
+		stack.hardware.step(_delta)
+		if freeze and not broken:
+			position.y = .02-stack.hardware.lowest_y()
 	# Set Jolt mass properties outside its integration callback.
 	_update_mass()
 

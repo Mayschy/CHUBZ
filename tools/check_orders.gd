@@ -27,11 +27,11 @@ func run():
 	key(KEY_E)
 	check(orders.ui.visible and not hall.player.active,"E opens the parts counter")
 	var cards = orders.ui.find_children("*","Button",true,false)
-	check(cards.size()==16 and cards[1].icon!=null,"15 catalog cards with icons")
+	check(cards.size()==18 and cards[1].icon!=null,"17 catalog cards with icons")
 	key(KEY_ESCAPE)
 	check(not orders.ui.visible and hall.player.active and not paused,"Esc restores hall input")
 	key(KEY_E)
-	if cards.size()==16:
+	if cards.size()==18:
 		cards[7].pressed.emit()
 	check(not orders.ui.visible and hall.free_count()==30,"Reservoir order closes menu before dispatch")
 	for i in 33: await physics_frame

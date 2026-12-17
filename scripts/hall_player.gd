@@ -23,6 +23,9 @@ var phase := 0.0
 var head := Node3D.new()
 var camera := Camera3D.new()
 var active := true
+var hall_mode := true
+var climbing := false
+var ladder_cooldown := 0.0
 var look_x := 0.0
 var forced_move := Vector2.ZERO   # test hook: replaces keyboard input when non-zero
 var forced_jump := false
@@ -30,7 +33,7 @@ var forced_jump := false
 
 func _ready() -> void:
 	collision_layer = 8
-	collision_mask = 1 | 2 | 16 | 32
+	collision_mask = 1 | 2 | 4 | 16 | 32
 	floor_max_angle = deg_to_rad(52)
 	floor_constant_speed = true
 	floor_block_on_wall = false
@@ -116,10 +119,10 @@ func _process(dt: float):
 	mood_time = maxf(0,mood_time-dt)
 	if mood_time<=0: emotion = 0
 	var speed := Vector2(velocity.x,velocity.z).length()
-	var step := minf(1,speed/WALK) if is_on_floor() else 0.0
+	var step := minf(1,speed/WALK) if is_on_floor() else minf(1,absf(velocity.y)*.5) if climbing else 0.0
 	phase = fmod(phase+dt*(6+speed*1.12),TAU)
 	var hall := get_parent()
-	var pulling: bool = hall.carried!=null or hall.towing
+	var pulling: bool = hall_mode and (hall.carried!=null or hall.towing)
 	var weight := 1-exp(-14*dt)
 	var bounce := absf(sin(phase))*step*.065
 	var joy := float(emotion==3)*absf(sin(mood_time*6))
@@ -218,8 +221,35 @@ func direction() -> Vector2:
 	return d.limit_length(1.0)
 
 
+# Measure in the local frame so the same rungs work at both workshop and pad scale.
+func reachable_ladder() -> Node3D:
+	if ladder_cooldown>0 or not active: return null
+	var torso := global_position+global_basis.y*.86
+	for rail in get_tree().get_nodes_in_group("chubz_ladder"):
+		if not rail.is_inside_tree() or not rail.is_visible_in_tree(): continue
+		var point: Vector3 = rail.to_local(torso)
+		if point.x<0 or point.x>.59 or absf(point.z)>.34 or absf(point.y)>.92: continue
+		if global_basis.z.normalized().dot(rail.global_basis.x.normalized())>.35:
+			return rail
+	return null
+
+
 func _physics_process(delta: float) -> void:
 	var d := direction()
+	var unit := 1.0 if hall_mode else .5
+	ladder_cooldown = maxf(0,ladder_cooldown-delta)
+	var jump := active and (Input.is_physical_key_pressed(KEY_SPACE) or forced_jump)
+	var rail := reachable_ladder() if climbing or d.y!=0 else null
+	if rail and absf(d.x)<.5 and not jump:
+		climbing = true
+		var outward := rail.global_basis.x.normalized()
+		velocity = -d.y*Vector3.UP*3.4*unit-outward*.6*unit
+		move_and_slide()
+		return
+	if climbing:
+		climbing = false
+		ladder_cooldown = .28
+		if jump: velocity = global_basis.z*3.0+Vector3.UP*JUMP*unit
 	var run := active and Input.is_physical_key_pressed(KEY_SHIFT)
 	var wish := (transform.basis * Vector3(d.x,0,d.y)) * (RUN if run else WALK)
 	var flat := Vector2(velocity.x,velocity.z)
@@ -232,12 +262,12 @@ func _physics_process(delta: float) -> void:
 	if is_on_floor():
 		velocity.y = 0.0
 		if active and (Input.is_physical_key_pressed(KEY_SPACE) or forced_jump):
-			velocity.y = JUMP
+			velocity.y = JUMP*unit
 	else:
-		velocity.y = maxf(velocity.y - GRAVITY * delta,-45.0)
+		velocity.y = maxf(velocity.y - GRAVITY * unit * delta,-45.0)
 	move_and_slide()
 	# Never leave the building: if something goes wrong, go back to the spawn point.
-	if position.y < -3.0:
+	if hall_mode and position.y < -3.0:
 		respawn()
 
 
