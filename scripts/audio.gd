@@ -7,12 +7,38 @@ const SCORES := {
 	"hall": [.29, [62,0,66,69, 71,69,0,64, 66,0,64,62, 0,57,59,61,
 		62,66,0,71, 74,0,73,71, 69,64,66,0, 0,0,57,61,
 		62,0,66,69, 76,74,0,71, 69,0,66,64, 66,0,64,61,
-		59,62,0,66, 69,0,66,62, 64,61,57,0, 62,0,0,0]],
-	"flight": [0.28, [50,57,62,69,66,57,64,69, 52,59,64,71,67,59,66,71,
-		55,62,67,74,71,62,69,74, 57,64,69,76,73,64,71,76]],
-	"space": [0.92, [38,57,66,76,69,62,57,69, 35,54,62,73,66,59,54,66,
-		31,50,59,69,62,55,50,62, 33,52,61,71,64,57,52,64]]
+		59,62,0,66, 69,0,66,62, 64,61,57,0, 62,0,0,0]]
 }
+
+# Scale degrees in D major. Each row is an eight-bar section, moving
+# between the major tonic, relative minor and the suspended dominant.
+const SCALE := [0,2,4,5,7,9,11]
+const CHANGES := [
+	[0,0,3,4,5,2,3,4], [0,4,5,3,1,5,3,4],
+	[5,3,0,4,5,1,2,2], [5,4,3,2,1,3,4,4],
+	[3,3,0,0,1,1,5,4], [3,0,4,5,3,1,4,4],
+	[0,2,3,1,5,4,3,4], [0,3,5,4,1,4,0,0],
+	[1,5,0,3,1,2,5,5], [5,2,3,0,1,5,4,4],
+	[3,4,5,2,3,4,0,5], [1,3,4,0,3,4,0,0]
+]
+# Two-bar melodic gestures relative to the chord. A dash (-1) is a rest.
+const THEMES := [
+	[2,-1,-1,4, 7,-1,8,-1, 7,-1,4,-1, 2,-1,-1,-1],
+	[-1,4,7,8, 9,-1,7,-1, 4,-1,5,4, 2,-1,0,-1],
+	[7,-1,-1,-1, 4,-1,2,1, 0,-1,-1,2, 4,-1,-1,5],
+	[4,2,-1,0, -1,2,4,-1, 7,8,9,-1, 8,7,-1,-1],
+	[-1,-1,9,-1, 8,-1,-1,7, -1,-1,4,-1, -1,-1,-1,-1],
+	[0,-1,2,4, -1,5,-1,4, 2,1,0,-1, -1,4,2,-1]
+]
+const FIGURES := [
+	[0,-1,4,7,-1,2,4,-1], [0,4,7,9,8,7,4,2],
+	[-1,7,-1,4,2,-1,4,-1], [7,4,2,4,0,2,4,7]
+]
+# 0 = sustained, 1 = pulse, 2 = full, 3 = breakdown.
+const ARRANGEMENT := [1,2,0,1,3,2,1,2,3,0,2,1]
+var flight_tick := 0
+var plucks: Array[AudioStreamPlayer]
+var brushes: Array[AudioStreamPlayer]
 
 var music := 22.0
 var effects := 70.0
@@ -44,7 +70,9 @@ var muted_driver := AudioServer.get_driver_name() == "Dummy"
 func _ready():
 	random.seed = 8962
 	melody = bank("keys",2.5,12)
-	chord = bank("pad",4.0,12)
+	chord = bank("pad",4.0,18)
+	plucks = bank("pluck",1.3,12)
+	brushes = bank("brush",.22,3)
 	hum = voice("hum",3.0)
 	roar = voice("roar",4.0)
 	scrape = voice("scrape",1.3)
@@ -117,6 +145,11 @@ func voice(kind: String, seconds: float) -> AudioStreamPlayer:
 				amplitude = (.5*sin(phase*261.63)+.18*sin(phase*524.2)*exp(-4*t)+.06*sin(phase*788))*exp(-2.6*t)
 			"pad":
 				amplitude = (.27*sin(phase*261.3)+.27*sin(phase*262.0)+.07*sin(phase*523))*pow(sin(PI*t/seconds),2)
+			"pluck":
+				var string := phase*261.63
+				amplitude = (.43*sin(string+.9*sin(2*string)*exp(-9*t))+.1*sin(3*string))*exp(-5*t)
+			"brush":
+				amplitude = (.64*(noise-mid)+.21*sin(phase*740))*exp(-27*t)
 			"hum":
 				amplitude = .09*sin(phase*60)+.045*sin(phase*121)+1.4*body+.24*air
 			"roar","ignition":
@@ -171,7 +204,7 @@ func voice(kind: String, seconds: float) -> AudioStreamPlayer:
 
 func level(player: AudioStreamPlayer, gain: float):
 	gains[player] = gain
-	var volume := music if voices[player] in ["keys","pad"] else effects
+	var volume := music if voices[player] in ["keys","pad","pluck","brush"] else effects
 	player.volume_linear = gain*volume*.01
 
 
@@ -200,36 +233,76 @@ func note(pool: Array[AudioStreamPlayer], midi: int, gain: float):
 		player.play()
 
 
+func pitch(degree: int) -> int:
+	return 50 + 12*floori(degree/7.0) + SCALE[degree%7]
+
+
+func flight_score():
+	# Continue the same harmony through the atmosphere boundary. Space
+	# stretches the pulse and replaces the rhythm section with slow swells.
+	var space := mode=="space"
+	var step := flight_tick%8
+	var bar := (flight_tick>>3)%8
+	var section := (flight_tick>>6)%CHANGES.size()
+	var cycle := floori(flight_tick/(64.0*CHANGES.size()))
+	var root: int = CHANGES[section][bar]
+	var texture: int = ARRANGEMENT[(section+cycle)%ARRANGEMENT.size()]
+	var answer: int = [0,1,0,3][bar>>1]
+	var theme := (section+cycle+answer)%THEMES.size()
+	var tune: int = THEMES[theme][flight_tick%16]
+	var figure: int = FIGURES[(section+cycle+(bar>>2))%FIGURES.size()][step]
+	flight_tick += 1
+	next_note += .54 if space else .28
+
+	# Fold the pad into a close voicing, keeping common notes between bars.
+	if step==0:
+		for interval in [0,2,4]:
+			note(chord,pitch((root+interval)%7),.12 if space else .087)
+		if texture!=3:
+			note(melody,pitch(root)-12,.105)
+	if space:
+		if step==4:
+			note(chord,pitch(root+4),.13)
+			note(chord,pitch(root+8),.085)
+		if figure>=0 and step in [2,6]:
+			note(plucks,pitch(root+figure),.069)
+	elif texture in [1,2]:
+		if figure>=0:
+			note(plucks,pitch(root+figure),.094 if step%2==0 else .069)
+		if step==4 or (texture==2 and step==7 and bar%2==0):
+			note(plucks,pitch(root+4)-12,.105)
+		if texture==2 and (step%2==1 or (bar==7 and step>=4)):
+			note(brushes,55 if step in [3,7] else 62,.05 if step==3 else .028)
+	if tune>=0 and (texture!=3 or bar%4<2):
+		var degree := root+tune+(7 if root<3 else 0)
+		var lead := pitch(degree)
+		note(melody,lead,.134 if step%2==0 else .102)
+		if texture==2 and bar>=4 and step%4==0:
+			note(melody,pitch(degree-2),.061)
+
+
 func score(dt: float):
 	next_note -= dt
 	if next_note>0:
 		return
+	if mode!="hall":
+		next_note = maxf(next_note,-.08)
+		flight_score()
+		return
 	var phrase: Array = SCORES[mode]
 	var tones: Array = phrase[1]
 	next_note = phrase[0]
-	if mode=="hall":
-		# Two answering phrases over a lightly swung bass and offbeat chords.
-		var root: int = [50,47,43,45,50,42,43,45][beat>>3]
-		next_note *= 1.12 if beat%2==0 else .88
-		if beat%8==0:
-			note(chord,root,.118)
-			note(chord,root+7,.088)
-		if beat%4==0: note(melody,root-12 if beat%8==0 else root-5,.118)
-		if beat%8 in [3,6]:
-			note(melody,root+7,.051)
-			note(melody,root+12,.038)
-		if tones[beat]>0: note(melody,tones[beat],.117 if beat%2==0 else .094)
-		beat = (beat+1)%tones.size()
-		return
+	# Two answering phrases over a lightly swung bass and offbeat chords.
+	var root: int = [50,47,43,45,50,42,43,45][beat>>3]
+	next_note *= 1.12 if beat%2==0 else .88
 	if beat%8==0:
-		note(chord,tones[beat],.17)
-		note(chord,tones[beat]+7,.17)
-	if mode=="space":
-		note(chord,tones[beat],.17)
-		if beat%4==3:
-			note(melody,tones[beat],.075)
-	elif beat%8!=7:
-		note(melody,tones[beat],.135)
+		note(chord,root,.118)
+		note(chord,root+7,.088)
+	if beat%4==0: note(melody,root-12 if beat%8==0 else root-5,.118)
+	if beat%8 in [3,6]:
+		note(melody,root+7,.051)
+		note(melody,root+12,.038)
+	if tones[beat]>0: note(melody,tones[beat],.117 if beat%2==0 else .094)
 	beat = (beat+1)%tones.size()
 
 
@@ -253,8 +326,9 @@ func _process(dt: float):
 	elif flight:
 		current = "space" if scene.rocket.altitude()>=scene.world.top else "flight"
 	if current!=mode:
+		if mode in ["","hall"] or current in ["","hall"]:
+			next_note = 0
 		mode = current
-		next_note = 0
 		beat = 0
 	if current:
 		score(dt)
