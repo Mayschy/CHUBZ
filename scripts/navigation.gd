@@ -6,7 +6,6 @@ const MENU := "res://scenes/menu.tscn"
 const PAD := "res://scenes/launch.tscn"
 const HANGAR := "res://scenes/hangar.tscn"
 const HALL := "res://scenes/hall.tscn"
-var config_path := "user://visual_test.cfg" if "--visual-test" in OS.get_cmdline_user_args() else "user://graphics.cfg"
 const TIMES := ["Dawn", "Day", "Sunset", "Night"]
 const RESOLUTIONS := [Vector2i(1280,720), Vector2i(1600,900), Vector2i(1920,1080), Vector2i(2560,1440), Vector2i(3840,2160)]
 const LIMITS := [0,30,60,90,120,144,165,240]
@@ -20,6 +19,8 @@ const QUALITY := {
 	"gi": [false,false,false,true], "fog": [false,false,false,true],
 	"bloom": [false,true,true,true]
 }
+
+var config_path := "user://visual_test.cfg" if "--visual-test" in OS.get_cmdline_user_args() else "user://graphics.cfg"
 
 var options := {"sensitivity":1,"invert":false,"resolution":0,"fullscreen":false,"vsync":true,"fps":0}
 var time_index: int = 1

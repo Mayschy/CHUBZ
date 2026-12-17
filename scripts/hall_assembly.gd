@@ -4,11 +4,10 @@ extends Node
 signal notice_requested(text: String, tint: Color)
 signal selection_requested(index: int)
 
-var hall: HallSession
-
-
 const RADIAL := ["lamp","fin","wing","brace","ejector","ladder","leg"]
 const THICKNESS := {"ladder":.38,"leg":.40,"lamp":.216,"fin":.184,"wing":.184,"brace":.246,"ejector":.246}
+var hall: HallSession
+
 var joint: PinJoint3D
 var hold_time: float = 0.0
 var hold_ready: bool = false

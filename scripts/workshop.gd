@@ -1,12 +1,6 @@
 extends Node
 
-var lights: bool = false
 signal lighting(enabled: bool)
-
-func toggle_lights() -> void:
-	lights = not lights
-	lighting.emit(lights)
-
 
 const CATALOG = {
 	"ladder":preload("res://data/parts/ladder.tres"),
@@ -26,10 +20,17 @@ const CATALOG = {
 	"shield":preload("res://data/parts/shield.tres"),
 }
 const SAVE := "user://workshop.json"
+var lights: bool = false
+
 var serial: int = 0
 var stages: int = 1
 var layout := [item("engine",Vector3(0,.5,0)),item("tank",Vector3(0,1.9,0)),
 	item("capsule",Vector3(0,3.42,0))]
+
+
+func toggle_lights() -> void:
+	lights = not lights
+	lighting.emit(lights)
 
 
 func item(id: String,pos: Vector3,turn := 0.0) -> Dictionary:
@@ -221,6 +222,7 @@ func decode(raw: String) -> bool:
 	layout = parsed
 	stages = count
 	return true
+
 
 func _ready() -> void:
 	if "--verify-return" in OS.get_cmdline_user_args():

@@ -3,9 +3,10 @@ extends CanvasLayer
 ## splashdown or a crash. Tab (or a click) unfolds the result and the ways home;
 ## ignoring it is fine: the flight keeps going.
 
+signal relaunch_requested
+
 const Telemetry = preload("res://scripts/flight/telemetry.gd")
 var telemetry: Telemetry
-signal relaunch_requested
 var tab: Button
 var card: PanelContainer
 var heading: Label

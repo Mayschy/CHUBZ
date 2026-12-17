@@ -2,6 +2,8 @@ extends CharacterBody3D
 ## First-person Chubz. Movement is deliberately a little loose (smoothed
 ## acceleration, slow turning of momentum) but bounded and stable.
 
+const Grip = preload("res://scripts/hall_grip.gd")
+const World = preload("res://scripts/flight/world.gd")
 const PIP = preload("res://assets/models/pip.glb")
 const CLIMB_SPEED := 3.4
 const SWIM_SPEED := 1.85
@@ -26,10 +28,8 @@ var phase: float = 0.0
 var head := Node3D.new()
 var camera := Camera3D.new()
 var active: bool = true
-const Grip = preload("res://scripts/hall_grip.gd")
 var grip: Grip
 var hall_mode: bool = true
-const World = preload("res://scripts/flight/world.gd")
 var lake_world: World
 var swimming: bool = false
 var climbing: bool = false
@@ -119,9 +119,11 @@ func _ready() -> void:
 		suit.add_child(bead)
 		lips.append(bead)
 
+
 func emote(index: int) -> void:
 	emotion = index
 	mood_time = 3.2
+
 
 func _process(dt: float) -> void:
 	mood_time = maxf(0,mood_time-dt)
@@ -204,6 +206,7 @@ func _process(dt: float) -> void:
 		mesh.scale = mesh.scale.lerp(target,weight)
 		mesh.position = mesh.position.lerp(pos,weight)
 		mesh.rotation.z = lerpf(mesh.rotation.z,roll,weight)
+
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not active or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:

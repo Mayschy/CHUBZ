@@ -15,17 +15,6 @@ var proper_g: float = 0.0
 
 var gear_down: bool = false
 
-func toggle_legs() -> void:
-	gear_down = not gear_down
-	for row in stack.entries:
-		if row.id=="leg": row.deployed = gear_down
-
-func altitude() -> float:
-	return world.altitude(position)
-
-func up() -> Vector3:
-	return world.up(position)
-
 var broken: bool = false
 var incoming: Vector3 = Vector3.ZERO
 var incoming_spin: Vector3 = Vector3.ZERO
@@ -46,6 +35,20 @@ var delivered_thrust: float = 0.0
 var wet: float = 0.0                # submerged volume fraction
 var splash: float = 0.0             # entry speed of the latest splash, consumed by the flight scene
 var shaper := Terrain.main()
+
+
+func toggle_legs() -> void:
+	gear_down = not gear_down
+	for row in stack.entries:
+		if row.id=="leg": row.deployed = gear_down
+
+
+func altitude() -> float:
+	return world.altitude(position)
+
+
+func up() -> Vector3:
+	return world.up(position)
 
 
 func configure(design: RocketStack) -> void:
@@ -259,7 +262,6 @@ func active_count() -> int:
 		if fuel>0 and stack.entries[i].get("active",false) and stack.entries[i].limit>0:
 			count += 1
 	return count
-
 
 
 func write_telemetry(t: Telemetry, flying: bool) -> void:

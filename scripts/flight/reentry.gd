@@ -25,13 +25,14 @@ var wake: Vector3 = Vector3.ZERO
 var flux: float = 0.0
 
 
+var vertical: Vector3 = Vector3.UP
+var braking: Vector3 = Vector3.ZERO
+
+
 func arm() -> void:
 	if chute_state == "Packed":
 		chute_state = "Armed"
 
-
-var vertical: Vector3 = Vector3.UP
-var braking: Vector3 = Vector3.ZERO
 
 func step(body: RocketBody, state: PhysicsDirectBodyState3D) -> void:
 	var stack := body.stack

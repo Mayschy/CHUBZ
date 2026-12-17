@@ -1,5 +1,7 @@
 extends SubViewport
 
+const Telemetry = preload("res://scripts/flight/telemetry.gd")
+
 # Eye height, mouth width, mouth height, brow tilt, head roll, lift.
 const POSES = {
 	"LAUGH": [.22,1.58,1.38,.22,.11,.056],
@@ -99,7 +101,6 @@ func emote(index: int) -> void:
 	manual = ["LAUGH","SAD","JOY","ANGRY"][index-1]
 	manual_time = 3.2
 
-const Telemetry = preload("res://scripts/flight/telemetry.gd")
 
 func react(body: Telemetry, delta: float) -> void:
 	var weight := 1.0-exp(-9*delta)

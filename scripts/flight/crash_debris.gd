@@ -1,11 +1,10 @@
 extends Node
 ## Breaks hulls into fragments and advances their gravity and buoyancy.
 
-var flight: FlightSession
-
-
 signal vehicle_lost
 signal splash_requested(point: Vector3, strength: float, size: float)
+
+var flight: FlightSession
 
 
 func shatter(body: RocketBody) -> void:
@@ -84,7 +83,6 @@ func _sink(piece: RigidBody3D) -> void:
 			splash_requested.emit(piece.global_position,-piece.linear_velocity.dot(up)*.6,1.2)
 		piece.apply_central_force(up*piece.mass*flight.world.gravity(piece.position).length()*.72-piece.linear_velocity*piece.mass*1.6)
 	piece.set_meta("wet",flooded)
-
 
 
 func track(bodies: Array) -> void:

@@ -1,5 +1,7 @@
 extends Node3D
 ## Service lift before launch. After landing, only installed ladders provide access.
+const ROAM := 1500.0
+
 const LIFT_SPEED := 2.7
 const MAX_EXIT_SPEED := .35
 const MAX_EXIT_SPIN := .25
@@ -41,7 +43,6 @@ var frame: Node3D             # level frame under Chubz on remote ground
 var marker: Node3D
 var settle: float = 0.0             # seconds the vehicle has been at rest
 var flash: float = 0.0              # a refused exit attempt, for the badge
-const ROAM := 1500.0
 
 
 func _ready() -> void:

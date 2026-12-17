@@ -4,7 +4,6 @@ extends Node3D
 const SAFE_TOUCHDOWN_SPEED := 9.0
 const MIN_LANDING_ALIGNMENT := .78
 const LIFTOFF_CLEARANCE := 1.0
-
 const Telemetry = preload("res://scripts/flight/telemetry.gd")
 var telemetry := Telemetry.new()
 var world := preload("res://scripts/flight/world.gd").new()
@@ -51,12 +50,19 @@ var landings: int = 0
 var splashes: Array = []
 var recent_splashes: Array = []
 
-
 var camera_rig := preload("res://scripts/flight/flight_camera.gd").new()
 var staging := preload("res://scripts/flight/flight_staging.gd").new()
 var crash_fx := preload("res://scripts/flight/crash_debris.gd").new()
 var splash_fx := preload("res://scripts/flight/splash_fx.gd").new()
 var flight_hud := preload("res://scripts/flight/flight_hud.gd").new()
+
+var chart := preload("res://scripts/flight/map.gd").new()
+var guided_design: bool = false
+var pilot := preload("res://scripts/flight/guidance.gd").new()
+var orbit_camera: bool = false
+var angles: Vector2 = Vector2(.51,.21)
+var aim: Vector2 = Vector2(.51,.21)
+var zoom: float = 1.0
 
 
 func _ready() -> void:
@@ -115,14 +121,6 @@ func _ready() -> void:
 	_follow_camera(1.0)
 	relief.settle(camera.global_position)
 
-
-var chart := preload("res://scripts/flight/map.gd").new()
-var guided_design: bool = false
-var pilot := preload("res://scripts/flight/guidance.gd").new()
-var orbit_camera: bool = false
-var angles: Vector2 = Vector2(.51,.21)
-var aim: Vector2 = Vector2(.51,.21)
-var zoom: float = 1.0
 
 func _leave_seat() -> void:
 	pilot.mode = ""

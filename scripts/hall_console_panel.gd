@@ -4,8 +4,6 @@ extends Node
 signal capture_requested
 
 var hall: HallSession
-
-
 var display: Label3D
 var console_ui: Array = []
 var save_path := Workshop.SAVE
@@ -20,8 +18,10 @@ func build_console_model() -> void:
 	display = hall.legend(desk,Vector3(0,2.01,.137),"",.123)
 	hall.legend(desk,Vector3(0,1.71,.137),"[ E ]    STAGES    /    LAUNCH",.104,SetDressing.PROMPT)
 
+
 func near_console() -> bool:
 	return Vector2(hall.player.position.x - hall.CONSOLE.x,hall.player.position.z - hall.CONSOLE.z).length() < 4.5
+
 
 func build_console_ui() -> void:
 	var left := SetDressing.console(hall,Vector2(32,32))

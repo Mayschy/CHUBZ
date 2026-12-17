@@ -4,8 +4,6 @@ extends Node
 signal notice_requested(text: String, tint: Color)
 
 var hall: HallSession
-
-
 var grip_yaw: float = 0.0
 var toss_flip: bool = false
 var pending_turn: int = 0
@@ -45,6 +43,7 @@ func surface_contacts(body: Node3D, hit: Vector3) -> Array:
 	# On very narrow handles stack the second mitt behind the first.
 	var support: Vector3 = points[0].move_toward(origin,.19)+side*.11
 	return [body.to_local(support),body.to_local(points[0])]
+
 
 func pulling() -> bool:
 	return hall.carried!=null or hall.towing
@@ -114,6 +113,7 @@ func toss_step(dt: float) -> void:
 			pending_turn = 0
 			start_toss(flip)
 
+
 func begin_carry(body: RigidBody3D,hit := Vector3.INF) -> void:
 	if hall.carried:
 		end_carry()
@@ -124,6 +124,7 @@ func begin_carry(body: RigidBody3D,hit := Vector3.INF) -> void:
 	hall.contacts = surface_contacts(body,hit) if hit.is_finite() else [Vector3.ZERO,Vector3.ZERO]
 	grip_yaw = body.rotation.y-hall.player.rotation.y
 	hall.carry_distance = 1.85
+
 
 func end_carry() -> void:
 	if not hall.carried:
@@ -173,6 +174,7 @@ func carry_step(dt: float) -> void:
 		hall.assembly.show_ghost(String(hall.carried.get_meta("id")),hall.snap_hit)
 
 # ---------------------------------------------------------------- stair (gantry)
+
 
 func begin_tow(hit := Vector3.INF) -> void:
 	if hall.crane.on_gantry():

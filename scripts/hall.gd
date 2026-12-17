@@ -14,6 +14,7 @@ const HOOK_MIN := 3.0
 const HOOK_MAX := 43.0
 const SLING := 3.0                # hook point above the capsule centre
 const CRANE_SPEED := 3.0
+const TOSS_TIME := .48
 const REACH := 8.0
 const SNAP := 3.2                 # world metres
 const DETACH_TIME := .6
@@ -60,7 +61,6 @@ var selected: int = -1
 var carried: RigidBody3D
 var carry_distance: float = 2.3
 var contacts := [Vector3.ZERO,Vector3.ZERO]
-const TOSS_TIME := .48
 var toss: float = 0.0
 var caught: bool = false
 var snap_hit: Dictionary = {}
@@ -85,7 +85,6 @@ var cross: Control
 var help_box: VBoxContainer
 var tests: bool = false
 var hanging: bool = false
-
 
 var grip := preload("res://scripts/hall_grip.gd").new()
 var crane := preload("res://scripts/hall_crane.gd").new()
@@ -152,6 +151,7 @@ func _ready() -> void:
 
 
 # ---------------------------------------------------------------- world
+
 
 func solid(body: StaticBody3D,center: Vector3,size: Vector3) -> void:
 	var shape := CollisionShape3D.new()
@@ -330,6 +330,7 @@ func focus() -> void:
 
 # ---------------------------------------------------------------- input and frame loop
 
+
 func capture() -> void:
 	player.active = true
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -460,6 +461,7 @@ func show_notice(text: String,color := Color.WHITE) -> void:
 
 # ---------------------------------------------------------------- UI
 
+
 func build_hud() -> void:
 	var canvas := CanvasLayer.new()
 	canvas.layer = 20
@@ -507,6 +509,7 @@ func build_hud() -> void:
 
 
 # Public entry points used by the workshop, staging editor and scene checks.
+
 
 func hand_point(index: int) -> Vector3:
 	return grip.hand_point(index)

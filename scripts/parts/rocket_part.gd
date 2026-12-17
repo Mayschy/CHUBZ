@@ -1,6 +1,8 @@
 class_name RocketPart
 extends Resource
 
+const RAIL_COUNT := 24
+
 @export var id: StringName
 @export var title: String
 @export var model: PackedScene
@@ -29,8 +31,6 @@ func diameter(top: bool) -> String:
 		return "Large"
 	return "Small"
 
-
-const RAIL_COUNT := 24
 
 static func orientation(entry: Dictionary) -> Basis:
 	var yaw := Basis(Vector3.UP,entry.turn*PI/2)
