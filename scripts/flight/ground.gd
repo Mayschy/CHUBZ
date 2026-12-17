@@ -13,7 +13,8 @@ const KEEP := 74.0            # start a replacement beyond this offset from the 
 const COVER := 112.0          # beyond this the old patch no longer covers the body
 const R := Terrain.RADIUS
 
-var world
+const World = preload("res://scripts/flight/world.gd")
+var world: World
 var shaper := Terrain.new()   # worker-thread instance
 var patches := []             # {body, center(PackedFloat64Array), basis, idle}
 var task := -1
@@ -32,17 +33,9 @@ func _exit_tree() -> void:
 		task = -1
 
 
-func planet(p: Vector3) -> PackedFloat64Array:
-	return PackedFloat64Array([float(world.origin.x)+p.x,float(world.origin.y)+R+p.y,float(world.origin.z)+p.z])
-
-
-func local(c: PackedFloat64Array) -> Vector3:
-	return Vector3(c[0]-float(world.origin.x),c[1]-float(world.origin.y)-R,c[2]-float(world.origin.z))
-
-
 ## Surface height above the datum below a scene point.
 func elevation_at(p: Vector3) -> float:
-	var q := planet(p)
+	var q := world.planet(p)
 	return Terrain.main().elevation(q[0],q[1],q[2])
 
 
@@ -105,7 +98,7 @@ func track(bodies: Array, player: Node3D = null) -> void:
 			patch.body.queue_free()
 			patches.remove_at(i)
 		elif moved:
-			patch.body.position = local(patch.center)
+			patch.body.position = world.local(patch.center)
 
 
 func _nearest(at: Vector3) -> int:
@@ -120,16 +113,16 @@ func _nearest(at: Vector3) -> int:
 
 
 func _offset(patch: Dictionary, at: Vector3) -> float:
-	var d: Vector3 = at-local(patch.center)
+	var d: Vector3 = at-world.local(patch.center)
 	return d.slide(patch.basis.y).length()
 
 
 func _make(at: Vector3, deferred: bool) -> int:
-	var q := planet(at)
+	var q := world.planet(at)
 	var k := R/sqrt(q[0]*q[0]+q[1]*q[1]+q[2]*q[2])
 	var e := Terrain.main().elevation(q[0],q[1],q[2])
 	var center := PackedFloat64Array([q[0]*k*(R+e)/R,q[1]*k*(R+e)/R,q[2]*k*(R+e)/R])
-	var basis := _tangent(center)
+	var basis := World.tangent(center)
 	var order := {"center":center,"basis":basis}
 	if deferred:
 		job = order
@@ -137,15 +130,6 @@ func _make(at: Vector3, deferred: bool) -> int:
 		return -1
 	order.heights = _heights_now(order,Terrain.main())
 	return _install(order)
-
-
-static func _tangent(c: PackedFloat64Array) -> Basis:
-	var up := Vector3(c[0],c[1],c[2]).normalized()
-	var east := Vector3.RIGHT-up*up.x
-	if east.length()<.1:
-		east = Vector3.FORWARD-up*up.z
-	east = east.normalized()
-	return Basis(east,up,east.cross(up))
 
 
 func _heights(order: Dictionary) -> void:
@@ -189,7 +173,7 @@ func _install(order: Dictionary) -> int:
 	body.physics_material_override = PhysicsMaterial.new()
 	body.physics_material_override.friction = .9
 	add_child(body)
-	body.transform = Transform3D(order.basis,local(order.center))
+	body.transform = Transform3D(order.basis,world.local(order.center))
 	patches.append({"body":body,"center":order.center,"basis":order.basis,"idle":0})
 	built += 1
 	return patches.size()-1

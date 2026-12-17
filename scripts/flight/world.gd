@@ -7,8 +7,30 @@ static var top: float = SPEC.get_meta("air_top")
 # Integer metres, exactly representable across the entire playable sphere.
 var origin := Vector3i.ZERO
 
+## Keep absolute coordinates in float64 until the final scene conversion.
+func planet(p: Vector3) -> PackedFloat64Array:
+	return PackedFloat64Array([float(origin.x)+p.x,float(origin.y)+radius+p.y,float(origin.z)+p.z])
+
+
+func local(c: PackedFloat64Array) -> Vector3:
+	return Vector3(c[0]-float(origin.x),c[1]-float(origin.y)-radius,c[2]-float(origin.z))
+
+
+static func tangent(c: PackedFloat64Array) -> Basis:
+	var up := Vector3(c[0],c[1],c[2]).normalized()
+	var east := Vector3.RIGHT-up*up.x
+	if east.length()<.1:
+		east = Vector3.FORWARD-up*up.z
+	east = east.normalized()
+	return Basis(east,up,east.cross(up))
+
+
+func up(p: Vector3) -> Vector3:
+	return radial(p).normalized()
+
+
 func radial(p: Vector3) -> Vector3:
-	return Vector3(origin)+Vector3.UP*radius+p
+	return Vector3(float(origin.x)+p.x,float(origin.y)+radius+p.y,float(origin.z)+p.z)
 
 func altitude(p: Vector3) -> float:
 	var x := float(origin.x)+p.x

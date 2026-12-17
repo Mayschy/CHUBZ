@@ -92,7 +92,7 @@ func _input(event):
 
 func near_hatch() -> bool:
 	if remote:
-		var up: Vector3 = flight.world.radial(capsule).normalized()
+		var up: Vector3 = flight.world.up(capsule)
 		var offset: Vector3 = player.global_position+up*.43-capsule
 		var reach: float = flight.rocket.stack.parts[flight.rocket.stack.parts.find(RocketStack.CAPSULE)].radius+1.15
 		return absf(offset.dot(up))<.9 and offset.slide(up).length()<reach
@@ -322,7 +322,7 @@ func _place_frame() -> void:
 	var rocket: RocketBody = flight.rocket
 	var stack := rocket.stack
 	capsule = rocket.to_global(hatch_local)
-	var up: Vector3 = flight.world.radial(capsule).normalized()
+	var up: Vector3 = flight.world.up(capsule)
 	var east := Vector3.FORWARD.cross(up).normalized()
 	if east.is_zero_approx(): east = Vector3.RIGHT
 	var space := get_world_3d().direct_space_state
@@ -440,7 +440,7 @@ func _mark() -> void:
 	var distance: float = eye.distance_to(capsule)
 	var scale_by := clampf(distance*.16,.55,7.0)
 	var pulse := 1.0+(.12*sin(Time.get_ticks_msec()*.008) if ready else 0.0)
-	var up: Vector3 = flight.world.radial(capsule).normalized()
+	var up: Vector3 = flight.world.up(capsule)
 	var toward: Vector3 = (eye-capsule).normalized()
 	if absf(toward.dot(up))>.98: up = player.camera.global_basis.y
 	marker.global_transform = Transform3D(Basis.looking_at(-toward,up).scaled(Vector3.ONE*scale_by*pulse),capsule)

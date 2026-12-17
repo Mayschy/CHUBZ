@@ -556,7 +556,7 @@ func _sink(piece: RigidBody3D) -> void:
 	var flooded := height<Terrain.SEA and ground.elevation_at(piece.position)<Terrain.SEA
 	var was: bool = piece.get_meta("wet",false)
 	if flooded:
-		var up := world.radial(piece.position).normalized()
+		var up := world.up(piece.position)
 		if not was and -piece.linear_velocity.dot(up)>3:
 			splash(piece.global_position,-piece.linear_velocity.dot(up)*.6,1.2)
 		piece.apply_central_force(up*piece.mass*world.gravity(piece.position).length()*.72-piece.linear_velocity*piece.mass*1.6)
@@ -566,7 +566,7 @@ func _sink(piece: RigidBody3D) -> void:
 ## Spray, a foam ring and a slap on the water surface. Strength is the entry
 ## speed in m/s, size the hull length; both only scale the effect.
 func splash(point: Vector3, strength: float, size := 4.0) -> void:
-	var up := world.radial(point).normalized()
+	var up := world.up(point)
 	var surface := point-up*(world.altitude(point)-Terrain.SEA-.05)
 	# Debris arriving together shares one splash.
 	var now := Time.get_ticks_msec()

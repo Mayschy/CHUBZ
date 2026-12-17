@@ -19,7 +19,7 @@ func altitude() -> float:
 	return world.altitude(position)
 
 func up() -> Vector3:
-	return world.radial(position).normalized()
+	return world.up(position)
 
 var broken := false
 var incoming := Vector3.ZERO
@@ -177,7 +177,7 @@ func _water(state: PhysicsDirectBodyState3D) -> bool:
 	if height>Terrain.SEA+reach or shaper.elevation_v(world.radial(origin))>=Terrain.SEA:
 		wet = 0.0
 		return false
-	var up := world.radial(origin).normalized()
+	var up := world.up(origin)
 	var total := 0.0
 	var flooded := 0.0
 	var forces := []

@@ -17,7 +17,8 @@ const SPAN := 5               # scatter cells on each side of the camera
 const SCATTER_AGL := 850.0
 const KINDS := ["trunk","cone","crown","shrub","rock"]
 
-var world   # flight world.gd instance: origin and datum
+const World = preload("res://scripts/flight/world.gd")
+var world: World   # flight world.gd instance: origin and datum
 var shaper := Terrain.new()   # owned by the worker thread
 var levels: Array[MeshInstance3D] = []
 var water := MeshInstance3D.new()
@@ -81,13 +82,8 @@ func _exit_tree() -> void:
 		task = -1
 
 
-## Planet-centred position of a scene point, in double precision.
-func planet(p: Vector3) -> PackedFloat64Array:
-	return PackedFloat64Array([float(world.origin.x)+p.x,float(world.origin.y)+R+p.y,float(world.origin.z)+p.z])
-
-
 func _place() -> void:
-	position = Vector3(anchor[0]-float(world.origin.x),anchor[1]-float(world.origin.y)-R,anchor[2]-float(world.origin.z))
+	position = world.local(anchor)
 
 
 ## Call once per frame with the active camera position (scene coordinates).
@@ -99,8 +95,8 @@ func follow(eye: Vector3) -> void:
 		task = -1
 		_apply(job)
 	_place()
-	var p := planet(eye)
-	var height := sqrt(p[0]*p[0]+p[1]*p[1]+p[2]*p[2])-R
+	var p := world.planet(eye)
+	var height := world.altitude(eye)
 	visible = height<HIDE_ABOVE
 	if not visible or task>=0:
 		return
@@ -112,7 +108,7 @@ func follow(eye: Vector3) -> void:
 		# Re-anchor on the sphere directly below the camera.
 		var k := R/sqrt(p[0]*p[0]+p[1]*p[1]+p[2]*p[2])
 		a = PackedFloat64Array([p[0]*k,p[1]*k,p[2]*k])
-		f = _tangent(a)
+		f = World.tangent(a)
 		uv = Vector2.ZERO
 		full = true
 	var agl := height-shaper_main().elevation(p[0],p[1],p[2])
@@ -170,16 +166,6 @@ func settle(eye: Vector3) -> void:
 func _project(p: PackedFloat64Array, a: PackedFloat64Array, f: Basis) -> Vector2:
 	var d := Vector3(p[0]-a[0],p[1]-a[1],p[2]-a[2])
 	return Vector2(d.dot(f.x),d.dot(f.z))
-
-
-static func _tangent(a: PackedFloat64Array) -> Basis:
-	var up := Vector3(a[0],a[1],a[2]).normalized()
-	var east := Vector3.RIGHT-up*up.x
-	if east.length()<.1:
-		east = Vector3.FORWARD-up*up.z
-	east = east.normalized()
-	# e1 x e2 points down, so (p00, p10, p01) is clockwise seen from above.
-	return Basis(east,up,east.cross(up))
 
 
 # --- worker thread -------------------------------------------------------------
