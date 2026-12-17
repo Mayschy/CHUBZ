@@ -222,6 +222,8 @@ func _short_timeout(peer: int) -> void:
 
 func _peer_disconnected(peer: int) -> void:
 	_hello_deadline.erase(peer)
+	if players.has(peer):
+		print("CHUBZ NET: %s left" % players[peer].name)
 	if players.erase(peer):
 		if is_host():
 			roster.rpc(players)
@@ -256,12 +258,14 @@ func hello(client_version: String, protocol: int, client_name: String) -> void:
 		reason = "The game is full (%d players max)." % MAX_PLAYERS
 	if reason != "":
 		refused += 1
+		print("CHUBZ NET: refused %s: %s" % [client_name, reason])
 		rejected.rpc_id(peer, reason)
 		get_tree().create_timer(.6, true, false, true).timeout.connect(_kick.bind(peer))
 		return
 	var used := players.values().map(func(p): return p.color)
 	var color: Color = COLORS.filter(func(c): return not c in used).front()
 	players[peer] = {"name": unique_name(client_name, peer), "color": color}
+	print("CHUBZ NET: %s joined (%d/%d)" % [players[peer].name, players.size(), MAX_PLAYERS])
 	roster.rpc(players)
 	roster_changed.emit()
 	if host_scene != "":
@@ -304,6 +308,8 @@ func rejected(reason: String) -> void:
 
 @rpc("authority", "reliable")
 func roster(list: Dictionary) -> void:
+	if is_client() and players.is_empty():
+		print("CHUBZ NET: joined %s's game as %s" % [list.get(1, {}).get("name", "?"), list.get(me(), {}).get("name", nick)])
 	players = list
 	if is_client():
 		_say_status("In the lobby. Waiting for the host to start.")
@@ -350,6 +356,8 @@ func leave(reason := "", to_menu := true) -> void:
 	_connect_deadline = -1
 	if reason != "":
 		last_message = reason
+	if was_online:
+		print("CHUBZ NET: session ended. %s" % reason)
 	_say_status(reason)
 	roster_changed.emit()
 	if was_online and to_menu:

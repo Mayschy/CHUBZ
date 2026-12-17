@@ -142,7 +142,6 @@ func host_run() -> void:
 			break
 	check(heavy != null, "Found the heavy engine on the floor")
 	var id: int = net._net_id(heavy)
-	var rest_y := heavy.global_position.y
 	for peer in [a, b]:
 		var at := heavy.global_position + Vector3(2.2 if peer == a else -2.2, 0, 1.5)
 		net.avatars[peer].global_position = Vector3(at.x, .2, at.z)
@@ -152,17 +151,23 @@ func host_run() -> void:
 	await ask(a, "grab", [id, Vector3(0, .5, 0)])
 	await until(func(): return net.holds.has(a), 3)
 	check(net.holds.has(a) and net.holds[a].body == heavy, "Host gives the engine to Alfa")
-	await seconds(1.5)
-	var solo_lift := heavy.global_position.y - rest_y
+	var flat := func(v: Vector3) -> Vector2: return Vector2(v.x, v.z)
+	var from: Vector2 = flat.call(heavy.global_position)
+	await ask(a, "walk", [Vector2(0,1), 1.2])
+	await seconds(1.6)
+	var solo_move: float = flat.call(heavy.global_position).distance_to(from)
+	check(solo_move > 1.0 and heavy.gravity_scale == 0.0, "Alfa drags the engine along (%.1f m)" % solo_move)
 	report = await ask(a, "report")
 	check(report.holding == id, "Alfa's game knows it holds the engine")
 	await ask(b, "grab", [id, Vector3(0, .5, 0)])
 	await until(func(): return net.holds.has(b), 3)
 	check(net.holds.has(a) and net.holds.has(b) and net.holds[b].body == heavy, "Two players hold the same engine")
-	await seconds(1.5)
-	var duo_lift := heavy.global_position.y - rest_y
-	print("  lift alone %.2f m, together %.2f m, engine %.0f kg" % [solo_lift, duo_lift, heavy.mass])
-	check(heavy.gravity_scale == 0.0 and duo_lift > .3, "The engine is up in the air between them")
+	from = flat.call(heavy.global_position)
+	await ask(a, "walk", [Vector2(0,1), 1.2])
+	await seconds(1.6)
+	var duo_move: float = flat.call(heavy.global_position).distance_to(from)
+	print("  engine %.0f kg: dragged %.1f m alone, %.1f m while Bravo also holds it" % [heavy.mass, solo_move, duo_move])
+	check(heavy.gravity_scale == 0.0 and duo_move > .3, "Both players pull the same engine (moved %.1f m)" % duo_move)
 	report = await ask(b, "report")
 	check(report.others.get(a, [0,0,0,-1])[3] == id, "Bravo sees Alfa's hands on the engine")
 	# The host grabs too, then lets go: the part must stay with the clients.
@@ -187,7 +192,7 @@ func host_run() -> void:
 	check(net.avatars[a].emotion == 3 and report.others.get(a, [0,0,0,0,-1])[4] == 3, "Alfa's emotion shows on the host and for Bravo")
 	hall().assembly.spawn_part("capsule", Vector3(0,0,8))
 	await seconds(2.0)
-	var host_free := hall().free_parts.get_child_count()
+	var host_free: int = hall().free_parts.get_child_count()
 	report = await ask(a, "report")
 	check(report.free == host_free, "Clients mirror the free parts (%d / %d)" % [report.free, host_free])
 	var before: String = workshop.encode()
