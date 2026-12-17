@@ -55,8 +55,10 @@ else
     script stages 60 'Failures 0'
     script world 60 '^PASS radial coordinates'
     script controls 60 '^PASS Rebase in flight'
-    for name in boarding landing chute hall; do
+    for name in boarding landing chute hall seats passenger; do
         script "$name" 60 'Failures: 0'
     done
+    # Real-time interpolation check: no --fixed-fps.
+    check crew 'CREW CHECKS OK' "$godot" --headless --path "$root" --script res://tools/check_crew.gd
 fi
 echo "PASS $suite suite"

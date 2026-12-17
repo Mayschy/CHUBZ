@@ -379,11 +379,10 @@ func fit(client: Array, min_speed: float) -> Dictionary:
 		for s in used:
 			var h := host_at(s[0]-d/1000.0)
 			if h.is_empty():
-				errors = []
-				break
+				continue        # before the host's recorded history: skip this sample only
 			errors.append(dist64([s[1], s[2], s[3]], h))
 			alts.append(absf(s[4]-h[3]))
-		if errors.is_empty():
+		if errors.size() < maxi(10, int(used.size() * .8)):
 			continue
 		var worst := p95(errors)
 		if d == 100:
