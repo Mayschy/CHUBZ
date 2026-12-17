@@ -384,6 +384,8 @@ func _send_state() -> void:
 
 @rpc("any_peer", "unreliable_ordered")
 func input(dir: Vector2, run: bool, jump: bool, yaw: float, look: float, lift: float) -> void:
+	if not is_inside_tree():
+		return
 	var peer := multiplayer.get_remote_sender_id()
 	if not Session.is_host() or not inputs.has(peer):
 		return
@@ -393,6 +395,8 @@ func input(dir: Vector2, run: bool, jump: bool, yaw: float, look: float, lift: f
 
 @rpc("any_peer", "reliable")
 func act(kind: String, args: Array) -> void:
+	if not is_inside_tree():
+		return
 	var peer := multiplayer.get_remote_sender_id()
 	if not Session.is_host() or not avatars.has(peer):
 		return
@@ -443,6 +447,8 @@ func forward_detach(uid: int) -> bool:
 
 @rpc("authority", "reliable")
 func layout(text: String) -> void:
+	if not is_inside_tree():
+		return
 	if not Workshop.decode(text):
 		return
 	hall.selected = -1
@@ -457,6 +463,8 @@ func layout(text: String) -> void:
 
 @rpc("authority", "unreliable_ordered")
 func state(ints: PackedInt32Array, floats: PackedFloat32Array) -> void:
+	if not is_inside_tree():
+		return
 	if not Session.is_client():
 		return
 	states_received += 1

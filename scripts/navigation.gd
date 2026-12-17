@@ -174,7 +174,8 @@ func leave(path: String) -> void:
 func _panel(id: String, title: String) -> VBoxContainer:
 	_clear()
 	page = id
-	get_tree().paused = true
+	# Online play never pauses the world: the host's Esc must not freeze everyone.
+	get_tree().paused = not Session.online()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	overlay = ColorRect.new()
 	overlay.color = Color("#03151daf")
@@ -240,7 +241,9 @@ func pause_game() -> void:
 			scene.finish_drag(true)
 	var rows := _panel("pause","Paused")
 	button(rows,"Resume",resume,true)
-	if workshop or hall:
+	if Session.is_client():
+		pass                    # the host decides where everyone goes
+	elif workshop or hall:
 		button(rows,"Go to Launch Pad",go.bind(PAD)).disabled = not Workshop.valid()
 	else:
 		button(rows,"Return to Workshop",leave.bind(HALL))

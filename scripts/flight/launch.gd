@@ -61,6 +61,8 @@ var chart := preload("res://scripts/flight/map.gd").new()
 var guided_design: bool = false
 var pilot := preload("res://scripts/flight/guidance.gd").new()
 var orbit_camera: bool = false
+## Online flight (scripts/net/flight_net.gd); null in Solo.
+var net: Node = null
 var angles: Vector2 = Vector2(.51,.21)
 var aim: Vector2 = Vector2(.51,.21)
 var zoom: float = 1.0
@@ -121,6 +123,10 @@ func _ready() -> void:
 	add_child(badge)
 	_follow_camera(1.0)
 	relief.settle(camera.global_position)
+	if Session.online():
+		net = preload("res://scripts/net/flight_net.gd").new()
+		net.flight = self
+		add_child(net)
 
 
 func _leave_seat() -> void:
@@ -150,6 +156,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if chart.visible and event.physical_keycode==KEY_F:
 		chart.focus = not chart.focus
 		chart.queue_redraw()
+		return
+	if net and not net.key(event.physical_keycode):
 		return
 	match event.physical_keycode:
 		KEY_1,KEY_2,KEY_3,KEY_4: portrait.emote(event.physical_keycode-KEY_1+1)
@@ -190,7 +198,10 @@ func _physics_process(delta: float) -> void:
 	for body in [rocket]+detached:
 		if is_instance_valid(body) and body.splash>0:
 			splash(body.global_position,body.splash,body.stack.height)
+			if net: net.splashed(body.global_position,body.splash,body.stack.height)
 			body.splash = 0
+	if net and not net.authority():
+		return
 	if not launched or rocket.broken:
 		return
 	duration += delta
@@ -206,6 +217,19 @@ func _physics_process(delta: float) -> void:
 	if airborne and rocket.on_ground:
 		airborne = false
 		_finish(rocket.touchdown<=SAFE_TOUCHDOWN_SPEED and rocket.basis.y.dot(rocket.up())>MIN_LANDING_ALIGNMENT and not rocket.recovery.damaged)
+	if net and not net.local_pilot():
+		# Online: the cockpit is someone else's (or empty, or its owner is outside).
+		var command: Dictionary = net.pilot_input()
+		if command.is_empty():
+			rocket.throttle = 0
+			rocket.steering = Vector3.ZERO
+			return
+		throttle_command = clampf(throttle_command + delta * command.throttle, 0.0, 1.0)
+		rocket.throttle = throttle_command
+		rocket.steering = command.steering
+		if rocket.steering or command.throttle: pilot.mode = ""
+		if pilot.mode: pilot.step(self)
+		return
 	if boarding.outside:
 		rocket.throttle = 0
 		rocket.steering = Vector3.ZERO
@@ -220,6 +244,7 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	_follow_camera(1.0 - exp(-10.0 * delta))
 	rocket.write_telemetry(telemetry,launched)
+	if net: net.telemetry(telemetry)
 	telemetry.altitude_agl = telemetry.altitude_asl-ground.elevation_at(rocket.position)
 	telemetry.throttle = throttle_command
 	telemetry.orbit = preload("res://scripts/flight/orbit.gd").solve(telemetry.radial,telemetry.velocity)
@@ -227,6 +252,7 @@ func _process(delta: float) -> void:
 	hud.update_panel(delta)
 	camera_rig.update_sky()
 	flight_hud.refresh(telemetry,delta)
+	if net: net.refreshed()
 
 
 func _sample_mission() -> void:
@@ -256,6 +282,8 @@ func remaining() -> String:
 
 
 func _manual_stage() -> void:
+	if net and not net.stage_pressed():
+		return
 	pilot.mode = ""
 	_ignite()
 
@@ -282,15 +310,22 @@ func _finish(ok: bool) -> void:
 	rocket.throttle = 0
 	rocket.steering = Vector3.ZERO
 	if ok and rocket.wet<=0:
-		var dust := preload("res://scripts/flight/exhaust.gd").new()
-		add_child(dust)
-		dust.steam.global_position = rocket.global_position
-		dust.steam.one_shot = true
-		dust.steam.explosiveness = .85
-		dust.steam.emitting = true
-		get_tree().create_timer(2,false).timeout.connect(dust.queue_free)
+		dust()
 	_sample_mission()
-	mission.report("SPLASHDOWN" if ok and rocket.wet>0 else "SAFE LANDING" if ok else "HARD LANDING")
+	var outcome := "SPLASHDOWN" if ok and rocket.wet>0 else "SAFE LANDING" if ok else "HARD LANDING"
+	mission.report(outcome)
+	if net: net.finished(ok,outcome)
+
+
+## Touchdown puff under the rocket.
+func dust() -> void:
+	var puff := preload("res://scripts/flight/exhaust.gd").new()
+	add_child(puff)
+	puff.steam.global_position = rocket.global_position
+	puff.steam.one_shot = true
+	puff.steam.explosiveness = .85
+	puff.steam.emitting = true
+	get_tree().create_timer(2,false).timeout.connect(puff.queue_free)
 
 
 func relaunch() -> void:
@@ -317,6 +352,9 @@ func _vehicle_lost() -> void:
 
 
 func _crash(body: RocketBody) -> void:
+	# Online clients break bodies only when the host says so (flight_net).
+	if net and not net.authority():
+		return
 	crash_fx.shatter(body)
 
 

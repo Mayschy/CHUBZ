@@ -9,8 +9,8 @@ signal status_changed(text: String)
 enum Mode {SOLO, HOST, CLIENT}
 
 const NetCode := preload("res://scripts/net/net_code.gd")
-const GAME_VERSION := "0.0.13"
-const PROTOCOL := 1
+const GAME_VERSION := "0.0.14"
+const PROTOCOL := 2                   # 2: online flight (v0.0.14)
 const PORT := 7777
 const MAX_PLAYERS := 3
 const PROFILE := "user://profile.cfg"
@@ -18,15 +18,18 @@ const DEFAULT_NAME := "Chubz"
 const COLORS := [Color("#ffb347"), Color("#6ad1ff"), Color("#b8f27c")]
 const CONNECT_SECONDS := 8.0
 const HELLO_SECONDS := 5.0
-const FLIGHT_WAIT := "flight"
+const FLIGHT_WAIT := "flight"          # v0.0.13 waiting screen, now only a fallback
 const HALL := "hall"
+const PAD := "pad"                     # everyone flies together (scripts/net/flight_net.gd)
 
 var nick: String = DEFAULT_NAME
 var mode: Mode = Mode.SOLO
 ## peer_id -> {"name": String, "color": Color}
 var players: Dictionary = {}
-## Scene the host is in: "" (lobby), "hall" or "flight". Clients follow it.
+## Scene the host is in: "" (lobby), "hall" or "pad". Clients follow it.
 var host_scene: String = ""
+## Client: the host's design for the launch pad arrived (flight_layout).
+var flight_ready: bool = false
 ## Text the main menu shows after a session ended (host left, refused, ...).
 var last_message: String = ""
 var status: String = ""
@@ -268,6 +271,8 @@ func hello(client_version: String, protocol: int, client_name: String) -> void:
 	print("CHUBZ NET: %s joined (%d/%d)" % [players[peer].name, players.size(), MAX_PLAYERS])
 	roster.rpc(players)
 	roster_changed.emit()
+	if host_scene == PAD:
+		flight_layout.rpc_id(peer, Workshop.encode())
 	if host_scene != "":
 		enter.rpc_id(peer, host_scene)
 
@@ -316,21 +321,54 @@ func roster(list: Dictionary) -> void:
 	roster_changed.emit()
 
 
+## The host's design, sent right before enter(PAD), so the pad builds the same rocket.
+@rpc("authority", "reliable")
+func flight_layout(text: String) -> void:
+	flight_ready = Workshop.decode(text) and Workshop.valid()
+	if not flight_ready:
+		print("CHUBZ NET: the host's rocket did not load here")
+
+
 @rpc("authority", "reliable")
 func enter(scene: String) -> void:
 	host_scene = scene
 	var current := get_tree().current_scene
 	var path := current.scene_file_path if current else ""
+	var wait := current.get_node_or_null("FlightWait") if current else null
 	if scene == HALL:
-		var wait := current.get_node_or_null("FlightWait") if current else null
-		if wait:
-			wait.host_back()
-		elif path != Navigation.HALL:
+		if path != Navigation.HALL:
 			Navigation.go(Navigation.HALL)
+		elif wait:
+			wait.queue_free()
+	elif scene == PAD:
+		# Launch, relaunch (the host reloaded the pad) or a late join mid-flight.
+		if flight_ready:
+			Navigation.go(Navigation.PAD)
+		elif current and not wait:
+			current.add_child(preload("res://scripts/net/flight_wait.gd").new())
 	elif scene == FLIGHT_WAIT:
-		var wait := current.get_node_or_null("FlightWait") if current else null
 		if not wait and current:
 			current.add_child(preload("res://scripts/net/flight_wait.gd").new())
+
+
+## Host: its scene is closing. Loading the next one takes a moment; clients
+## stop sending to the closing scene's network node meanwhile.
+func _host_leaving() -> void:
+	if is_host():
+		host_leaving.rpc()
+		# Send it now: the next scene loads before the network is polled again.
+		if multiplayer.multiplayer_peer:
+			multiplayer.multiplayer_peer.poll()
+
+
+@rpc("authority", "reliable")
+func host_leaving() -> void:
+	host_scene = ""
+	var current := get_tree().current_scene
+	for name in ["HallNet", "FlightNet"]:
+		var node := current.get_node_or_null(name) if current else null
+		if node:
+			node.process_mode = Node.PROCESS_MODE_DISABLED
 
 
 func _failed(reason: String) -> void:
@@ -351,6 +389,7 @@ func leave(reason := "", to_menu := true) -> void:
 	mode = Mode.SOLO
 	players = {}
 	host_scene = ""
+	flight_ready = false
 	_outbox.clear()
 	_hello_deadline.clear()
 	_connect_deadline = -1
@@ -372,14 +411,20 @@ func _scene_changed() -> void:
 	if not online() or not current:
 		return
 	var path := current.scene_file_path
+	if is_host() and path != Navigation.MENU:
+		current.tree_exiting.connect(_host_leaving, CONNECT_ONE_SHOT)
 	if path == Navigation.MENU:
 		leave("" if is_host() else "You left the online game.", false)
 	elif is_host() and path == Navigation.PAD:
-		host_scene = FLIGHT_WAIT
-		enter.rpc(FLIGHT_WAIT)
+		# Every pad load (first launch or relaunch) takes the clients along.
+		host_scene = PAD
+		flight_layout.rpc(Workshop.encode())
+		enter.rpc(PAD)
 	elif is_host() and path == Navigation.HALL and host_scene != HALL:
 		host_scene = HALL
 		enter.rpc(HALL)
-	elif is_client() and path != Navigation.HALL:
-		# Clients never fly in this spike; anything else returns them to the hangar.
-		Navigation.go.call_deferred(Navigation.HALL)
+	elif is_client():
+		# A client stays where the host is: the pad while the host flies, else the hangar.
+		var want := Navigation.PAD if host_scene == PAD and flight_ready else Navigation.HALL
+		if path != want:
+			Navigation.go.call_deferred(want)

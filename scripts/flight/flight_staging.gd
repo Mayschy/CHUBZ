@@ -3,6 +3,10 @@ extends Node
 
 const CONTACT_DELAY := .45
 
+## After a separation: the cut uids, the new bodies (in creation order) and the
+## old body (freed at the end of the frame). Only the online flight listens.
+signal separated(cuts: Array, bodies: Array, old: RocketBody)
+
 var flight: FlightSession
 
 
@@ -21,7 +25,9 @@ func remaining() -> String:
 
 
 func ignite() -> void:
-	if flight.boarding.outside or flight.rocket.broken or flight.stage>=Workshop.stages:
+	# Online the cockpit may belong to another player: ask the net layer.
+	var away: bool = flight.net.pilot_away() if flight.net else flight.boarding.outside
+	if away or flight.rocket.broken or flight.stage>=Workshop.stages:
 		return
 	if not flight.launched:
 		flight.launched = true
@@ -110,6 +116,7 @@ func separate(cuts: Array) -> void:
 		flight.rocket.apply_central_impulse(-impulse)
 	old.queue_free()
 	flight.portrait.separation = 1.5
+	separated.emit(cuts,bodies,old)
 
 
 ## Either body can be freed before the timer fires. Validate before casting.

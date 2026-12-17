@@ -1,5 +1,6 @@
 extends CanvasLayer
-## Client screen while the host flies: online flight is the next step.
+## Fallback client screen while the host flies (v0.0.14): shown only when the
+## host's rocket could not be built here. Normally clients load the pad too.
 
 var note: Label
 var back: Button
@@ -19,9 +20,9 @@ func _ready() -> void:
 	rows.position = Vector2(-380,-170)
 	rows.add_theme_constant_override("separation",18)
 	shade.add_child(rows)
-	var title := SetDressing.label(rows,"Flight networking comes next",48)
+	var title := SetDressing.label(rows,"Waiting for the flight",48)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	note = SetDressing.label(rows,"%s is flying the rocket. Online flights are not in this build yet." % Session.player_name(1),26)
+	note = SetDressing.label(rows,"%s is at the launch pad, but this game could not build the host's rocket. You can join the next flight from the hangar." % Session.player_name(1),26)
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	back = Navigation.button(rows,"Waiting for the host to return ...",_back,true)
