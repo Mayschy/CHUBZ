@@ -597,13 +597,17 @@ def stabilizer(r,h):
 
 
 def chute():
-    dock(-.16,.38)
+    # Stand clear of the capsule lid and keep the lock faces proud of the band.
+    tube("Docking lip",-.158,.379,.379,.098,metal)
+    ring("Compression band",-.158,.379,.004,edge)
+    radial("Lock",12,.38,-.158,(.061,.014,.052),graphite)
     tube("Canister",0,.361,.315,.302,enamel)
     tube("Safety band",.055,.355,.343,.066,orange)
-    tube("Cap",.171,.328,.271,.078,graphite)
+    tube("Cap",.165,.328,.271,.066,graphite)
     ring("Cap gasket",.134,.326,.012,edge)
     radial("Loop",6,.34,-.03,(.051,.053,.168),metal)
-    tube("Release disc",.201,.132,.132,.018,orange)
+    ring("Ripcord bezel",.198,.149,.007,metal)
+    tube("Release disc",.199,.132,.132,.022,orange)
 
 
 def shield():
@@ -720,20 +724,21 @@ builders = {
 }
 import sys
 bpy.context.preferences.filepaths.save_version = 0
-if "--stations-only" in sys.argv:
-    stations()
-    raise SystemExit(0)
-if "--pip-only" in sys.argv:
-    export("pip", pip)
-    bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE / "pip.blend"))
-    raise SystemExit(0)
+if __name__ != "hardware_library":
+    if "--stations-only" in sys.argv:
+        stations()
+        raise SystemExit(0)
+    if "--pip-only" in sys.argv:
+        export("pip", pip)
+        bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE / "pip.blend"))
+        raise SystemExit(0)
 
-for model, builder in builders.items():
-    export(model, builder)
+    for model, builder in builders.items():
+        export(model, builder)
 
-# Lay out the source collections for review after exporting local part origins.
-for index, name in enumerate(builders):
-    for obj in bpy.data.collections[name].objects:
-        obj.location.x += (index%5-2)*2.65
-        obj.location.z -= (index//5-1)*2.82
-bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE / "workshop.blend"))
+    # Lay out the source collections for review after exporting local part origins.
+    for index, name in enumerate(builders):
+        for obj in bpy.data.collections[name].objects:
+            obj.location.x += (index%5-2)*2.65
+            obj.location.z -= (index//5-1)*2.82
+    bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE / "workshop.blend"))
