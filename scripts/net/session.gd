@@ -1,0 +1,377 @@
+extends Node
+## Player profile and the optional online session (Godot Multiplayer + ENet).
+## Solo never creates a multiplayer peer: scenes add their network components
+## only when `online()` is true, so the solo code paths stay as they were.
+
+signal roster_changed
+signal status_changed(text: String)
+
+enum Mode {SOLO, HOST, CLIENT}
+
+const NetCode := preload("res://scripts/net/net_code.gd")
+const GAME_VERSION := "0.0.13"
+const PROTOCOL := 1
+const PORT := 7777
+const MAX_PLAYERS := 3
+const PROFILE := "user://profile.cfg"
+const DEFAULT_NAME := "Chubz"
+const COLORS := [Color("#ffb347"), Color("#6ad1ff"), Color("#b8f27c")]
+const CONNECT_SECONDS := 8.0
+const HELLO_SECONDS := 5.0
+const FLIGHT_WAIT := "flight"
+const HALL := "hall"
+
+var nick: String = DEFAULT_NAME
+var mode: Mode = Mode.SOLO
+## peer_id -> {"name": String, "color": Color}
+var players: Dictionary = {}
+## Scene the host is in: "" (lobby), "hall" or "flight". Clients follow it.
+var host_scene: String = ""
+## Text the main menu shows after a session ended (host left, refused, ...).
+var last_message: String = ""
+var status: String = ""
+var lag_ms: int = 0
+var version: String = GAME_VERSION     # --net-version lets a test pretend to be another build
+var port: int = PORT
+var bytes_out: int = 0                 # payload bytes this process sent through send()
+var refused: int = 0                   # host: players turned away (version, full)
+var _outbox: Array = []                # [due_ms, Callable] for --net-lag
+var _hello_deadline: Dictionary = {}   # host: peer -> msec
+var _connect_deadline: float = -1.0
+var _name_check := RegEx.create_from_string("^[\\p{L}\\p{N} _-]+$")
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_load_profile()
+	multiplayer.peer_connected.connect(_peer_connected)
+	multiplayer.peer_disconnected.connect(_peer_disconnected)
+	multiplayer.connected_to_server.connect(_connected)
+	multiplayer.connection_failed.connect(_failed.bind("Could not reach the host. Check the code and that you are on the same network (LAN, Radmin VPN or Tailscale)."))
+	multiplayer.server_disconnected.connect(_failed.bind("The host left the game."))
+	get_tree().scene_changed.connect(_scene_changed)
+	var args := OS.get_cmdline_user_args()
+	var value := func(flag: String) -> String:
+		var i := args.find(flag)
+		return args[i+1] if i >= 0 and i+1 < args.size() else ""
+	if value.call("--name") != "" and valid_name(value.call("--name")):
+		nick = value.call("--name").strip_edges()
+	if value.call("--net-lag").is_valid_int():
+		lag_ms = clampi(int(value.call("--net-lag")),0,2000)
+	if value.call("--net-version") != "":
+		version = value.call("--net-version")
+	if value.call("--port").is_valid_int():
+		port = int(value.call("--port"))
+	if "--host" in args:
+		_auto_host.call_deferred()
+	elif value.call("--join") != "":
+		join.call_deferred(value.call("--join"))
+
+
+func _auto_host() -> void:
+	if host(port) == OK:
+		start()
+
+
+# ---------------------------------------------------------------- profile
+
+
+func valid_name(text: String) -> bool:
+	var name := text.strip_edges()
+	return name.length() >= 2 and name.length() <= 16 and _name_check.search(name) != null
+
+
+func set_nick(text: String) -> bool:
+	if not valid_name(text):
+		return false
+	nick = text.strip_edges()
+	var file := ConfigFile.new()
+	file.set_value("profile","name",nick)
+	file.save(PROFILE)
+	if mode == Mode.HOST:
+		players[1].name = nick
+		roster.rpc(players)
+		roster_changed.emit()
+	return true
+
+
+func _load_profile() -> void:
+	var file := ConfigFile.new()
+	if file.load(PROFILE) == OK:
+		var saved = file.get_value("profile","name",DEFAULT_NAME)
+		if saved is String and valid_name(saved):
+			nick = saved.strip_edges()
+
+
+## "Name · line" for crew captions.
+func say(line: String) -> String:
+	return "%s · %s" % [nick, line]
+
+
+# ---------------------------------------------------------------- state
+
+
+func online() -> bool:
+	return mode != Mode.SOLO
+
+
+func is_host() -> bool:
+	return mode == Mode.HOST
+
+
+func is_client() -> bool:
+	return mode == Mode.CLIENT
+
+
+func me() -> int:
+	return multiplayer.get_unique_id() if online() else 1
+
+
+func player_name(peer: int) -> String:
+	return players[peer].name if players.has(peer) else "?"
+
+
+func player_color(peer: int) -> Color:
+	return players[peer].color if players.has(peer) else Color.WHITE
+
+
+## Sends through the --net-lag queue. `call` is an rpc Callable with bound arguments.
+func send(call: Callable, size := 0) -> void:
+	bytes_out += size
+	if lag_ms <= 0:
+		call.call()
+	else:
+		_outbox.append([Time.get_ticks_msec() + lag_ms, call])
+
+
+func _process(delta: float) -> void:
+	var now := Time.get_ticks_msec()
+	while not _outbox.is_empty() and _outbox[0][0] <= now:
+		var item: Array = _outbox.pop_front()
+		if online() and item[1].is_valid():
+			item[1].call()
+	if _connect_deadline >= 0:
+		_connect_deadline -= delta
+		if _connect_deadline < 0:
+			_failed("Could not reach the host. Check the code and that you are on the same network (LAN, Radmin VPN or Tailscale).")
+	for peer in _hello_deadline.keys():
+		if now > _hello_deadline[peer]:
+			_hello_deadline.erase(peer)
+			_kick(peer)
+
+
+func _say_status(text: String) -> void:
+	status = text
+	status_changed.emit(text)
+
+
+# ---------------------------------------------------------------- host
+
+
+func host(listen := PORT) -> Error:
+	leave("", false)
+	var peer := ENetMultiplayerPeer.new()
+	# One spare slot so a fourth player connects long enough to hear why not.
+	var error := peer.create_server(listen, MAX_PLAYERS)
+	if error != OK:
+		_say_status("Could not open UDP port %d (is another game hosting?)" % listen)
+		return error
+	port = listen
+	multiplayer.multiplayer_peer = peer
+	mode = Mode.HOST
+	players = {1: {"name": nick, "color": COLORS[0]}}
+	host_scene = ""
+	_say_status("Hosting on UDP %d" % listen)
+	roster_changed.emit()
+	return OK
+
+
+## Join codes for every usable local address, best first: [[label, ip, code], ...]
+func codes() -> Array:
+	var result := []
+	for ip in NetCode.addresses():
+		result.append([NetCode.label(ip), ip, NetCode.encode(ip, port)])
+	if result.is_empty():
+		result.append(["This PC only","127.0.0.1",NetCode.encode("127.0.0.1", port)])
+	return result
+
+
+## Host: everyone goes to the hangar.
+func start() -> void:
+	if not is_host():
+		return
+	host_scene = HALL
+	enter.rpc(HALL)
+	if get_tree().current_scene == null or get_tree().current_scene.scene_file_path != Navigation.HALL:
+		Navigation.go(Navigation.HALL)
+
+
+func _peer_connected(peer: int) -> void:
+	_short_timeout(peer)
+	if is_host():
+		_hello_deadline[peer] = Time.get_ticks_msec() + int(HELLO_SECONDS * 1000)
+
+
+## ENet waits up to 30 s for a silent peer; a crashed game should be noticed in seconds.
+func _short_timeout(peer: int) -> void:
+	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	# A client only has a direct ENet link to the host (peer 1).
+	if enet and (is_host() or peer == 1) and enet.get_peer(peer):
+		enet.get_peer(peer).set_timeout(32, 3000, 6000)
+
+
+func _peer_disconnected(peer: int) -> void:
+	_hello_deadline.erase(peer)
+	if players.erase(peer):
+		if is_host():
+			roster.rpc(players)
+		roster_changed.emit()
+
+
+func _kick(peer: int) -> void:
+	if is_host() and peer in multiplayer.get_peers():
+		(multiplayer.multiplayer_peer as ENetMultiplayerPeer).disconnect_peer(peer)
+
+
+func unique_name(text: String, peer: int) -> String:
+	var base := text.strip_edges() if valid_name(text) else "Player"
+	var name := base
+	var n := 2
+	while players.values().any(func(p): return p.name == name):
+		name = "%s %d" % [base.left(13), n]
+		n += 1
+	return name
+
+
+@rpc("any_peer", "reliable")
+func hello(client_version: String, protocol: int, client_name: String) -> void:
+	if not is_host():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	_hello_deadline.erase(peer)
+	var reason := ""
+	if client_version != GAME_VERSION or protocol != PROTOCOL:
+		reason = "Version mismatch: the host runs CHUBZ %s, you run %s. Both players need the same build." % [GAME_VERSION, client_version]
+	elif players.size() >= MAX_PLAYERS:
+		reason = "The game is full (%d players max)." % MAX_PLAYERS
+	if reason != "":
+		refused += 1
+		rejected.rpc_id(peer, reason)
+		get_tree().create_timer(.6, true, false, true).timeout.connect(_kick.bind(peer))
+		return
+	var used := players.values().map(func(p): return p.color)
+	var color: Color = COLORS.filter(func(c): return not c in used).front()
+	players[peer] = {"name": unique_name(client_name, peer), "color": color}
+	roster.rpc(players)
+	roster_changed.emit()
+	if host_scene != "":
+		enter.rpc_id(peer, host_scene)
+
+
+# ---------------------------------------------------------------- client
+
+
+func join(code: String) -> Error:
+	var target := NetCode.decode(code)
+	if target.is_empty():
+		_say_status("That code does not look right. It should look like ABCDE-12345.")
+		return ERR_INVALID_PARAMETER
+	leave("", false)
+	var peer := ENetMultiplayerPeer.new()
+	var error := peer.create_client(target[0], target[1])
+	if error != OK:
+		_say_status("Could not start the connection.")
+		return error
+	multiplayer.multiplayer_peer = peer
+	mode = Mode.CLIENT
+	players = {}
+	_connect_deadline = CONNECT_SECONDS
+	_say_status("Connecting to %s:%d ..." % target)
+	return OK
+
+
+func _connected() -> void:
+	_connect_deadline = -1
+	_short_timeout(1)
+	_say_status("Connected, saying hello ...")
+	hello.rpc_id(1, version, PROTOCOL, nick)
+
+
+@rpc("authority", "reliable")
+func rejected(reason: String) -> void:
+	_failed(reason)
+
+
+@rpc("authority", "reliable")
+func roster(list: Dictionary) -> void:
+	players = list
+	if is_client():
+		_say_status("In the lobby. Waiting for the host to start.")
+	roster_changed.emit()
+
+
+@rpc("authority", "reliable")
+func enter(scene: String) -> void:
+	host_scene = scene
+	var current := get_tree().current_scene
+	var path := current.scene_file_path if current else ""
+	if scene == HALL:
+		var wait := current.get_node_or_null("FlightWait") if current else null
+		if wait:
+			wait.host_back()
+		elif path != Navigation.HALL:
+			Navigation.go(Navigation.HALL)
+	elif scene == FLIGHT_WAIT:
+		var wait := current.get_node_or_null("FlightWait") if current else null
+		if not wait and current:
+			current.add_child(preload("res://scripts/net/flight_wait.gd").new())
+
+
+func _failed(reason: String) -> void:
+	_connect_deadline = -1
+	if online():
+		leave(reason)
+
+
+# ---------------------------------------------------------------- leaving
+
+
+## Ends any session. With `to_menu` the game returns to the main menu and shows `reason`.
+func leave(reason := "", to_menu := true) -> void:
+	var was_online := online()
+	if multiplayer.multiplayer_peer and not multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
+		multiplayer.multiplayer_peer.close()
+		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	mode = Mode.SOLO
+	players = {}
+	host_scene = ""
+	_outbox.clear()
+	_hello_deadline.clear()
+	_connect_deadline = -1
+	if reason != "":
+		last_message = reason
+	_say_status(reason)
+	roster_changed.emit()
+	if was_online and to_menu:
+		var current := get_tree().current_scene
+		if current and current.scene_file_path != Navigation.MENU:
+			Navigation.go(Navigation.MENU)
+
+
+## The host's scene decides where clients are; a client leaving to the menu disconnects.
+func _scene_changed() -> void:
+	var current := get_tree().current_scene
+	if not online() or not current:
+		return
+	var path := current.scene_file_path
+	if path == Navigation.MENU:
+		leave("" if is_host() else "You left the online game.", false)
+	elif is_host() and path == Navigation.PAD:
+		host_scene = FLIGHT_WAIT
+		enter.rpc(FLIGHT_WAIT)
+	elif is_host() and path == Navigation.HALL and host_scene != HALL:
+		host_scene = HALL
+		enter.rpc(HALL)
+	elif is_client() and path != Navigation.HALL:
+		# Clients never fly in this spike; anything else returns them to the hangar.
+		Navigation.go.call_deferred(Navigation.HALL)

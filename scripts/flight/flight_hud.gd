@@ -16,13 +16,13 @@ func setup() -> void:
 	var rows := SetDressing.console(flight, Vector2(24, 202))
 	SetDressing.label(rows, "FLIGHT   /   STAGING", 21)
 
-	flight.crew = SetDressing.label(rows, "Chubz · Harness snug.", 23)
+	flight.crew = SetDressing.label(rows, Session.say("Harness snug."), 23)
 	flight.stage_info = SetDressing.label(rows,"",21)
 	flight.conditions = SetDressing.label(rows,"",20)
 	flight.ignition = SetDressing.button(rows, "Stage 1 [Space]", stage_requested.emit)
 	flight.ignition.disabled = flight.rocket.fuel <= 0.0
 	if flight.ignition.disabled:
-		flight.crew.text = "Chubz · Did we pack a tank?"
+		flight.crew.text = Session.say("Did we pack a tank?")
 	SetDressing.label(rows, "W / S  Pitch     A / D  Yaw\nQ / E  Roll      Shift / Ctrl  Throttle\nT  Stability assist    L  Lights\nRMB  Orbit   C  Mode   F  Focus\nHold F  Exit when stopped    N  Legs", 21)
 	SetDressing.button(rows, "Return to Workshop", Navigation.leave.bind(Navigation.HALL))
 	var map_layer := CanvasLayer.new()
@@ -48,25 +48,25 @@ func refresh(t: FlightSession.Telemetry, delta: float) -> void:
 	flight.portrait.stable = t.orbit.get("pe",-1)>t.air_top
 	flight.portrait.react(t,delta)
 	if t.broken:
-		flight.crew.text = "Chubz · Vehicle lost."
+		flight.crew.text = Session.say("Vehicle lost.")
 		return
 	if t.launched:
 		if t.afloat:
-			flight.crew.text = "Chubz · We float! Mostly."
+			flight.crew.text = Session.say("We float! Mostly.")
 		elif t.finished and t.on_ground:
-			flight.crew.text = "Chubz · Back on solid ground." if t.success else "Chubz · That was a rough one."
+			flight.crew.text = Session.say("Back on solid ground.") if t.success else Session.say("That was a rough one.")
 		elif t.inflation > 0:
-			flight.crew.text = "Chubz · Nice and slow."
+			flight.crew.text = Session.say("Nice and slow.")
 		elif flight.portrait.stable:
-			flight.crew.text = "Chubz · Look! A whole planet."
+			flight.crew.text = Session.say("Look! A whole planet.")
 		elif t.fuel <= 0.0:
-			flight.crew.text = "Chubz · It got very quiet."
+			flight.crew.text = Session.say("It got very quiet.")
 		elif t.spin > 0.85:
-			flight.crew.text = "Chubz · Which way was up?"
+			flight.crew.text = Session.say("Which way was up?")
 		elif t.thrust > t.mass * 17:
-			flight.crew.text = "Chubz · My cheeks are vibrating."
+			flight.crew.text = Session.say("My cheeks are vibrating.")
 		else:
-			flight.crew.text = "Chubz · Flight systems nominal. Probably."
+			flight.crew.text = Session.say("Flight systems nominal. Probably.")
 
 
 func _setup_portrait() -> void:
@@ -96,7 +96,7 @@ func _setup_portrait() -> void:
 	layer.add_child(label)
 	label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	label.position = Vector2(1570,693)
-	label.text = "CHUBZ CAM"
+	label.text = "%s CAM" % Session.nick.to_upper()
 	label.add_theme_constant_override("outline_size",6)
 	label.add_theme_color_override("font_outline_color",Color("#102530"))
 	label.add_theme_font_size_override("font_size",22)

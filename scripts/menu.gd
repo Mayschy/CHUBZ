@@ -9,6 +9,11 @@ var example_button: Button
 var workshop_button: Button
 var saved: Array = []
 var center: Vector3 = Vector3.ZERO
+var tag: Label3D
+var name_field: LineEdit
+var solo_box: VBoxContainer
+var panels: Dictionary = {}
+var tabs: Dictionary = {}
 
 
 func _ready() -> void:
@@ -29,6 +34,19 @@ func _ready() -> void:
 	var display := Node3D.new()
 	add_child(display)
 	stack.assemble(display,false)
+	# The player's Chubz waits beside the rocket with a name sign over its head.
+	var pip := preload("res://assets/models/pip.glb").instantiate() as Node3D
+	pip.position = Vector3(2.1,0,.7)
+	add_child(pip)
+	tag = Label3D.new()
+	tag.text = Session.nick
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.fixed_size = true
+	tag.pixel_size = .0012
+	tag.font_size = 64
+	tag.outline_size = 16
+	tag.position.y = 2.15
+	pip.add_child(tag)
 	center.y = stack.height * .5
 	camera = Camera3D.new()
 	camera.fov = 43
@@ -62,7 +80,7 @@ func _interface() -> void:
 	layer.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	actions = VBoxContainer.new()
-	actions.position = Vector2(130,152)
+	actions.position = Vector2(130,96)
 	actions.custom_minimum_size.x = 420
 	actions.add_theme_constant_override("separation",13)
 	layer.add_child(actions)
@@ -74,25 +92,94 @@ func _interface() -> void:
 	title.add_theme_font_override("font",font)
 	var motto := SetDressing.label(actions,"Serious physics. Silly astronauts.",24)
 	motto.modulate = Color("#98e2d6")
-	motto.custom_minimum_size.y = 79
+	motto.custom_minimum_size.y = 62
+	_name_row()
+	_mode_row()
+	solo_box = VBoxContainer.new()
+	solo_box.add_theme_constant_override("separation",13)
+	actions.add_child(solo_box)
+	for mode in ["host","join"]:
+		var panel = preload("res://scripts/net/lobby.gd").new(mode)
+		panel.hide()
+		actions.add_child(panel)
+		panels[mode] = panel
 	var can_continue := Navigation.has_session or not saved.is_empty()
 	if can_continue:
-		Navigation.button(actions,"Continue",continue_game,true)
-	Navigation.button(actions,"New Rocket",new_rocket,not can_continue)
-	Navigation.button(actions,"Load Rocket",load_rocket).disabled = saved.is_empty()
-	Navigation.button(actions,"Launch Pad",launch_pad)
-	Navigation.button(actions,"Settings",Navigation.settings)
-	Navigation.button(actions,"Exit Game",get_tree().quit)
+		Navigation.button(solo_box,"Continue",continue_game,true)
+	Navigation.button(solo_box,"New Rocket",new_rocket,not can_continue)
+	Navigation.button(solo_box,"Load Rocket",load_rocket).disabled = saved.is_empty()
+	Navigation.button(solo_box,"Launch Pad",launch_pad)
+	Navigation.button(solo_box,"Settings",Navigation.settings)
+	Navigation.button(solo_box,"Exit Game",get_tree().quit)
 	message = SetDressing.label(actions,"",21)
 	message.modulate = Color("#ffd397")
 	if FileAccess.file_exists(Workshop.SAVE) and saved.is_empty():
 		message.text = "Saved design could not be read."
-	workshop_button = Navigation.button(actions,"Open Workshop",Navigation.go.bind(Navigation.HALL))
-	example_button = Navigation.button(actions,"Launch Test Rocket",_launch_example)
+	if Session.last_message != "":
+		message.text = Session.last_message
+		Session.last_message = ""
+	workshop_button = Navigation.button(solo_box,"Open Workshop",Navigation.go.bind(Navigation.HALL))
+	example_button = Navigation.button(solo_box,"Launch Test Rocket",_launch_example)
+	if Session.is_host():
+		show_mode("host")
+	elif Session.is_client():
+		show_mode("join")
 	workshop_button.hide()
 	example_button.hide()
 	actions.modulate.a = 0
 	create_tween().tween_property(actions,"modulate:a",1.,.34)
+
+
+func _name_row() -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation",10)
+	actions.add_child(row)
+	name_field = LineEdit.new()
+	name_field.text = Session.nick
+	name_field.max_length = 16
+	name_field.placeholder_text = "Your name"
+	name_field.custom_minimum_size = Vector2(300,56)
+	name_field.add_theme_font_size_override("font_size",26)
+	name_field.text_changed.connect(_name_typed)
+	name_field.text_submitted.connect(func(_t): _save_name())
+	row.add_child(name_field)
+	var ok := Navigation.button(row,"OK",_save_name)
+	ok.custom_minimum_size.x = 110
+	ok.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	ok.custom_minimum_size.y = 56
+
+
+func _name_typed(text: String) -> void:
+	tag.text = text.strip_edges() if text.strip_edges() != "" else "?"
+	tag.modulate = Color.WHITE if Session.valid_name(text) else Color("#ff9a80")
+
+
+func _save_name() -> void:
+	if Session.set_nick(name_field.text):
+		name_field.text = Session.nick
+		message.text = "Name saved: %s" % Session.nick
+	else:
+		message.text = "A name is 2-16 letters, digits, spaces, - or _."
+	_name_typed(name_field.text)
+
+
+func _mode_row() -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation",8)
+	actions.add_child(row)
+	for mode in ["solo","host","join"]:
+		var tab := Navigation.button(row,mode.capitalize(),show_mode.bind(mode),mode == "solo")
+		tab.custom_minimum_size.y = 50
+		tabs[mode] = tab
+
+
+## Solo keeps the original menu; Host and Join open the online lobby panels.
+func show_mode(mode: String) -> void:
+	solo_box.visible = mode == "solo"
+	for key in panels:
+		panels[key].visible = key == mode
+	for key in tabs:
+		tabs[key].modulate = Color.WHITE if key == mode else Color(1,1,1,.55)
 
 
 func continue_game() -> void:

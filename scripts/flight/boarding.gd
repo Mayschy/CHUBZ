@@ -372,7 +372,7 @@ func _roam() -> void:
 	capsule = rocket.to_global(hatch_local)
 	if rocket.broken:
 		marker.visible = false
-		label.text = "The rocket is gone. Chubz watched it from outside.\nWASD   Walk     Tab   Mission"
+		label.text = "The rocket is gone. %s watched it from outside.\nWASD   Walk     Tab   Mission" % Session.nick
 		return
 	var prompt := "F   Board capsule" if near_hatch() else "Capsule hatch"
 	var away := player.global_position.distance_to(capsule)
@@ -386,7 +386,7 @@ func _roam() -> void:
 	var sunk: bool = ground.agl(player.global_position)< -4.0
 	if away>ROAM or sunk:
 		place_player()
-		label.text = "Chubz found the way back to the rocket.\n"+label.text
+		label.text = "%s found the way back to the rocket.\n" % Session.nick + label.text
 
 
 func _build_marker() -> void:

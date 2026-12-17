@@ -78,11 +78,11 @@ func refresh() -> void:
 	tab.text = "%s  MISSION   %s   [Tab]" % [mark,outcome]
 	heading.text = "Mission Failed" if lost else "Mission Successful" if telemetry.success else "Rough Arrival"
 	if lost and telemetry.outside:
-		verdict.text = "The vehicle is gone. Chubz watched it from outside."
+		verdict.text = "The vehicle is gone. %s watched it from outside." % Session.nick
 	elif lost:
-		verdict.text = "The vehicle is gone. Chubz is fine, just embarrassed."
+		verdict.text = "The vehicle is gone. %s is fine, just embarrassed." % Session.nick
 	elif telemetry.outside:
-		verdict.text = "Chubz is outside. Climb back in to fly again."
+		verdict.text = "%s is outside. Climb back in to fly again." % Session.nick
 	else:
 		verdict.text = "You can step out (hold F), refuel your nerve\nand take off again from here."
 	stats.text = "Touchdowns   %d\nPeak altitude   %.1f m\nPeak speed   %.1f m/s\nFlight time   %.1f s" % [
