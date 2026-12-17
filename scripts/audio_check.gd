@@ -55,12 +55,12 @@ func run():
 	scene.player.forced_move = Vector2(0,-1)
 	for i in 90: await physics_frame
 	check(sound.mode=="hall" and sound.boot.volume_linear>0,"Hall and footsteps")
-	check(sound.gains[sound.hum]>.22 and sound.gains[sound.melody.back()]<.06,"Hangar mix")
+	check(absf(sound.gains[sound.hum]-.18)<.005 and sound.gains[sound.melody.back()]<.06,"Hangar mix")
 	for i in sound.machinery.size():
 		sound.next_machine = i
 		sound.grate_delay = 0
 		sound.workshop(scene,0.)
-		check(sound.gains[sound.machinery[i]]>.1 and sound.next_machine!=i,"Workshop sound "+str(i))
+		check(sound.gains[sound.machinery[i]]>.08 and sound.gains[sound.machinery[i]]<=.14 and sound.next_machine!=i,"Workshop sound "+str(i))
 	sound.volume_changed("effects",0)
 	check(sound.boot.volume_linear<.0001,"Mute effects")
 	sound.volume_changed("effects",70)

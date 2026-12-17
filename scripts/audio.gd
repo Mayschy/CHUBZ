@@ -4,8 +4,10 @@ extends Node
 
 const RATE := 22050
 const SCORES := {
-	"hall": [0.39, [50,57,62,66,69,66,62,57, 47,54,59,62,66,62,59,54,
-		43,50,59,62,64,62,59,50, 45,52,61,64,69,64,61,52]],
+	"hall": [.29, [62,0,66,69, 71,69,0,64, 66,0,64,62, 0,57,59,61,
+		62,66,0,71, 74,0,73,71, 69,64,66,0, 0,0,57,61,
+		62,0,66,69, 76,74,0,71, 69,0,66,64, 66,0,64,61,
+		59,62,0,66, 69,0,66,62, 64,61,57,0, 62,0,0,0]],
 	"flight": [0.28, [50,57,62,69,66,57,64,69, 52,59,64,71,67,59,66,71,
 		55,62,67,74,71,62,69,74, 57,64,69,76,73,64,71,76]],
 	"space": [0.92, [38,57,66,76,69,62,57,69, 35,54,62,73,66,59,54,66,
@@ -53,7 +55,7 @@ func _ready():
 	dispatch.pitch_scale = 1.33
 	add_child(dispatch)
 	voices[dispatch] = "valve"
-	level(dispatch,.28)
+	level(dispatch,.21)
 
 
 func release_air():
@@ -192,6 +194,20 @@ func score(dt: float):
 	var phrase: Array = SCORES[mode]
 	var tones: Array = phrase[1]
 	next_note = phrase[0]
+	if mode=="hall":
+		# Two answering phrases over a lightly swung bass and offbeat chords.
+		var root: int = [50,47,43,45,50,42,43,45][beat>>3]
+		next_note *= 1.12 if beat%2==0 else .88
+		if beat%8==0:
+			note(chord,root,.118)
+			note(chord,root+7,.088)
+		if beat%4==0: note(melody,root-12 if beat%8==0 else root-5,.118)
+		if beat%8 in [3,6]:
+			note(melody,root+7,.051)
+			note(melody,root+12,.038)
+		if tones[beat]>0: note(melody,tones[beat],.117 if beat%2==0 else .094)
+		beat = (beat+1)%tones.size()
+		return
 	if beat%8==0:
 		note(chord,tones[beat],.17)
 		note(chord,tones[beat]+7,.17)
@@ -241,7 +257,7 @@ func _process(dt: float):
 				if not muted_driver:
 					ignition.play()
 	engine_mix(power,dt)
-	loop_level(hum,.23 if hall else 0.,dt)
+	loop_level(hum,.18 if hall else 0.,dt)
 
 
 func engine_mix(power: float, dt: float):
@@ -265,7 +281,7 @@ func workshop(scene: Node, dt: float):
 	last_hook = scene.hook_y
 	if moving and not scrape.playing:
 		scrape.pitch_scale = random.randf_range(.52,.92)
-		level(scrape,.16)
+		level(scrape,.125)
 		if not muted_driver:
 			scrape.play()
 	elif grate_delay<=0:
@@ -273,7 +289,7 @@ func workshop(scene: Node, dt: float):
 		if machine.playing:
 			return
 		machine.pitch_scale = random.randf_range(.71,1.05)
-		level(machine,[.18,.13,.16,.105][next_machine])
+		level(machine,[.14,.105,.128,.083][next_machine])
 		if not muted_driver:
 			machine.play()
 		next_machine = (next_machine+random.randi_range(1,machinery.size()-1))%machinery.size()
