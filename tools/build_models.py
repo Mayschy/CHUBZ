@@ -268,6 +268,62 @@ def capsule():
     tube("Hatch collar", .53, .41, .32, .18, metal)
     tube("Service line", -.1, .035, .035, .58, copper, .52, -.24)
 
+def passenger():
+    """C-02 crew pod: one seat, capsule diameter, hatch facing -Y like the capsule."""
+    def facing(name, a, r, z, radius, depth, mat):
+        # A short cylinder whose axis points out of the hull at angle a.
+        obj = tube(name, 0, radius, radius, depth, mat)
+        obj.location = (r*math.sin(a), -r*math.cos(a), z)
+        obj.rotation_euler = (math.pi/2, 0, a)
+        return obj
+
+    tube("Pressure hull", 0, .63, .63, 1.0, enamel)
+    for sign in (-1,1):
+        tube("Interface flange", sign*.55, .685, .685, .10, metal)
+        flange(sign*.49)
+        tube("Transfer hatch", sign*.595, .3, .3, .01, graphite)
+    ring("Transfer seal", .588, .3, .012, copper)
+    tube("Crew band", .4, .636, .636, .09, teal)
+    ring("Band edge", .355, .634, .007, edge)
+    radial("Lifting lug", 4, .69, .56, (.07,.05,.07), orange, math.pi/4)
+
+    # Side hatch (Godot +Z) with a small round window and an orange grab bar.
+    panel("Hatch frame", (0,-.6,-.04), (.6,.14,.76), graphite, .03)
+    panel("Hatch door", (0,-.62,-.04), (.48,.12,.64), paint, .045)
+    facing("Hatch window rim", 0, .685, .16, .1, .03, edge)
+    facing("Hatch window", 0, .695, .16, .074, .02, window)
+    panel("Grab bar", (0,-.695,-.17), (.24,.03,.03), orange, .012)
+    for x in (-.1,.1):
+        panel("Bar standoff", (x,-.684,-.17), (.03,.03,.03), metal, .008)
+    for z in (-.25,.17):
+        panel("Hinge", (-.27,-.675,z), (.05,.05,.12), metal, .01)
+    for x in (-.19,.19):
+        for z in (-.33,.25):
+            ball("Fastener", (x,-.682,z), (.014,)*3, edge)
+    panel("Kick step", (0,-.66,-.46), (.34,.07,.04), orange, .012)
+    for side in (-1,1):
+        rail = panel("Grab rail", (.655*math.sin(side*.62),-.655*math.cos(side*.62),-.04),
+                     (.036,.036,.52), edge, .012)
+        rail.rotation_euler.z = side*.62
+
+    # Round portholes left and right of the hatch.
+    for a in (math.pi/2, -math.pi/2):
+        facing("Porthole rim", a, .645, .06, .17, .06, metal)
+        facing("Porthole seal", a, .668, .06, .14, .03, rubber)
+        facing("Porthole", a, .68, .06, .118, .02, window)
+        for i in range(8):
+            b = i*math.tau/8
+            x = .69*math.sin(a) + .152*math.cos(b)*math.cos(a)
+            y = -.69*math.cos(a) + .152*math.cos(b)*math.sin(a)
+            ball("Porthole bolt", (x,y,.06+.152*math.sin(b)), (.012,)*3, edge)
+
+    # Service run on the back face.
+    tube("Service line", -.02, .03, .03, .86, copper, .24, .635)
+    for z in (-.33,.03,.3):
+        tube("Clamp", z, .042, .042, .04, metal, .24, .635)
+    for i in range(4):
+        panel("Vent", (-.18,.645,-.2+i*.07), (.2,.03,.03), graphite, .008)
+
 def tank():
     for i in range(5):
         panel("Capacity scale",(.094,-.662,.123+i*.048),(.073 if i%2 else .104,.01,.014),graphite,.003)
@@ -720,13 +776,19 @@ builders = {
     "ring": lambda: separator(.68,.22), "wide_ring": lambda: separator(1.05,.26),
     "brace": lambda: coupling(False), "ejector": lambda: coupling(True),
     "fin": lambda: stabilizer(.32,.85), "wing": lambda: stabilizer(.52,1.45),
-    "shield": shield, "lamp": lamp,
+    "shield": shield, "lamp": lamp, "passenger": passenger,
 }
 import sys
 bpy.context.preferences.filepaths.save_version = 0
 if __name__ != "hardware_library":
     if "--stations-only" in sys.argv:
         stations()
+        raise SystemExit(0)
+    if "--only" in sys.argv:
+        # Build one part model without touching the other exports or workshop.blend.
+        name = sys.argv[sys.argv.index("--only") + 1]
+        export(name, builders[name])
+        bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE / f"{name}.blend"))
         raise SystemExit(0)
     if "--pip-only" in sys.argv:
         export("pip", pip)

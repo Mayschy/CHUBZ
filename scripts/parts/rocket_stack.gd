@@ -3,6 +3,7 @@ extends RefCounted
 ## Builds a connected stage from layout rows and computes its mass distribution.
 
 const CAPSULE = preload("res://data/parts/capsule.tres")
+const PASSENGER = preload("res://data/parts/passenger.tres")
 const TANK = preload("res://data/parts/tank.tres")
 const ENGINE = preload("res://data/parts/engine.tres")
 
@@ -39,6 +40,22 @@ static func from_rows(rows: Array,catalog: Dictionary) -> RocketStack:
 		stack.dry_mass += spec.dry_mass
 		stack.fuel_capacity += spec.propellant
 	return stack
+
+
+## Seats of a layout: the capsule row is the pilot, every passenger pod one passenger
+## seat, ordered bottom to top. [{"uid": int, "kind": "pilot"|"passenger"}]
+static func seat_rows(entries: Array) -> Array:
+	var seats := []
+	var pods := []
+	for row in entries:
+		if row.id == "capsule":
+			seats.append({"uid":int(row.uid),"kind":"pilot"})
+		elif row.id == "passenger":
+			pods.append(row)
+	pods.sort_custom(func(a,b): return a.pos.y < b.pos.y or (a.pos.y == b.pos.y and a.uid < b.uid))
+	for row in pods:
+		seats.append({"uid":int(row.uid),"kind":"passenger"})
+	return seats
 
 
 func _init(tanks: int) -> void:

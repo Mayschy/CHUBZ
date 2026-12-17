@@ -125,7 +125,7 @@ func _material(id: StringName) -> Dictionary:
 			properties.limit = 1650.0
 			properties.ablator = 1.0
 			properties.cooling = .075
-		&"capsule":
+		&"capsule", &"passenger":
 			properties.limit = 480.0
 			properties.cooling = .09
 		&"heavy", &"engine":

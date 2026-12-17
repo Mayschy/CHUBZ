@@ -48,7 +48,7 @@ func _ready() -> void:
 	var side := SetDressing.console(self,Vector2(1465,32))
 	side.add_child(staging)
 	staging.setup(self)
-	var catalog := {"Flight":["capsule","chute","shield","lamp"],"Power":["engine","heavy"],
+	var catalog := {"Flight":["capsule","passenger","chute","shield","lamp"],"Power":["engine","heavy"],
 		"Tanks":["tank","wide","adapter"],"Joints":["ring","wide_ring","brace","ejector"],"Fins":["fin","wing"],"Access":["ladder","leg"]}
 	var picker := OptionButton.new()
 	picker.add_theme_font_size_override("font_size",24)

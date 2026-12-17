@@ -4,7 +4,7 @@ const DESK := Vector3(-10,0,15)
 const DROP := Vector3(-15,0,15)
 const SHEET := preload("res://assets/order_sheet.png")
 const ITEMS := ["capsule","chute","shield","lamp","adapter",
-	"tank","wide","engine","heavy","ring","wide_ring","brace","ejector","fin","wing","ladder","leg"]
+	"tank","wide","engine","heavy","ring","wide_ring","brace","ejector","fin","wing","ladder","leg","passenger"]
 signal notice_requested(text: String, tint: Color)
 signal close_requested
 

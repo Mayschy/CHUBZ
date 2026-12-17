@@ -59,17 +59,17 @@ func _run() -> void:
 	hall.tests = true
 	await settle(6)
 	check(hall.name == &"Hall", "Hall scene loads")
-	check(hall.free_count() == 30, "30 free parts (2 of each of 15)")
+	check(hall.free_count() == 32, "32 free parts (2 of each of 16)")
 	var counts := {}
 	for body in hall.free_parts.get_children():
 		counts[body.get_meta("id")] = counts.get(body.get_meta("id"),0) + 1
-	check(counts.size() == 15 and counts.values().all(func(c): return c == 2), "Every catalog part twice")
+	check(counts.size() == 16 and counts.values().all(func(c): return c == 2), "Every catalog part twice")
 	check(not hall.hanging and not hall.rocket.visible, "Empty crane: nothing hangs")
 	await settle(60)
 	var resting := 0
 	for body in hall.free_parts.get_children():
 		resting += int(body.global_position.y > 0.0 and body.global_position.y < 6.0)
-	check(resting == 30, "All parts rest on the pallets (%d)" % resting)
+	check(resting == 32, "All parts rest on the pallets (%d)" % resting)
 
 	# --- walking
 	var start: Vector3 = hall.player.position
@@ -277,7 +277,7 @@ func _run() -> void:
 	check(not hall.console_open and hall.player.active, "Console closes")
 	hall.dismantle_all()
 	await settle(30)
-	check(not hall.hanging and workshop.layout.is_empty() and hall.free_count() >= 30, "Dismantle puts everything on the floor")
+	check(not hall.hanging and workshop.layout.is_empty() and hall.free_count() >= 32, "Dismantle puts everything on the floor")
 	hall.refresh()
 	check(hall.launch.disabled, "Launch disabled without a rocket")
 	hall._launch()
@@ -313,7 +313,7 @@ func _run() -> void:
 	await settle(30)
 	var h2 := current_scene
 	h2.tests = true
-	check(workshop.layout.size() == 3 and h2.hanging and h2.free_count() == 30, "Starter rocket hangs, parts on the floor")
+	check(workshop.layout.size() == 3 and h2.hanging and h2.free_count() == 32, "Starter rocket hangs, parts on the floor")
 	var start_angle: float = h2.player.rotation.y
 	var sensitivity: int = nav.options.sensitivity
 	nav.options.sensitivity = 0

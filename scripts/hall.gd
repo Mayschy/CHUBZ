@@ -20,7 +20,7 @@ const ATTACHED_LAYER := 2
 const FREE_LAYER := 4
 const RAIL_LAYER := 16
 const GANTRY_LAYER := 32
-const ROWS := [["engine","heavy","tank","wide","adapter"],["capsule","chute","shield","ring","wide_ring"],
+const ROWS := [["engine","heavy","tank","wide","adapter"],["capsule","passenger","chute","shield","ring","wide_ring"],
 	["brace","ejector","fin","wing","lamp"]]
 const ROW_Z := [-14.0,-22.0,-29.5]
 const PANEL := Vector3(12.8,0,-3.6)
@@ -261,8 +261,10 @@ func build_dressing() -> void:
 	for r in ROWS.size():
 		for i in ROWS[r].size():
 			for copy in 2:
-				var x := slot_x(i,copy)
+				var x := slot_x(i,copy,r)
 				var size := Vector3(5.2,.16,5.2) if r < 2 else Vector3(4.2,.16,4.2)
+				# Rows with six bays use narrower pallets so every bay keeps a walkway gap.
+				size.x = minf(size.x,bay_width(r) - 2 * copy_offset(r) - 1.2)
 				solid(supports,Vector3(x,.1475,ROW_Z[r]),Vector3(size.x,.295,size.z))
 				for k in 5:
 					var plank := MeshInstance3D.new()
@@ -288,17 +290,26 @@ func build_dressing() -> void:
 			sign.visibility_range_end = 19
 			sign.visibility_range_end_margin = 3
 			sign.outline_size = 14
-			sign.position = Vector3(slot_x(i,0.5),(Workshop.CATALOG[id].height * K + 1.8) if r < 2 else 4.2,ROW_Z[r])
+			sign.position = Vector3(slot_x(i,0.5,r),(Workshop.CATALOG[id].height * K + 1.8) if r < 2 else 4.2,ROW_Z[r])
 			sign.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 			add_child(sign)
 
 
-func slot_x(i: int,copy: float) -> float:
-	return (i - 2) * 13.0 + (copy - .5) * 6.2
+## Five bays per row are 13 m apart; a row with more bays shares the same 65 m span.
+func bay_width(row: int) -> float:
+	return 65.0 / ROWS[row].size()
+
+
+func copy_offset(row: int) -> float:
+	return 3.1 if ROWS[row].size() <= 5 else 2.6
+
+
+func slot_x(i: int,copy: float,row := 0) -> float:
+	return (i - (ROWS[row].size() - 1) / 2.0) * bay_width(row) + (copy - .5) * 2 * copy_offset(row)
 
 
 func slot_position(row: int,i: int,copy: int) -> Vector3:
-	return Vector3(slot_x(i,copy),.3,ROW_Z[row])
+	return Vector3(slot_x(i,copy,row),.3,ROW_Z[row])
 
 
 func legend(parent: Node3D, at: Vector3, caption: String, size: float, color := SetDressing.SIGN_TEXT) -> Label3D:
