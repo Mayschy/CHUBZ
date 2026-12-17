@@ -37,6 +37,55 @@
 
 ## Записи
 
+### 2026-12-17 — CODEX СДЕЛАЛ: инвентаризация v0.0.12 до выделения компонентов
+
+После 03f5bc7 возвращён бит 32. Быстрый набор прошёл за 20 с, включая лестницу и плавание. Файлы относительно scripts/, зависимости основные, без встроенных узлов Godot. Дубли — преобразования planet/local в ground и terrain_view, расчёт радиуса в HUD и карте, стили кнопок, чтение состояния ракеты из нескольких панелей.
+
+| Файл | Строки | Ответственность | Зависимости |
+|---|---:|---|---|
+| audio.gd | 383 | Синтез и микшер | Navigation |
+| audio_check.gd | 83 | Проверка аудио | Navigation, RocketBody, Workshop |
+| daylight.gd | 183 | Время суток и освещение | Navigation, horizon, landscape |
+| flight/boarding.gd | 452 | Посадка в кабину и подъёмник | RocketBody, RocketStack, SetDressing, Terrain, hall_player, launch |
+| flight/exhaust.gd | 90 | Выхлоп | Navigation, RocketBody, plume |
+| flight/ground.gd | 195 | Патчи коллизий | Terrain, world |
+| flight/guidance.gd | 77 | Автопилот | RocketBody, orbit |
+| flight/hatch_badge.gd | 74 | Индикатор люка | launch |
+| flight/instruments.gd | 150 | Приборы и навбол | RocketBody, RocketForces, ball, orbit |
+| flight/launch.gd | 651 | Объект-бог полёта, ступени, камера, HUD, аварии | Navigation, RocketBody, RocketPart, RocketStack, SetDressing, Terrain, Workshop, boarding, exhaust, ground, guidance, hatch_badge, instruments, map, mission_menu, terrain_view, world |
+| flight/map.gd | 104 | Орбитальная карта | RocketBody, world |
+| flight/mission_menu.gd | 128 | Итоги посадки | Navigation, SetDressing, launch |
+| flight/orbit.gd | 42 | Орбитальные параметры | world |
+| flight/pip_cam.gd | 185 | Портрет и эмоции | RocketBody, RocketForces, SetDressing |
+| flight/reentry.gd | 310 | Нагрев и парашюты | RocketBody, RocketForces, RocketStack |
+| flight/rocket_body.gd | 258 | Интеграция Jolt и плавучесть | RocketForces, RocketPart, RocketStack, Terrain, exhaust, reentry, world |
+| flight/rocket_forces.gd | 26 | Модель сил | world |
+| flight/terrain.gd | 102 | Процедурная высота | FastNoiseLite |
+| flight/terrain_view.gd | 442 | Клипмап и вода | Terrain, water, world |
+| flight/world.gd | 27 | Гравитация и перенос начала | chubterra.tres |
+| free_camera.gd | 64 | Камера редактора | Godot |
+| hall.gd | 1432 | Объект-бог ангара, кран, захват, сборка, консоль | Navigation, RocketForces, RocketPart, SetDressing, Workshop, hall_gantry, hall_mirror, hall_orders, hall_player, hardware, staging |
+| hall_gantry.gd | 282 | Передвижная лестница | hall |
+| hall_mirror.gd | 70 | Зеркало | Navigation, SetDressing |
+| hall_orders.gd | 255 | Терминал выдачи | Navigation, RocketPart, SetDressing, Workshop, hall |
+| hall_player.gd | 330 | Ходьба, плавание и руки | Navigation, Terrain, hall |
+| hangar.gd | 422 | Редактор конструкций | Navigation, RocketForces, RocketPart, SetDressing, Workshop, free_camera, staging |
+| landscape.gd | 59 | Декорации ландшафта | Godot |
+| menu.gd | 131 | Главное меню | Navigation, SetDressing, Workshop |
+| navigation.gd | 351 | Сцены, пауза и настройки | SetDressing, Workshop, audio, visual_check |
+| parts/hardware.gd | 68 | Оснащение ракеты | RocketPart, landing_leg |
+| parts/landing_leg.gd | 30 | Посадочная опора | hardware |
+| parts/rocket_part.gd | 88 | Описание детали и сокеты | Resource |
+| parts/rocket_stack.gd | 89 | Составное тело и модели | RocketPart, SetDressing, hardware |
+| set_dressing.gd | 125 | Общие стили и оформление | daylight, worklight |
+| staging.gd | 183 | Редактор ступеней | RocketPart, SetDressing, Workshop |
+| verify_return.gd | 148 | Проверка возврата | Navigation, RocketBody, Workshop |
+| visual_check.gd | 106 | Проверка графических настроек | Navigation, Workshop |
+| worklight.gd | 41 | Фонари | Workshop |
+| workshop.gd | 229 | Автозагрузка конструкции и JSON | RocketPart, RocketStack, verify_return |
+
+**Контракт до реализации**. Telemetry — один RefCounted на полёт. Писатель launch.gd считывает RocketBody и состояние сеанса. velocity (м/с), speed (м/с), radial (м), up, pose, altitude_asl и altitude_agl (м), fuel и capacity (кг), thrust (Н), throttle (доля), orbit (Dictionary Orbit.solve), перегрузка и состояние восстановления, launched, finished, success, broken, outside, exit_state, прогресс удержания, доступность люка, время и рекорды миссии. Только чтение в instruments, map, hatch_badge, mission_menu и pip_cam. Обновлять перед чтением, не менять шаг Jolt и порядок обработки ввода. Поля HUD для тестов сохранить.
+
 ### 2026-12-17 15:20 — CODEX СДЕЛАЛ: подготовка репозитория и базовая линия перед рефакторингом
 
 **Что сделано и какие файлы затронуты**
