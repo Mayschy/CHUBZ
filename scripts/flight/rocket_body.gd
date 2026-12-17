@@ -256,3 +256,37 @@ func active_count() -> int:
 		if fuel>0 and stack.entries[i].get("active",false) and stack.entries[i].limit>0:
 			count += 1
 	return count
+
+
+const Telemetry = preload("res://scripts/flight/telemetry.gd")
+
+func write_telemetry(t: Telemetry, flying: bool) -> void:
+	t.velocity = linear_velocity
+	t.speed = linear_velocity.length()
+	t.radial = world.radial(position+basis*center_of_mass)
+	t.up = up()
+	t.pose = get_global_transform_interpolated().basis
+	t.basis = basis
+	t.spin = angular_velocity.length()
+	t.altitude_asl = altitude()
+	t.air_top = world.top
+	t.fuel = fuel
+	t.capacity = stack.fuel_capacity
+	t.mass = mass
+	t.thrust = delivered_thrust
+	t.load_g = 1 if freeze or on_ground else proper_g
+	t.stabilization = stabilization
+	t.launched = flying
+	t.broken = broken
+	t.chute_state = recovery.chute_state
+	t.status = recovery.status
+	t.heat = recovery.heat
+	t.heat_load = recovery.heat_load
+	t.flux = recovery.flux
+	t.inflation = recovery.inflation
+	var isp := 0.0
+	for i in engines:
+		var row: Dictionary = stack.entries[i]
+		if row.get("active",false) or not flying:
+			isp = maxf(isp,stack.parts[i].specific_impulse)
+	t.delta_v = isp*RocketForces.STANDARD_GRAVITY*log(1+fuel/stack.dry_mass)

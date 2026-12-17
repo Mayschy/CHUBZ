@@ -3,7 +3,9 @@ extends CanvasLayer
 ## splashdown or a crash. Tab (or a click) unfolds the result and the ways home;
 ## ignoring it is fine: the flight keeps going.
 
-var flight
+const Telemetry = preload("res://scripts/flight/telemetry.gd")
+var telemetry: Telemetry
+signal relaunch_requested
 var tab: Button
 var card: PanelContainer
 var heading: Label
@@ -75,22 +77,22 @@ func report(text: String) -> void:
 
 
 func refresh() -> void:
-	if not flight:
+	if not telemetry:
 		return
-	var lost: bool = flight.rocket.broken
+	var lost: bool = telemetry.broken
 	var mark := "▾" if open else "▸"
 	tab.text = "%s  MISSION   %s   [Tab]" % [mark,outcome]
-	heading.text = "Mission Failed" if lost else "Mission Successful" if flight.success else "Rough Arrival"
-	if lost and flight.boarding.outside:
+	heading.text = "Mission Failed" if lost else "Mission Successful" if telemetry.success else "Rough Arrival"
+	if lost and telemetry.outside:
 		verdict.text = "The vehicle is gone. Chubz watched it from outside."
 	elif lost:
 		verdict.text = "The vehicle is gone. Chubz is fine, just embarrassed."
-	elif flight.boarding.outside:
+	elif telemetry.outside:
 		verdict.text = "Chubz is outside. Climb back in to fly again."
 	else:
 		verdict.text = "You can step out (hold F), refuel your nerve\nand take off again from here."
 	stats.text = "Touchdowns   %d\nPeak altitude   %.1f m\nPeak speed   %.1f m/s\nFlight time   %.1f s" % [
-		flight.landings,flight.ceiling,flight.peak,flight.duration]
+		telemetry.landings,telemetry.ceiling,telemetry.peak,telemetry.duration]
 
 
 func toggle() -> void:
@@ -100,7 +102,7 @@ func toggle() -> void:
 	card.visible = open
 	if open:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	elif flight.boarding.outside:
+	elif telemetry.outside:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	refresh()
 
@@ -121,7 +123,7 @@ func _process(delta: float) -> void:
 
 
 func _relaunch() -> void:
-	flight.relaunch()
+	relaunch_requested.emit()
 
 
 func _hangar() -> void:

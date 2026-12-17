@@ -1,5 +1,7 @@
 extends Node3D
 
+const Telemetry = preload("res://scripts/flight/telemetry.gd")
+var telemetry := Telemetry.new()
 var world := preload("res://scripts/flight/world.gd").new()
 var site: WorldEnvironment
 var rocket: RocketBody
@@ -73,7 +75,7 @@ func _ready() -> void:
 	add_child(camera)
 	var canvas := CanvasLayer.new()
 	add_child(canvas)
-	hud.flight = self
+	hud.telemetry = telemetry
 	canvas.add_child(hud)
 	var rows := SetDressing.console(self, Vector2(24, 202))
 	SetDressing.label(rows, "FLIGHT   /   STAGING", 21)
@@ -90,13 +92,15 @@ func _ready() -> void:
 	var map_layer := CanvasLayer.new()
 	map_layer.layer = 10
 	add_child(map_layer)
-	chart.flight = self
+	chart.telemetry = telemetry
 	chart.hide()
 	map_layer.add_child(chart)
 	add_child(boarding)
-	mission.flight = self
+	mission.telemetry = telemetry
+	mission.relaunch_requested.connect(relaunch)
 	add_child(mission)
-	badge.flight = self
+	_sample_mission()
+	badge.telemetry = telemetry
 	add_child(badge)
 	_follow_camera(1.0)
 	relief.settle(camera.global_position)
@@ -204,6 +208,11 @@ func _physics_process(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_follow_camera(1.0 - exp(-10.0 * delta))
+	rocket.write_telemetry(telemetry,launched)
+	telemetry.altitude_agl = telemetry.altitude_asl-ground.elevation_at(rocket.position)
+	telemetry.throttle = throttle_command
+	telemetry.orbit = preload("res://scripts/flight/orbit.gd").solve(telemetry.radial,telemetry.velocity)
+	_sample_mission()
 	hud.update_panel(delta)
 	var eye := get_viewport().get_camera_3d()
 	relief.follow(eye.global_position if eye else camera.global_position)
@@ -242,7 +251,7 @@ func _process(delta: float) -> void:
 	ignition.disabled = boarding.outside or stage>=Workshop.stages or rocket.broken
 	ignition.text = "Stage %d [Space]" % (stage+1) if stage<Workshop.stages else "Sequence complete"
 	portrait.stable = hud.orbit.get("pe",-1)>world.top
-	portrait.react(rocket,launched,delta)
+	portrait.react(telemetry,delta)
 	if rocket.broken:
 		crew.text = "Chubz · Vehicle lost."
 		return
@@ -263,6 +272,24 @@ func _process(delta: float) -> void:
 			crew.text = "Chubz · My cheeks are vibrating."
 		else:
 			crew.text = "Chubz · Flight systems nominal. Probably."
+
+
+func _sample_mission() -> void:
+	telemetry.finished = finished
+	telemetry.broken = rocket.broken
+	telemetry.success = success
+	telemetry.landings = landings
+	telemetry.duration = duration
+	telemetry.ceiling = ceiling
+	telemetry.peak = peak
+	telemetry.outside = boarding.outside
+	telemetry.exit_state = boarding.exit_state()
+	telemetry.holding = boarding.holding
+	telemetry.hold_fraction = clampf(boarding.hold/boarding.HOLD,0,1)
+	telemetry.flash = boarding.flash
+	telemetry.near_hatch = boarding.outside and boarding.near_hatch()
+	telemetry.map_visible = chart.visible
+	telemetry.menu_open = mission.open
 
 
 func _axis(positive: Key, negative: Key) -> float:
@@ -407,6 +434,7 @@ func _finish(ok: bool) -> void:
 		dust.steam.explosiveness = .85
 		dust.steam.emitting = true
 		get_tree().create_timer(2,false).timeout.connect(dust.queue_free)
+	_sample_mission()
 	mission.report("SPLASHDOWN" if ok and rocket.wet>0 else "SAFE LANDING" if ok else "HARD LANDING")
 
 
@@ -489,6 +517,7 @@ func _crash(body: RocketBody) -> void:
 		chart.hide()
 		ignition.disabled = true
 		throttle_command = 0
+		_sample_mission()
 		mission.report("VEHICLE LOST")
 	body.freeze = true
 	body.collision_layer = 0

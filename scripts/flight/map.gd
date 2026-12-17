@@ -3,7 +3,8 @@ extends Control
 const World = preload("res://scripts/flight/world.gd")
 const TEAL = Color("#74e5da")
 const GOLD = Color("#ffc468")
-var flight
+const Telemetry = preload("res://scripts/flight/telemetry.gd")
+var telemetry: Telemetry
 var angles := Vector2.ZERO
 var zoom := 1.0
 var focus := false
@@ -45,10 +46,10 @@ func pin(p: Vector3,s: String,tint: Color):
 	text_at(a+Vector2(12,-10),s,tint)
 
 func _draw():
-	var b: RocketBody = flight.rocket
-	var o: Dictionary = flight.hud.orbit
+	var b := telemetry
+	var o: Dictionary = b.orbit
 	if o.is_empty(): return
-	var r := b.world.radial(b.position+b.basis*b.center_of_mass)
+	var r := b.radial
 	view = Basis(Vector3.RIGHT,angles.y)*Basis(Vector3.UP,angles.x)
 	center = size*.5
 	scale_px = size.y*.29*zoom
@@ -89,14 +90,14 @@ func _draw():
 	if o.pe>0: pin(o.peri*(World.radius+o.pe),"Pe",TEAL)
 	pin(Vector3.UP*World.radius,"PAD",Color.WHITE)
 	pin(r,"SHIP",GOLD)
-	var direction := (project(r+b.linear_velocity*10)-project(r)).normalized()
+	var direction := (project(r+b.velocity*10)-project(r)).normalized()
 	var tip := project(r)+direction*42
 	draw_line(project(r),tip,GOLD,3,true)
 	for signum in [-1,1]:
 		draw_line(tip,tip-direction.rotated(.5*signum)*12,GOLD,3,true)
 	text_at(Vector2(50,72),"CHUBTERRA",TEAL,34)
 	var rows := [o.status,"Ap   "+o.get("Ap","N/A"),"Pe   "+o.get("Pe","N/A"),
-		"Speed   %.1f m/s"%b.linear_velocity.length(),"Circular   %.1f m/s"%o.circular,
+		"Speed   %.1f m/s"%b.speed,"Circular   %.1f m/s"%o.circular,
 		"e   %.5f"%o.e,"Period   "+("%.1f s"%o.period if o.has("period") else "N/A"),
 		"Inclination   "+("%.2f°"%o.inc if o.has("inc") else "N/A"),"Energy   %.2f kJ/kg"%(o.energy*.001)]
 	for i in rows.size(): text_at(Vector2(50,122+36*i),rows[i])

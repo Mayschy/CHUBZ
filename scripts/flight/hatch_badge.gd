@@ -8,7 +8,8 @@ const WAIT := Color("#ffc35c")
 const SHUT := Color("#93a7b0")
 const INK := Color("#0b1f29")
 
-var flight
+const Telemetry = preload("res://scripts/flight/telemetry.gd")
+var telemetry: Telemetry
 var face := Control.new()
 var pill := StyleBoxFlat.new()
 
@@ -31,16 +32,16 @@ func _process(_delta: float) -> void:
 
 
 func _draw_face() -> void:
-	if not flight or flight.rocket.broken:
+	if not telemetry or telemetry.broken:
 		return
-	var access = flight.boarding
+	var access := telemetry
 	var font := face.get_theme_default_font()
 	if access.outside:
 		_reticle(access,font)
 		return
-	if flight.chart.visible:
+	if telemetry.map_visible:
 		return
-	var state: Array = access.exit_state()
+	var state: Array = access.exit_state
 	var tint := OPEN if state[0]=="ok" else WAIT if state[0]=="wait" else SHUT
 	if access.flash>0 and state[0]!="ok":
 		tint = tint.lerp(Color("#ff6f5c"),clampf(access.flash,0,1)*absf(sin(access.flash*14)))
@@ -56,16 +57,16 @@ func _draw_face() -> void:
 	else:
 		face.draw_arc(dot,8,0,TAU,28,tint,2.5,true)
 	if access.holding:
-		var part: float = clampf(access.hold/access.HOLD,0,1)
+		var part: float = access.hold_fraction
 		face.draw_arc(dot,14,-PI/2,-PI/2+TAU*part,32,OPEN,3.5,true)
 	face.draw_string(font,box.position+Vector2(48,30),text,HORIZONTAL_ALIGNMENT_LEFT,-1,size,tint)
 
 
-func _reticle(access, font: Font) -> void:
-	if flight.mission.open:
+func _reticle(access: Telemetry, font: Font) -> void:
+	if telemetry.menu_open:
 		return
 	var center := face.size*.5
-	if access.near_hatch():
+	if access.near_hatch:
 		var pulse := 1.0+.08*sin(Time.get_ticks_msec()*.008)
 		face.draw_arc(center,26*pulse,0,TAU,40,OPEN,4,true)
 		face.draw_string(font,center+Vector2(-9,10),"F",HORIZONTAL_ALIGNMENT_LEFT,-1,30,OPEN)

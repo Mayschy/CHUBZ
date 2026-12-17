@@ -99,11 +99,13 @@ func emote(index: int):
 	manual = ["LAUGH","SAD","JOY","ANGRY"][index-1]
 	manual_time = 3.2
 
-func react(body: RocketBody, flying: bool, delta: float) -> void:
+const Telemetry = preload("res://scripts/flight/telemetry.gd")
+
+func react(body: Telemetry, delta: float) -> void:
 	var weight := 1.0-exp(-9*delta)
-	spin = lerpf(spin,body.angular_velocity.length(),weight)
-	var drag := RocketForces.drag(body.linear_velocity,body.altitude(),.75)
-	var force := body.basis.y * body.delivered_thrust + drag
+	spin = lerpf(spin,body.spin,weight)
+	var drag := RocketForces.drag(body.velocity,body.altitude_asl,.75)
+	var force := body.basis.y * body.thrust + drag
 	load_g = lerpf(load_g,force.length() / (body.mass*9.80665),weight)
 	var next := "IDLE"
 	separation = maxf(0,separation-delta)
@@ -112,14 +114,14 @@ func react(body: RocketBody, flying: bool, delta: float) -> void:
 		next = "CRASH" if crash_time < 1.35 else "NERVOUS"
 	elif landed:
 		next = "EXCITED"
-	elif flying:
-		if body.altitude()>body.world.top: space_time += delta
+	elif body.launched:
+		if body.altitude_asl>body.air_top: space_time += delta
 		if stable: orbit_time += delta
-		if body.recovery.heat_load>.72 or body.recovery.flux>55:
+		if body.heat_load>.72 or body.flux>55:
 			next = "SCARED"
-		elif body.recovery.chute_state=="Deploying":
+		elif body.chute_state=="Deploying":
 			next = "RELIEF"
-		elif body.recovery.chute_state=="Deployed":
+		elif body.chute_state=="Deployed":
 			next = "ZERO_G"
 		elif separation>1.0:
 			next = "NO_FUEL"
@@ -127,21 +129,21 @@ func react(body: RocketBody, flying: bool, delta: float) -> void:
 			next = "EXCITED"
 		elif stable and orbit_time<5:
 			next = "ORBIT"
-		elif body.altitude()>body.world.top and space_time<5:
+		elif body.altitude_asl>body.air_top and space_time<5:
 			next = "AWE" if space_time<2.5 else "EXCITED"
-		elif body.altitude()>body.world.top and load_g<.16:
+		elif body.altitude_asl>body.air_top and load_g<.16:
 			next = "ZERO_G"
-		elif spin > 1.35 or body.linear_velocity.dot(body.up()) < -15:
+		elif spin > 1.35 or body.velocity.dot(body.up) < -15:
 			next = "SCARED"
 		elif load_g > 2.45:
 			next = "HIGH_G"
-		elif body.fuel <= 0 and body.stack.fuel_capacity>0:
+		elif body.fuel <= 0 and body.capacity>0:
 			next = "NO_FUEL"
-		elif spin > .48 or body.basis.y.dot(body.up()) < .8:
+		elif spin > .48 or body.basis.y.dot(body.up) < .8:
 			next = "NERVOUS"
-		elif body.altitude() > 3 and load_g < .16:
+		elif body.altitude_asl > 3 and load_g < .16:
 			next = "ZERO_G"
-		elif body.delivered_thrust > 0:
+		elif body.thrust > 0:
 			next = "EXCITED"
 	manual_time = maxf(0,manual_time-delta)
 	if manual_time>0 and not body.broken and not landed:

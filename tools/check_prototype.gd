@@ -127,8 +127,9 @@ func _run() -> void:
 			["SCARED",2,0,true],["HIGH_G",0,3,true]]:
 		body.angular_velocity = Vector3.UP * sample[1]
 		body.delivered_thrust = body.mass * 9.80665 * sample[2]
+		body.write_telemetry(flight.telemetry,sample[3])
 		for tick in 90:
-			portrait.react(body,sample[3],1.0/60)
+			portrait.react(flight.telemetry,1.0/60)
 		check(portrait.mood == sample[0],"Reaction " + sample[0])
 	print("After 120 frames: %.2f m, %.2f m/s, %.2f kg fuel. Failures: %d" % [
 		altitude, speed, fuel, failures
