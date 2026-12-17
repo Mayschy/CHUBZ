@@ -36,7 +36,7 @@ var forced_jump := false
 
 func _ready() -> void:
 	collision_layer = 8
-	collision_mask = 1 | 2 | 4 | 16
+	collision_mask = 1 | 2 | 4 | 16 | 32
 	floor_max_angle = deg_to_rad(52)
 	floor_constant_speed = true
 	floor_block_on_wall = false
