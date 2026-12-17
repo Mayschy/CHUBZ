@@ -770,6 +770,344 @@ def stations():
     bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE / "stations.blend"))
 
 
+# --- First-person interiors (v0.0.15) --------------------------------------------
+# Same frame as the exterior parts: Blender -Y is the hatch / window side (Godot +Z).
+# The cabin wall is a solid ring with real openings exactly where the exterior
+# windows are, so the flight scene shows the world outside through them.
+
+def glow(name, color, strength):
+    mat = material(name, color, 0, .4)
+    shader = mat.node_tree.nodes.get("Principled BSDF")
+    shader.inputs["Emission Color"].default_value = (*color, 1)
+    shader.inputs["Emission Strength"].default_value = strength
+    return mat
+
+cabin_pad = material("Quilted cabin padding", (.035,.24,.26), .02,.7)
+cabin_liner = material("Cabin liner", (.36,.41,.42), .1,.55)
+strap = material("Harness webbing", (.85,.34,.06), .02,.7)
+cabin_glass = material("Cabin glazing", (.55,.78,.86), .05,.03, .06)
+dial_face = glow("Dial face", (.93,.86,.62), .45)
+screen_glow = glow("Cabin screen", (.05,.55,.5), 1.2)
+led_green = glow("LED green", (.05,1.,.2), 1.8)
+led_amber = glow("LED amber", (1.,.42,.02), 1.8)
+led_red = glow("LED red", (1.,.04,.02), 1.8)
+lamp_warm = glow("Cabin lamp", (1.,.78,.48), 2.5)
+cabin_maps = surface_maps("Quilt", "weave", 128)
+coat(cabin_pad, cabin_maps, .3, .1)
+coat(cabin_liner, alloy_maps, .06, .06)
+
+def apply_modifiers(obj):
+    with bpy.context.temp_override(object=obj, active_object=obj, selected_objects=[obj]):
+        for mod in list(obj.modifiers):
+            bpy.ops.object.modifier_apply(modifier=mod.name)
+
+def cut(targets, cutters):
+    """Boolean-subtract the cutters from every target, then drop the cutters."""
+    for obj in targets:
+        for cutter in cutters:
+            mod = obj.modifiers.new("Opening", "BOOLEAN")
+            mod.operation = "DIFFERENCE"
+            mod.solver = "EXACT"
+            mod.object = cutter
+            with bpy.context.temp_override(object=obj, active_object=obj, selected_objects=[obj]):
+                bpy.ops.object.modifier_apply(modifier=mod.name)
+    for cutter in cutters:
+        bpy.data.objects.remove(cutter, do_unlink=True)
+
+def wall(name, profile, thickness, mat):
+    """Cabin wall: `profile` is the inner surface, the solid grows outward."""
+    obj = shell(name, profile, mat)
+    solid = obj.modifiers.new("Wall", "SOLIDIFY")
+    solid.thickness = thickness
+    solid.offset = 1
+    solid.use_even_offset = True
+    apply_modifiers(obj)
+    return obj
+
+def radial_cutter(a, z, radius, inner, outer):
+    # Cylinder along the hull radius at angle a (same convention as passenger()).
+    bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=radius, depth=outer-inner)
+    obj = bpy.context.object
+    r = (inner+outer)/2
+    obj.location = (r*math.sin(a), -r*math.cos(a), z)
+    obj.rotation_euler = (math.pi/2, 0, a)
+    bpy.ops.object.transform_apply(location=False, rotation=True, scale=False)
+    return obj
+
+def arc(name, a0, a1, z0, z1, r0, r1, thickness, mat, segments=10):
+    """Curved panel lying on a cone/cylinder wall (inner radius r0 at z0, r1 at z1)."""
+    verts, faces = [], []
+    for row,(z,r) in enumerate(((z0,r0),(z1,r1))):
+        for i in range(segments+1):
+            a = a0 + (a1-a0)*i/segments
+            verts.append((r*math.sin(a), -r*math.cos(a), z))
+    for i in range(segments):
+        faces.append((i, i+1, segments+2+i, segments+1+i))
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(verts, [], faces)
+    uv = mesh.uv_layers.new(name="UVMap")
+    for face in mesh.polygons:
+        for loop in face.loop_indices:
+            v = verts[mesh.loops[loop].vertex_index]
+            uv.data[loop].uv = (math.atan2(v[0], -v[1])*.6, v[2]*1.5)
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    mesh.materials.append(mat)
+    for face in mesh.polygons:
+        face.use_smooth = True
+    solid = obj.modifiers.new("Pad", "SOLIDIFY")
+    solid.thickness = thickness
+    solid.offset = 0
+    bevel = obj.modifiers.new("Rolled edge", "BEVEL")
+    bevel.width = min(.012, thickness*.4)
+    bevel.segments = 2
+    return obj
+
+def oriented(obj, rot):
+    obj.rotation_euler = rot
+    return obj
+
+def disk(name, center, radius, depth, mat, rot=(0,0,0), vertices=24):
+    bpy.ops.mesh.primitive_cylinder_add(vertices=vertices, radius=radius, depth=depth, location=center)
+    obj = finish(name, mat)
+    obj.rotation_euler = rot
+    return obj
+
+def handwheel(z, radius, down):
+    """Hatch handwheel seen from inside, on a lid at height z (down: faces -Z)."""
+    s = -1 if down else 1
+    ring("Handwheel", z+s*.045, radius, .011, orange)
+    disk("Wheel hub", (0,0,z+s*.03), .03, .05, metal)
+    for i in range(3):
+        a = i*math.tau/3
+        spoke = panel("Wheel spoke", (radius/2*math.cos(a), radius/2*math.sin(a), z+s*.045),
+                      (radius, .014, .014), metal, .004)
+        spoke.rotation_euler.z = a
+    for i in range(4):
+        a = i*math.tau/4 + .4
+        panel("Dog latch", (.22*math.cos(a), .22*math.sin(a), z+s*.015), (.07,.03,.025), graphite, .008).rotation_euler.z = a
+
+def crew_seat(y, z, width=.4):
+    """Reclined padded seat with harness; the back follows the cabin wall slope."""
+    panel("Seat pan", (0, y-.17, z), (width+.04, .38, .05), graphite, .015)
+    panel("Seat cushion", (0, y-.17, z+.05), (width, .36, .07), cabin_pad, .03)
+    back = panel("Seat back", (0, y, z+.27), (width+.04, .06, .46), graphite, .015)
+    back.rotation_euler.x = -.3
+    cush = panel("Back cushion", (0, y-.045, z+.27), (width-.02, .05, .42), cabin_pad, .025)
+    cush.rotation_euler.x = -.3
+    head = panel("Headrest", (0, y+.03, z+.55), (width*.62, .08, .13), cabin_pad, .03)
+    head.rotation_euler.x = -.3
+    for side in (-1,1):
+        x = side*(width/2+.035)
+        panel("Seat wing", (x, y-.08, z+.2), (.03, .16, .3), cabin_pad, .012).rotation_euler.x = -.3
+        panel("Armrest", (x+side*.01, y-.2, z+.15), (.07, .24, .045), graphite, .015)
+        panel("Armrest pad", (x+side*.01, y-.2, z+.18), (.06, .22, .02), cabin_pad, .008)
+        # Shoulder straps lie on the backrest down to the buckle on the lap belt.
+        strap_obj = panel("Shoulder strap", (side*.07, y-.08, z+.3), (.04, .012, .36), strap, .004)
+        strap_obj.rotation_euler = (-.3, 0, 0)
+        panel("Lap belt", (side*.1, y-.24, z+.09), (.16, .05, .012), strap, .004).rotation_euler.z = side*.15
+    panel("Buckle", (0, y-.27, z+.095), (.07, .05, .02), metal, .008)
+    ball("Release", (0, y-.27, z+.108), (.016,.016,.008), orange)
+    tube("Seat post", z-.12, .035, .035, .18, metal, 0, y-.12)
+
+def capsule_interior():
+    # Inner radius of the pressure shell (outer .69 at z=-.495 down to .39 at z=.465).
+    slope = .3/.96
+    def inner(z):
+        return .69 - (z+.495)*slope - .058
+    rows = [(-.45 + i*.88/10, inner(-.45 + i*.88/10)) for i in range(11)]
+    rows += [(.445, .27), (.57, .27)]
+    hull = wall("Cabin wall", rows, .052, cabin_liner)
+
+    # Front window: the exterior canopy (centre (0,-.52,.147), tilted -.3 about X).
+    O = np.array((0, -.5, .147))
+    U = np.array((1, 0, 0))
+    N = np.array((0, math.cos(.3), -math.sin(.3)))   # local +Y, pointing into the cabin
+    V = np.array((0, math.sin(.3), math.cos(.3)))    # local +Z along the wall
+    def win(u, n, v):
+        return tuple(O + u*U + n*N + v*V)
+    W, H = .5, .22
+    bpy.ops.mesh.primitive_cube_add(size=1, location=win(0, 0, 0))
+    cutter = bpy.context.object
+    cutter.dimensions = (W, .42, H)
+    cutter.rotation_euler.x = -.3
+    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    cut([hull], [cutter])
+    # Window casing: a short tunnel from the glass to the cabin and a bezel lip.
+    depth, t = .17, .018
+    for v in (-1, 1):
+        panel("Window sill", win(0, depth/2, v*(H/2+t/2)), (W+2*t, depth, t), graphite, .005).rotation_euler.x = -.3
+    for u in (-1, 1):
+        panel("Window jamb", win(u*(W/2+t/2), depth/2, 0), (t, depth, H), graphite, .005).rotation_euler.x = -.3
+    for v in (-1, 1):
+        panel("Bezel", win(0, depth+.008, v*(H/2+.03)), (W+.11, .02, .045), graphite, .008).rotation_euler.x = -.3
+    for u in (-1, 1):
+        panel("Bezel", win(u*(W/2+.03), depth+.008, 0), (.045, .02, H+.015), graphite, .008).rotation_euler.x = -.3
+        for v in (-1, 0, 1):
+            ball("Bezel bolt", win(u*(W/2+.03), depth+.02, v*.09), (.008,)*3, edge)
+    for i in range(7):
+        ball("Bezel bolt", win(-.24+i*.08, depth+.02, H/2+.03), (.008,)*3, edge)
+    oriented(panel("Glass", win(0, .01, 0), (W+.02, .006, H+.02), cabin_glass, .003), (-.3, 0, 0))
+    # Status LEDs along the top of the bezel.
+    for i, mat in enumerate((led_green, led_green, led_amber, led_green, led_red)):
+        ball("Bezel LED", win(-.1+i*.05, depth+.022, H/2+.05), (.007,)*3, mat)
+
+    # Floor, ceiling hatch and padding.
+    disk("Floor", (0, 0, -.465), .63, .03, graphite, vertices=40)
+    disk("Floor mat", (0, -.05, -.448), .5, .012, rubber, vertices=40)
+    disk("Hatch lid", (0, 0, .575), .275, .03, graphite, vertices=40)
+    ring("Hatch seal", .56, .262, .012, copper)
+    handwheel(.56, .13, True)
+    for a0, a1 in ((.55, 1.25), (-1.25, -.55), (1.35, 2.3), (-2.3, -1.35)):
+        for z0, z1 in ((-.36, -.12), (-.1, .14), (.16, .38)):
+            arc("Wall pad", a0, a1, z0, z1, inner(z0)-.016, inner(z1)-.016, .024, cabin_pad, 8)
+
+    # Seat at the back, eye about (0, .12, .14).
+    crew_seat(.27, -.3)
+
+    # Instrument panel below the window, facing the pilot.
+    C = np.array((0, -.31, -.15))
+    tilt = .45
+    PN = np.array((0, math.cos(tilt), math.sin(tilt)))     # panel normal
+    PV = np.array((0, -math.sin(tilt), math.cos(tilt)))    # panel up
+    def on(u, v, lift=0.):
+        return tuple(C + u*U + v*PV + lift*PN)
+    oriented(panel("Instrument panel", on(0, 0), (.54, .035, .25), graphite, .012), (tilt, 0, 0))
+    oriented(panel("Panel face", on(0, 0, .02), (.5, .01, .24), polymer, .006), (tilt, 0, 0))
+    oriented(panel("Glare shield", on(0, .135, .035), (.56, .07, .02), rubber, .008), (tilt+.9, 0, 0))
+    dial_rot = (tilt - math.pi/2, 0, 0)
+    for u, v, r in ((-.16, .05, .05), (0, .055, .055), (.16, .05, .05), (-.075, -.07, .035), (.075, -.07, .035)):
+        disk("Dial bezel", on(u, v, .03), r, .02, edge, dial_rot)
+        disk("Dial", on(u, v, .041), r*.84, .004, dial_face, dial_rot)
+        needle = panel("Needle", on(u+r*.25, v+r*.1, .046), (r*.8, .004, .008), orange, .002)
+        needle.rotation_euler = (tilt, 0, 0)
+        for k in range(6):
+            b = k*math.tau/6
+            ball("Tick", on(u+r*.7*math.cos(b), v+r*.7*math.sin(b), .045), (.004,)*3, graphite)
+    oriented(panel("Screen frame", on(0, -.075, .03), (.09, .012, .07), edge, .004), (tilt, 0, 0))
+    oriented(panel("Screen", on(0, -.075, .038), (.075, .004, .055), screen_glow, .002), (tilt, 0, 0))
+    for i in range(8):
+        mat = (led_green, led_green, led_amber, led_green, led_red, led_green, led_amber, led_green)[i]
+        ball("Panel LED", on(-.21+i*.06, -.105, .028), (.008,)*3, mat)
+    for i in range(6):
+        u = -.23+i*.025 if i < 3 else .18+(i-3)*.025
+        disk("Switch boot", on(u, -.02, .03), .009, .012, metal, dial_rot, 12)
+        lever = panel("Toggle", on(u, -.012, .045), (.006, .006, .03), edge, .002)
+        lever.rotation_euler = (tilt+.6, 0, 0)
+    # Pedestal under the panel and a footrest.
+    oriented(panel("Panel pedestal", (0, -.36, -.35), (.3, .12, .2), graphite, .02), (0, 0, 0))
+    panel("Footrest", (0, -.27, -.41), (.32, .1, .03), rubber, .01)
+
+    # Side consoles: control stick (right), throttle quadrant (left).
+    for side in (-1, 1):
+        panel("Side console", (side*.29, -.02, -.3), (.12, .34, .14), graphite, .02)
+        panel("Console top", (side*.29, -.02, -.225), (.11, .32, .012), polymer, .005)
+        for i, mat in enumerate((led_green, led_amber, led_green)):
+            ball("Console LED", (side*.29+side*.035, -.15+i*.03, -.217), (.006,)*3, mat)
+    ball("Stick boot", (.29, -.08, -.22), (.04, .04, .025), rubber)
+    tube("Control stick", -.16, .011, .011, .12, metal, .29, -.08)
+    grip = ball("Stick grip", (.29, -.08, -.085), (.024, .024, .05), rubber)
+    ball("Trigger", (.29, -.1, -.07), (.008, .01, .012), orange)
+    ball("Hat switch", (.29, -.08, -.035), (.01,)*3, led_red)
+    panel("Throttle slot", (-.29, -.04, -.219), (.016, .14, .01), rubber, .003)
+    lever = panel("Throttle lever", (-.29, -.06, -.17), (.012, .012, .1), metal, .003)
+    lever.rotation_euler.x = .35
+    ball("Throttle knob", (-.29, -.077, -.12), (.03, .022, .022), orange)
+    for i in range(5):
+        panel("Throttle detent", (-.27, -.1+i*.03, -.217), (.012, .004, .004), edge, .001)
+
+    # Side switch panels and cabin lamps.
+    for side in (-1, 1):
+        a = side*1.55
+        arc("Switch plate", a-.28, a+.28, .0, .2, inner(0)-.03, inner(.2)-.03, .02, graphite, 6)
+        for i in range(4):
+            b = a + (-.18+i*.12)*side
+            r = inner(.1)-.05
+            disk("Switch boot", (r*math.sin(b), -r*math.cos(b), .1), .01, .02, metal, (math.pi/2, 0, b), 12)
+            led = (led_green, led_amber, led_green, led_red)[i]
+            r2 = inner(.04)-.045
+            ball("Switch LED", (r2*math.sin(b), -r2*math.cos(b), .04), (.007,)*3, led)
+        r = inner(.34)-.03
+        b = side*1.1
+        disk("Lamp housing", (r*math.sin(b), -r*math.cos(b), .34), .045, .03, graphite, (math.pi/2-.3, 0, b), 20)
+        r -= .018
+        disk("Lamp", (r*math.sin(b), -r*math.cos(b), .34+.005), .034, .012, lamp_warm, (math.pi/2-.3, 0, b), 20)
+    # Grab handle on the ceiling ring and a small placard.
+    panel("Overhead handle", (0, .12, .415), (.22, .025, .025), orange, .01)
+    for x in (-.09, .09):
+        panel("Handle standoff", (x, .12, .43), (.02, .02, .03), metal, .005)
+
+def passenger_interior():
+    R = .575
+    rows = [(-.56, .29), (-.445, .29)] + [(-.44 + i*.88/8, R) for i in range(9)] + [(.445, .29), (.56, .29)]
+    hull = wall("Cabin wall", rows, .055, cabin_liner)
+    # Side hatch (-Y), its door seen from inside, and the window through both.
+    door = arc("Hatch door", -.44, .44, -.38, .3, R-.02, R-.02, .03, paint, 12)
+    apply_modifiers(door)
+    openings = [radial_cutter(0, .16, .074, .35, .8)]
+    for a in (math.pi/2, -math.pi/2):
+        openings.append(radial_cutter(a, .06, .118, .35, .8))
+    cut([hull, door], openings)
+    arc("Door frame", -.5, -.44, -.42, .34, R-.015, R-.015, .045, graphite, 2)
+    arc("Door frame", .44, .5, -.42, .34, R-.015, R-.015, .045, graphite, 2)
+    arc("Door frame", -.5, .5, .3, .34, R-.015, R-.015, .045, graphite, 12)
+    arc("Door frame", -.5, .5, -.42, -.38, R-.015, R-.015, .045, graphite, 12)
+    panel("Door handle", (0, -(R-.07), -.1), (.22, .028, .028), orange, .01)
+    for x in (-.09, .09):
+        panel("Handle standoff", (x, -(R-.045), -.1), (.025, .04, .025), metal, .006)
+    panel("Door lever", (.25, -(R-.06), .05), (.03, .03, .14), metal, .008)
+    ball("Lever knob", (.25, -(R-.075), .13), (.02,)*3, orange)
+    # Window rims, glass and bolts at every opening.
+    def window(a, z, radius, depth):
+        ring_obj = ring("Window rim", 0, radius+.022, .018, metal)
+        r = R-.03
+        ring_obj.location = (r*math.sin(a), -r*math.cos(a), z)
+        ring_obj.rotation_euler = (math.pi/2, 0, a)
+        rr = R+.02
+        disk("Glass", (rr*math.sin(a), -rr*math.cos(a), z), radius+.004, .005, cabin_glass, (math.pi/2, 0, a), 32)
+        for i in range(8):
+            b = i*math.tau/8
+            ca, sa = math.cos(a), math.sin(a)
+            rb = radius+.045
+            x = r*sa + rb*math.cos(b)*ca
+            y = -r*ca + rb*math.cos(b)*sa
+            ball("Rim bolt", (x, y, z+rb*math.sin(b)), (.009,)*3, edge)
+    window(0, .16, .074, .03)
+    for a in (math.pi/2, -math.pi/2):
+        window(a, .06, .118, .04)
+        # Grab handles on both sides of each porthole.
+        for d in (-.42, .42):
+            b = a + d
+            r = R-.06
+            panel("Grab handle", (r*math.sin(b), -r*math.cos(b), .06), (.024, .024, .3), orange, .01)
+            for z in (-.06, .18):
+                rr = R-.03
+                p = panel("Handle standoff", (rr*math.sin(b), -rr*math.cos(b), z), (.02, .05, .02), metal, .005)
+                p.rotation_euler.z = b
+        # Padding below and above the porthole band.
+        arc("Wall pad", a-.75, a+.75, -.4, -.14, R-.022, R-.022, .035, cabin_pad, 10)
+        arc("Wall pad", a-.75, a+.75, .26, .41, R-.022, R-.022, .035, cabin_pad, 10)
+    arc("Wall pad", 2.35, 3.93, -.4, .41, R-.022, R-.022, .04, cabin_pad, 12)
+    # Floor and ceiling transfer hatches.
+    for sign in (-1, 1):
+        disk("Transfer hatch", (0, 0, sign*.57), .295, .03, graphite, vertices=40)
+        ring("Hatch seal", sign*.55, .282, .012, copper)
+        handwheel(sign*.55, .12, sign > 0)
+    disk("Floor grate", (0, 0, -.435), .5, .012, rubber, vertices=32)
+    # Seat facing the hatch, small life-support panel, ceiling lamps.
+    crew_seat(.32, -.3, .38)
+    a = 2.55
+    arc("Life support panel", a-.22, a+.22, -.06, .16, R-.03, R-.03, .02, graphite, 6)
+    for i, mat in enumerate((led_green, led_green, led_amber, led_red)):
+        b = a - .15 + i*.1
+        r = R-.045
+        ball("Status LED", (r*math.sin(b), -r*math.cos(b), .1), (.008,)*3, mat)
+        disk("Switch boot", (r*math.sin(b), -r*math.cos(b), .0), .01, .02, metal, (math.pi/2, 0, b), 12)
+    for x in (-.28, .28):
+        disk("Lamp housing", (x, .05, .42), .05, .03, graphite, vertices=20)
+        disk("Lamp", (x, .05, .403), .038, .008, lamp_warm, vertices=20)
+
+
 builders = {
     "capsule": capsule, "tank": tank, "engine": engine, "pip": pip,
     "heavy": heavy, "wide": wide, "adapter": adapter, "chute": chute,
@@ -777,6 +1115,7 @@ builders = {
     "brace": lambda: coupling(False), "ejector": lambda: coupling(True),
     "fin": lambda: stabilizer(.32,.85), "wing": lambda: stabilizer(.52,1.45),
     "shield": shield, "lamp": lamp, "passenger": passenger,
+    "capsule_interior": capsule_interior, "passenger_interior": passenger_interior,
 }
 import sys
 bpy.context.preferences.filepaths.save_version = 0

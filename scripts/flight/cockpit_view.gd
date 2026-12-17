@@ -1,0 +1,217 @@
+extends Node
+## First-person view from the local Chubz's seat (I key): the pilot in the
+## capsule, a passenger in a crew pod. The interior model rides on the rocket
+## body at the seat part; the part's exterior is hidden from this camera only.
+
+const Seats = preload("res://scripts/flight/seats.gd")
+## The seat part's exterior meshes move to this layer while the view is on.
+## Every other camera keeps the default all-layers mask and still sees them.
+const HIDDEN_LAYER := 1 << 17
+## Interior meshes: lit by the cabin lamp, which lights nothing else.
+const INTERIOR_LAYER := 1 << 16
+const MODELS := {
+	"pilot": "res://assets/models/capsule_interior.glb",
+	"passenger": "res://assets/models/passenger_interior.glb",
+}
+## Eye point in the part frame (Godot axes: +Z is the hatch / window side).
+const EYES := {"pilot": Vector3(0,.17,-.06), "passenger": Vector3(0,.1,-.12)}
+## Head lean toward the look direction, so a Chubz can peer out of a porthole.
+const LEAN := {"pilot": .09, "passenger": .2}
+const YAW_LIMIT := {"pilot": 1.45, "passenger": 1.95}
+const PITCH_LIMIT := Vector2(-.95,.85)
+const FOV := 74.0
+
+var flight: Node
+var camera := Camera3D.new()
+var active: bool = false
+var kind: String = ""
+var body: RigidBody3D
+var exterior: Node3D
+var interior: Node3D
+var saved: Dictionary = {}          # GeometryInstance3D -> [layers, cast_shadow]
+var look: Vector2 = Vector2.ZERO    # yaw, pitch (smoothed)
+var aim: Vector2 = Vector2.ZERO     # yaw, pitch (target)
+var fov_target: float = FOV
+
+
+func _ready() -> void:
+	camera.name = "CockpitCamera"
+	camera.near = .02
+	camera.far = 220000
+	camera.fov = FOV
+	camera.cull_mask = 0xFFFFF & ~HIDDEN_LAYER
+	camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(camera)
+	flight.boarding.disembarking.connect(disable)
+	flight.boarding.seat_changed.connect(_reseat)
+
+
+## The seat the local Chubz sits in: {kind, body, index} or {}.
+func seat() -> Dictionary:
+	var boarding: Node = flight.boarding
+	if boarding.outside or not MODELS.has(boarding.seat):
+		return {}
+	var where := Seats.locate(boarding.all_bodies(),boarding.seat_uid)
+	if where.is_empty() or where.body.broken:
+		return {}
+	return {"kind":boarding.seat,"body":where.body,"index":where.index}
+
+
+func toggle() -> void:
+	if active:
+		disable()
+	else:
+		enable()
+
+
+func enable() -> bool:
+	var place := seat()
+	if place.is_empty():
+		return false
+	var model := _model(place.body,place.index)
+	if not model:
+		return false
+	kind = place.kind
+	body = place.body
+	exterior = model
+	interior = load(MODELS[kind]).instantiate()
+	interior.name = "CockpitInterior"
+	interior.transform = model.transform
+	body.add_child(interior)
+	interior.reset_physics_interpolation()
+	for mesh in interior.find_children("*","GeometryInstance3D",true,false):
+		mesh.layers = 1 | INTERIOR_LAYER
+	var lamp := OmniLight3D.new()
+	lamp.position = Vector3(0,.36 if kind=="pilot" else .3,0)
+	lamp.light_color = Color("#ffd9a8")
+	lamp.light_energy = .22
+	lamp.omni_range = 1.1
+	lamp.omni_attenuation = 1.2
+	lamp.light_cull_mask = INTERIOR_LAYER
+	lamp.shadow_enabled = false
+	lamp.light_specular = .3
+	interior.add_child(lamp)
+	saved.clear()
+	for mesh in model.find_children("*","GeometryInstance3D",true,false):
+		saved[mesh] = [mesh.layers,mesh.cast_shadow]
+		mesh.layers = HIDDEN_LAYER
+		# The interior wall (with real window openings) casts the cabin's shadow.
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if not active:
+		look = Vector2(0,-.08)
+		aim = look
+		fov_target = FOV
+		camera.fov = FOV
+	active = true
+	_place()
+	camera.make_current()
+	return true
+
+
+## Leave the view. The flight camera becomes current again unless a Chubz
+## camera (disembark) takes over right after.
+func disable() -> void:
+	_release()
+	if active and camera.is_current():
+		flight.camera.make_current()
+	active = false
+	kind = ""
+
+
+func _release() -> void:
+	for mesh in saved:
+		if is_instance_valid(mesh):
+			mesh.layers = saved[mesh][0]
+			mesh.cast_shadow = saved[mesh][1]
+	saved.clear()
+	if is_instance_valid(interior):
+		interior.get_parent().remove_child(interior)
+		interior.queue_free()
+	interior = null
+	exterior = null
+	body = null
+
+
+## The host or the net layer moved the local Chubz to another seat.
+func _reseat() -> void:
+	if not active:
+		return
+	_release()
+	if not enable():
+		disable()
+
+
+func _model(holder: RigidBody3D, index: int) -> Node3D:
+	var stack: RocketStack = holder.stack
+	var uid: Variant = stack.entries[index].uid if not stack.entries.is_empty() else null
+	var spot: Vector3 = stack.positions[index]
+	var path: String = stack.parts[index].model.resource_path
+	for child in holder.get_children():
+		if not child is Node3D or child==interior:
+			continue
+		if uid!=null:
+			if child.has_meta("part_uid") and child.get_meta("part_uid")==uid:
+				return child
+		elif child.scene_file_path==path and child.position.distance_to(spot)<.01:
+			return child
+	return null
+
+
+func handle_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+		var amount: float = [.0015,.003,.005,.008][Navigation.options.sensitivity]
+		var limit: float = YAW_LIMIT.get(kind,1.4)
+		aim.x = clampf(aim.x-event.relative.x*amount,-limit,limit)
+		aim.y = clampf(aim.y-event.relative.y*amount*(-1 if Navigation.options.invert else 1),PITCH_LIMIT.x,PITCH_LIMIT.y)
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			fov_target = clampf(fov_target*(.9 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.11),32,FOV)
+		elif event.button_index==MOUSE_BUTTON_MIDDLE:
+			aim = Vector2(0,-.08)
+			fov_target = FOV
+
+
+## Point the view (yaw, pitch in radians, part frame). For tests and scripted shots.
+func look_at_angles(yaw: float, pitch: float, snap := true) -> void:
+	var limit: float = YAW_LIMIT.get(kind,1.4)
+	aim = Vector2(clampf(yaw,-limit,limit),clampf(pitch,PITCH_LIMIT.x,PITCH_LIMIT.y))
+	if snap:
+		look = aim
+		_place()
+
+
+func _process(delta: float) -> void:
+	if not active:
+		return
+	var place := seat()
+	if place.is_empty():
+		disable()
+		return
+	# Staging or the net layer may rebuild bodies and models: follow the seat.
+	if place.body!=body or not is_instance_valid(exterior) or not exterior.is_inside_tree() \
+			or not is_instance_valid(interior) or interior.get_parent()!=body:
+		_release()
+		if not enable():
+			disable()
+		return
+	var weight := 1.0-exp(-14.0*delta)
+	look = look.lerp(aim,weight)
+	camera.fov = lerpf(camera.fov,fov_target,weight)
+	_place()
+
+
+func _place() -> void:
+	if not is_instance_valid(body) or not is_instance_valid(interior):
+		return
+	var frame: Transform3D = body.get_global_transform_interpolated()*interior.transform
+	var heading := Basis(Vector3.UP,look.x)
+	var eye: Vector3 = EYES[kind]+heading*Vector3(0,0,LEAN[kind]*clampf(absf(look.x)/1.2,0,1))
+	var view := Basis(Vector3.UP,PI+look.x)*Basis(Vector3.RIGHT,look.y)
+	camera.global_transform = frame*Transform3D(view,eye)
+
+
+## Camera position in the seat part's frame (tests).
+func local_eye() -> Vector3:
+	if not is_instance_valid(body) or not is_instance_valid(interior):
+		return Vector3.INF
+	return (body.global_transform*interior.transform).affine_inverse()*camera.global_position

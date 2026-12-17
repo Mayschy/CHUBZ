@@ -56,6 +56,8 @@ var staging := preload("res://scripts/flight/flight_staging.gd").new()
 var crash_fx := preload("res://scripts/flight/crash_debris.gd").new()
 var splash_fx := preload("res://scripts/flight/splash_fx.gd").new()
 var flight_hud := preload("res://scripts/flight/flight_hud.gd").new()
+## First-person view from the local seat (I): scripts/flight/cockpit_view.gd.
+var cockpit := preload("res://scripts/flight/cockpit_view.gd").new()
 
 var chart := preload("res://scripts/flight/map.gd").new()
 var guided_design: bool = false
@@ -115,6 +117,8 @@ func _ready() -> void:
 	boarding.disembarking.connect(_leave_seat)
 	boarding.boarded.connect(_take_seat)
 	add_child(boarding)
+	cockpit.flight = self
+	add_child(cockpit)
 	mission.telemetry = telemetry
 	mission.relaunch_requested.connect(relaunch)
 	add_child(mission)
@@ -156,6 +160,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if chart.visible and event.physical_keycode==KEY_F:
 		chart.focus = not chart.focus
 		chart.queue_redraw()
+		return
+	if event.physical_keycode==KEY_I:
+		# Every seated Chubz may look around inside its own capsule or pod.
+		cockpit.toggle()
 		return
 	if net and not net.key(event.physical_keycode):
 		return

@@ -35,6 +35,9 @@ func follow(weight: float) -> void:
 func handle_input(event: InputEvent) -> void:
 	if flight.chart.visible or flight.boarding.outside:
 		return
+	if flight.cockpit.active:
+		flight.cockpit.handle_input(event)
+		return
 	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 		flight.orbit_camera = true
 		var amount: float = [.0015,.003,.005,.008][Navigation.options.sensitivity]
