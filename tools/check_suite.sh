@@ -55,7 +55,7 @@ else
     script stages 60 'Failures 0'
     script world 60 '^PASS radial coordinates'
     script controls 60 '^PASS Rebase in flight'
-    for name in boarding landing hall; do
+    for name in boarding landing chute hall; do
         script "$name" 60 'Failures: 0'
     done
 fi

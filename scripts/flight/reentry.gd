@@ -5,6 +5,8 @@ const AREA := 230.0
 const OPEN_SECONDS := 2.4
 const LIMIT_PA := 6500.0
 const GORE_COUNT := 16
+## Seconds the released canopy needs to sag, drift off and fade out.
+const CUT_SECONDS := 2.4
 
 var status: String = ""
 var chute_state: String = "Packed"
@@ -24,6 +26,9 @@ var plasma: MeshInstance3D
 var hot_spot: Vector3 = Vector3.ZERO
 var wake: Vector3 = Vector3.ZERO
 var flux: float = 0.0
+## Seconds since the canopy was cut loose; negative while nothing is falling away.
+var cut_time: float = -1.0
+var cut_side: Vector3 = Vector3.RIGHT
 
 
 var vertical: Vector3 = Vector3.UP
@@ -35,10 +40,25 @@ func arm() -> void:
 		chute_state = "Armed"
 
 
+## Any touchdown (pad, terrain, water) releases a used parachute. "Cut" is
+## final: arm() only works from "Packed", so the spent chute never opens again.
+func cut() -> void:
+	if chute_state not in ["Deploying", "Deployed", "Damaged"]:
+		return
+	chute_state = "Cut"
+	status = "PARACHUTE CUT"
+	inflation = 0
+	braking = Vector3.ZERO
+	# May run inside _integrate_forces: only flag the drop, _process animates it.
+	cut_time = 0
+
+
 func step(body: RocketBody, state: PhysicsDirectBodyState3D) -> void:
 	var stack := body.stack
 	var velocity := state.linear_velocity
 	braking = Vector3.ZERO
+	if body.on_ground:
+		cut()
 	vertical = body.up()
 	var altitude := maxf(body.altitude(),0)
 	var density := RocketForces.air(altitude)
@@ -92,6 +112,7 @@ func _recover(state: PhysicsDirectBodyState3D, density: float, q: float) -> void
 		"Deploying": status = "DEPLOYING   %d%%" % (inflation * 100)
 		"Deployed": status = "PARACHUTE DEPLOYED"
 		"Damaged": status = "PARACHUTE DAMAGED"
+		"Cut": status = "PARACHUTE CUT"
 
 
 func _material(id: StringName) -> Dictionary:
@@ -172,16 +193,55 @@ func _process(delta: float) -> void:
 	if not body or not body.stack:
 		return
 	elapsed += delta
-	if inflation > 0 and not canopy:
-		_build_canopy()
-	if canopy:
-		canopy.visible = inflation > 0
-		canopy.position = outlet
-		var radius := .015 + smoothstep(.09, 1, inflation)
-		canopy.scale = Vector3(radius, .01 + smoothstep(0,.68,inflation), radius)
-		canopy.rotation.z = .047 * sin(2.1 * elapsed)
+	if body.on_ground or body.broken:
+		cut()
+	if cut_time >= 0:
+		_drop_canopy(delta)
+	else:
+		if inflation > 0 and not canopy:
+			_build_canopy()
+		if canopy:
+			canopy.visible = inflation > 0
+			canopy.position = outlet
+			var radius := .015 + smoothstep(.09, 1, inflation)
+			canopy.scale = Vector3(radius, .01 + smoothstep(0,.68,inflation), radius)
+			canopy.rotation.z = .047 * sin(2.1 * elapsed)
 	if heat > 160 or not effects.is_empty() or (has_shield and shield_left < 1):
 		_update_heat(body)
+
+
+## The released canopy slides off to one side, sags and fades, then is freed.
+## It stays in the rocket's local frame, so floating-origin shifts never tear it.
+func _drop_canopy(delta: float) -> void:
+	if cut_time == 0 and canopy:
+		if not canopy.visible:
+			cut_time = 1e9
+		cut_side = Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU)
+		for instance in canopy.get_children():
+			var mesh := (instance as MeshInstance3D).mesh
+			for i in mesh.get_surface_count():
+				var fabric := mesh.surface_get_material(i) as StandardMaterial3D
+				fabric.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cut_time += delta
+	var t := clampf(cut_time / CUT_SECONDS, 0, 1)
+	if t >= 1 or not canopy:
+		if canopy:
+			canopy.queue_free()
+		canopy = null
+		cut_time = -1
+		return
+	var fall := t * t
+	canopy.position = outlet + cut_side * (9.0 * t) + Vector3.DOWN * (7.0 * fall)
+	canopy.rotation = Vector3(0, 0, 0)
+	canopy.rotate(cut_side.cross(Vector3.UP).normalized(), -1.3 * t)
+	var radius := 1.0 + .35 * t
+	canopy.scale = Vector3(radius, maxf(.05, 1.0 - .9 * t), radius)
+	var alpha := 1.0 - smoothstep(.45, 1.0, t)
+	for instance in canopy.get_children():
+		var mesh := (instance as MeshInstance3D).mesh
+		for i in mesh.get_surface_count():
+			var fabric := mesh.surface_get_material(i) as StandardMaterial3D
+			fabric.albedo_color.a = alpha
 
 
 func _update_heat(body: RocketBody) -> void:
