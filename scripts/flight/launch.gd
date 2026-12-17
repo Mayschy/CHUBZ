@@ -27,6 +27,7 @@ var framing := Vector3.ZERO
 var camera_target := Vector3.ZERO
 var throttle_command := 0.0
 var launched := false
+var boarding := preload("res://scripts/flight/boarding.gd").new()
 
 
 func _ready() -> void:
@@ -68,7 +69,7 @@ func _ready() -> void:
 	ignition.disabled = rocket.fuel <= 0.0
 	if ignition.disabled:
 		crew.text = "Pip · Did we pack a tank?"
-	SetDressing.label(rows, "W / S  Pitch     A / D  Yaw\nQ / E  Roll      Shift / Ctrl  Throttle\nT  Stability assist    L  Lights\nRMB  Orbit   C  Mode   F  Focus", 21)
+	SetDressing.label(rows, "W / S  Pitch     A / D  Yaw\nQ / E  Roll      Shift / Ctrl  Throttle\nT  Stability assist    L  Lights\nRMB  Orbit   C  Mode   F  Focus\nHold F  Exit on pad    N  Legs", 21)
 	SetDressing.button(rows, "Return to Workshop", Navigation.leave.bind(Navigation.HALL))
 	var map_layer := CanvasLayer.new()
 	map_layer.layer = 10
@@ -76,6 +77,7 @@ func _ready() -> void:
 	chart.flight = self
 	chart.hide()
 	map_layer.add_child(chart)
+	add_child(boarding)
 	_follow_camera(1.0)
 
 
@@ -88,7 +90,7 @@ var aim := Vector2(.51,.21)
 var zoom := 1.0
 
 func _unhandled_input(event: InputEvent):
-	if chart.visible:
+	if chart.visible or boarding.outside:
 		return
 	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 		orbit_camera = true
@@ -100,7 +102,7 @@ func _unhandled_input(event: InputEvent):
 			zoom = clampf(zoom*(.86 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.16),.32,12)
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not event.is_pressed() or event.is_echo():
+	if not event.is_pressed() or event.is_echo() or boarding.outside:
 		return
 	if event.physical_keycode==KEY_M:
 		chart.visible = not chart.visible
@@ -111,6 +113,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	match event.physical_keycode:
 		KEY_1,KEY_2,KEY_3,KEY_4: portrait.emote(event.physical_keycode-KEY_1+1)
+		KEY_N: rocket.toggle_legs()
 		KEY_G:
 			if guided_design and not finished:
 				pilot.toggle(self)
@@ -242,7 +245,7 @@ func _process(delta: float) -> void:
 			conditions.text += "\n"+recovery.warning
 	stage_info.text = "Stage %d / %d    Engines %d\n%s" % [stage,Workshop.stages,rocket.active_count(),remaining()]
 	if guided_design and (stage==0 or pilot.mode or (stage==2 and rocket.altitude()>world.top)): stage_info.text += "\nG   "+(pilot.mode if pilot.mode else "Guidance")+"     X   Cut"
-	ignition.disabled = stage>=Workshop.stages or finished or rocket.broken
+	ignition.disabled = boarding.outside or stage>=Workshop.stages or finished or rocket.broken
 	ignition.text = "Stage %d [Space]" % (stage+1) if stage<Workshop.stages else "Sequence complete"
 	portrait.stable = hud.orbit.get("pe",-1)>world.top
 	portrait.react(rocket,launched,delta)
@@ -290,7 +293,7 @@ func _manual_stage():
 
 
 func _ignite() -> void:
-	if rocket.broken or finished or stage>=Workshop.stages:
+	if boarding.outside or rocket.broken or finished or stage>=Workshop.stages:
 		return
 	if not launched:
 		launched = true
