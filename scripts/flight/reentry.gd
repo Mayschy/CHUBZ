@@ -1,7 +1,13 @@
 extends Node3D
 ## Tracks heating, shielding and parachute state and updates their visible effects.
 
-const AREA := 230.0
+## Drag area of one fully open canopy, m². Sized so a typical engine + tank +
+## capsule + chute stack (about 0.8 t dry) sinks at about 5.5 m/s, a fuelled one
+## (1.4 t) at about 7 m/s: both below FlightSession.SAFE_TOUCHDOWN_SPEED (9).
+## Every extra chute part on the stack adds its own canopy area.
+const AREA := 430.0
+## Opening-shock cap: a canopy never pulls harder than this many g.
+const MAX_BRAKING_G := 6.0
 const OPEN_SECONDS := 2.4
 const LIMIT_PA := 6500.0
 const GORE_COUNT := 16
@@ -33,6 +39,7 @@ var cut_side: Vector3 = Vector3.RIGHT
 
 var vertical: Vector3 = Vector3.UP
 var braking: Vector3 = Vector3.ZERO
+var canopies: int = 1
 
 
 func arm() -> void:
@@ -66,9 +73,12 @@ func step(body: RocketBody, state: PhysicsDirectBodyState3D) -> void:
 	var chute := -1
 	var shield := -1
 	var capsule := -1
+	canopies = 0
 	for i in stack.parts.size():
 		match stack.parts[i].id:
-			&"chute": chute = i
+			&"chute":
+				chute = i
+				canopies += 1
 			&"shield": shield = i
 			&"capsule": capsule = i
 	if chute >= 0:
@@ -95,9 +105,11 @@ func _recover(state: PhysicsDirectBodyState3D, density: float, q: float) -> void
 			inflation = minf(1, inflation + state.step / OPEN_SECONDS)
 			if inflation >= 1:
 				chute_state = "Deployed"
-			var area := AREA * smoothstep(.08, 1, inflation)
-			# Cap one tick's braking impulse to prevent a reversal at low tick rates.
+			var area := AREA * maxi(canopies, 1) * smoothstep(.08, 1, inflation)
+			# Cap one tick's braking impulse to prevent a reversal at low tick rates,
+			# and the opening shock to MAX_BRAKING_G.
 			var force := minf(q * area, .65 * velocity.length() / (state.inverse_mass * state.step))
+			force = minf(force, MAX_BRAKING_G * RocketForces.STANDARD_GRAVITY / state.inverse_mass)
 			braking = -velocity.normalized()*force
 			state.apply_central_force(braking)
 			var axis := state.transform.basis.y

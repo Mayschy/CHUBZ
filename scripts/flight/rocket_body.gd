@@ -10,7 +10,17 @@ const BUOYANCY := 1.75        # weight a fully flooded hull displaces (arcade wa
 const Telemetry = preload("res://scripts/flight/telemetry.gd")
 const FLOATING_FRACTION := .02
 
+## Normal contact speed that shatters the hull. A safe touchdown is at most
+## FlightSession.SAFE_TOUCHDOWN_SPEED (9 m/s); 9..12 is a hard but survivable landing.
 @export var crash_speed := 12.0
+## Share of the spin (lever-arm) part of a contact speed that counts as impact.
+## A hull toppling onto its side after touchdown swings its nose into the ground
+## far faster than its centre of mass falls; that is a tip-over, not a crash.
+const SPIN_IMPACT_SHARE := .5
+## Settling assist on the ground: while nearly upright and slow, the base digs in
+## and the hull is held up like a gyro instead of rolling off a gentle slope.
+const SETTLE_TILT := deg_to_rad(18.0)
+const SETTLE_RATE := 3.2
 var world := preload("res://scripts/flight/world.gd").new()
 var residual: Vector3 = Vector3.ZERO
 var proper_g: float = 0.0
@@ -22,6 +32,8 @@ var incoming: Vector3 = Vector3.ZERO
 var incoming_spin: Vector3 = Vector3.ZERO
 var impact_speed: float = 0.0
 var impact_point: Vector3 = Vector3.ZERO
+## Strongest normal contact speed of the latest physics tick (diagnostics, tests).
+var contact_speed: float = 0.0
 var recovery := preload("res://scripts/flight/reentry.gd").new()
 var engines: Dictionary = {}
 var on_ground: bool = false
@@ -91,6 +103,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if broken:
 		return
 	on_ground = false
+	contact_speed = 0.0
 	for i in state.get_contact_count():
 		# A Chubz is a kinematic body that may be placed right against the hull
 		# (exit, crew pod hatch): its teleport is not an impact on the rocket.
@@ -100,12 +113,17 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var point := state.get_contact_local_position(i)
 		# Contact positions are global; measure the lever arm from the global centre
 		# of mass, or any spin multiplies the distance to the floating origin.
-		var velocity := incoming + incoming_spin.cross(point - state.transform.origin - state.center_of_mass)
-		var relative := velocity - state.get_contact_collider_velocity_at_position(i)
+		var swing := incoming_spin.cross(point - state.transform.origin - state.center_of_mass)
+		var relative := incoming + swing - state.get_contact_collider_velocity_at_position(i)
 		if state.get_contact_collider_object(i) is StaticBody3D:
 			on_ground = true
 			touchdown = maxf(touchdown,relative.length())
-		impact_speed = maxf(impact_speed,-relative.dot(normal))
+		var spin_part := -swing.dot(normal)
+		var hit := -relative.dot(normal)
+		if spin_part>0:
+			hit -= spin_part*(1.0-SPIN_IMPACT_SHARE)
+		contact_speed = maxf(contact_speed,hit)
+		impact_speed = maxf(impact_speed,hit)
 		if impact_speed >= crash_speed:
 			impact_point = point
 			broken = true
@@ -177,6 +195,23 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	state.apply_torque(state.transform.basis * steering * mass * 2.5)
 	if controlled and stabilization:
 		state.apply_torque(-state.angular_velocity * mass * 1.8)
+	if on_ground and wet<=0:
+		_settle(state)
+
+
+## Holds a slow, nearly upright hull on its base (critically damped about the
+## local vertical, scaled by the inertia so tall and short stacks behave alike).
+func _settle(state: PhysicsDirectBodyState3D) -> void:
+	var axis := state.transform.basis.y
+	var vertical := world.up(state.transform.origin)
+	var tilt := acos(clampf(axis.dot(vertical),-1,1))
+	if tilt>SETTLE_TILT or state.linear_velocity.length()>4.0 or throttle>0:
+		return
+	var lean := axis.cross(vertical)
+	if lean.length_squared()>1e-8:
+		lean = lean.normalized()*tilt
+	var alpha := lean*SETTLE_RATE*SETTLE_RATE-state.angular_velocity*2.0*SETTLE_RATE
+	state.apply_torque(state.inverse_inertia_tensor.inverse()*alpha)
 
 
 ## Arcade buoyancy: every part pushes up in proportion to its flooded share,

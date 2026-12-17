@@ -72,6 +72,11 @@ var unknown_time: float = 0.0
 var sync_asked: bool = false
 var legs_pending: Dictionary = {} # net id -> [wanted gear_down, until msec]
 var main: Dictionary = {"velocity": Vector3.ZERO, "spin": 0.0, "load_g": 1.0, "active": 0}
+# shared pad lift (v0.0.15, boarding.shared_lift)
+var lift_inputs: Dictionary = {}  # host: peer -> {motion, time}
+var lift_sent: float = 0.0        # client: last motion sent
+var lift_timer: float = 0.0
+var lift_states: int = 0          # client: lift heights received, for tests
 
 
 func _ready() -> void:
@@ -86,6 +91,8 @@ func _ready() -> void:
 			break
 	if "net" in flight.boarding:
 		flight.boarding.net = self
+	if flight.boarding.has_method("share_lift"):
+		flight.boarding.share_lift()
 	if flight.boarding.has_signal("seat_changed"):
 		flight.boarding.seat_changed.connect(_seat_changed)
 	if ResourceLoader.exists(AVATARS):
@@ -508,6 +515,48 @@ func _send_input() -> void:
 	Session.send(rpc_id.bind(1, "steer", throttle, steering), 24)
 
 
+# ---------------------------------------------------------------- shared pad lift
+
+
+## Host: Q/E of every client standing at the lift, summed (-1..1 each).
+func lift_motion() -> float:
+	var total := 0.0
+	var t := now()
+	for peer in lift_inputs.keys():
+		var input: Dictionary = lift_inputs[peer]
+		if t - input.time > INPUT_TIMEOUT or not Session.players.has(peer):
+			lift_inputs.erase(peer)
+			continue
+		total += input.motion
+	return total
+
+
+## Client: this player's lift input, sent at INPUT_HZ while held and once on release.
+func lift_input(motion: float) -> void:
+	lift_timer += get_physics_process_delta_time()
+	if motion == lift_sent and (motion == 0.0 or lift_timer < 1.0 / INPUT_HZ):
+		return
+	lift_timer = 0.0
+	lift_sent = motion
+	Session.send(rpc_id.bind(1, "lift_drive", motion), 8)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func lift_drive(motion: float) -> void:
+	var peer := _sender()
+	if peer == 0:
+		return
+	lift_inputs[peer] = {"motion": clampf(motion, -1, 1), "time": now()}
+
+
+@rpc("authority", "unreliable_ordered")
+func lift_at(height: float) -> void:
+	if not Session.is_client():
+		return
+	lift_states += 1
+	flight.boarding.lift_target = height
+
+
 # ---------------------------------------------------------------- frame loop
 
 
@@ -655,6 +704,9 @@ func _send_state() -> void:
 		bytes_state += text.length()
 	for peer in ready_peers:
 		Session.send(rpc_id.bind(peer, "state", ints, floats, coords, texts), bytes_state)
+	if flight.boarding.get("shared_lift") and flight.boarding.rig:
+		for peer in ready_peers:
+			Session.send(rpc_id.bind(peer, "lift_at", flight.boarding.deck_height), 8)
 
 
 # ---------------------------------------------------------------- client: state and events

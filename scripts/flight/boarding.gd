@@ -62,6 +62,14 @@ var notice: String = ""            # refusal shown instead of the prompt
 var notice_time: float = 0.0
 var levels: Dictionary = {}        # hatch uid -> lift deck height, last tick
 var detent: float = 0.0            # lift pause at an intermediate hatch
+## Online pad (v0.0.15): one lift for everybody, set by FlightNet through
+## share_lift(). It is built before anyone leaves a seat, so players still
+## inside see it too. The host owns deck_height and moves it with the Q/E of
+## every player standing at it (clients send theirs with net.lift_input()).
+## Clients ease their deck to the host's height (lift_target). Every client
+## carries its own Chubz when it rides, as before. Solo never sets this.
+var shared_lift: bool = false
+var lift_target: float = -1.0
 
 
 func _ready() -> void:
@@ -254,6 +262,8 @@ func _physics_process(dt: float) -> void:
 			label.visible = true
 			label.text = "Leaving %s    %d%%" % ["crew pod" if seat==Seats.PASSENGER else "capsule",mini(100,roundi(100*hold/HOLD))]
 			if hold>=HOLD: disembark()
+	if shared_lift:
+		_shared_lift(dt)
 	if not outside:
 		if seat==Seats.PASSENGER and not holding:
 			label.visible = not body.broken
@@ -277,7 +287,8 @@ func _physics_process(dt: float) -> void:
 	for uid in levels:
 		if is_equal_approx(deck_height,levels[uid]): parked = uid
 	var target := _target()
-	_update_levels()
+	if not shared_lift:
+		_update_levels()
 	var exit_level: float = levels.get(exit_uid,high)
 	if bridge:
 		var on_bridge := here.x< -1.25 and absf(here.z)<.43 and absf(here.y-bridge.position.y)<.08
@@ -288,6 +299,25 @@ func _physics_process(dt: float) -> void:
 	var motion: float = axis.call(KEY_E,KEY_Q)
 	if not nearby or (above and not riding and here.y<deck_height):
 		motion = 0.
+	if not shared_lift:
+		_drive_deck(motion,dt,docked,parked,riding)
+	var near := near_seat()
+	var prompt := _board_prompt(near) if not near.is_empty() else "Reach the %s hatch" % _noun(target)
+	if notice: prompt = notice
+	if nearby:
+		prompt += "     Q / E   Lower / raise lift     %.1f m" % deck_height
+	else:
+		prompt += "     Q   Call lift near mast"
+	if near_vehicle(): prompt += "     N   Legs"
+	label.text = prompt+"\nWASD   Walk     W / S   Climb ladder     Space   Jump"
+	if player.position.y < -2 or player.position.distance_to(capsule)>maxf(56,high+20):
+		place_player()
+
+
+## Moves the deck one tick: Q/E `motion` (-1..1), docking at the top hatch,
+## parking at a hatch and a short pause at lower hatches on the way.
+## `docked` / `parked` describe the deck before this tick's level update.
+func _drive_deck(motion: float, dt: float, docked: bool, parked: int, riding: bool) -> void:
 	# Pause briefly at a lower hatch on the way, then carry on if still held.
 	detent = maxf(0,detent-dt) if motion!=0 else 0.0
 	if detent>0: motion = 0.
@@ -300,23 +330,62 @@ func _physics_process(dt: float) -> void:
 			if level<high and motion!=0 and (deck_height-level)*(next-level)<0:
 				next = level
 				detent = .5
+	_move_deck(next,riding)
+
+
+func _move_deck(next: float, riding: bool) -> void:
 	if next!=deck_height:
 		if riding: player.position.y += next-deck_height
 		deck_height = next
 		lift.position.y = deck_height
 		# Flush before the rider's move_and_slide queries the deck this tick.
 		lift.force_update_transform()
-	var near := near_seat()
-	var prompt := _board_prompt(near) if not near.is_empty() else "Reach the %s hatch" % _noun(target)
-	if notice: prompt = notice
-	if nearby:
-		prompt += "     Q / E   Lower / raise lift     %.1f m" % deck_height
+
+
+## Online: FlightNet turns the shared pad lift on (see shared_lift).
+func share_lift() -> void:
+	shared_lift = true
+
+
+## The shared lift, every tick on every machine. Built on the pad before
+## launch at the pilot hatch (pilot first in hatches()), docked at the top
+## hatch. Its levels freeze at launch, so it stays on the pad afterwards.
+func _shared_lift(dt: float) -> void:
+	if not rig:
+		if launched or not rocket or not get_world_3d():
+			return
+		var list := hatches()
+		if list.is_empty():
+			return
+		var anchor: Dictionary = list[0]
+		hatch_local = anchor.local
+		capsule = anchor.position
+		_update_levels()
+		deck_height = high
+		lift_target = high
+		build_lift(anchor.body.stack)
+	var docked := is_equal_approx(deck_height,high)
+	var parked := -1
+	for uid in levels:
+		if is_equal_approx(deck_height,levels[uid]): parked = uid
+	if not launched:
+		_update_levels()
+	var mine := 0.0
+	var riding := false
+	if outside and not remote and player:
+		var here := rig.to_local(player.position)
+		var above := absf(here.z)<.72 and absf(here.x)<1.25
+		riding = above and absf(here.y-deck_height)<.08 and player.velocity.y<=.01
+		var nearby := absf(here.x)<2.6 and absf(here.z)<2.1
+		mine = axis.call(KEY_E,KEY_Q)
+		if not nearby or (above and not riding and here.y<deck_height):
+			mine = 0.
+	if net.authority():
+		_drive_deck(clampf(mine+net.lift_motion(),-1,1),dt,docked,parked,riding)
 	else:
-		prompt += "     Q   Call lift near mast"
-	if near_vehicle(): prompt += "     N   Legs"
-	label.text = prompt+"\nWASD   Walk     W / S   Climb ladder     Space   Jump"
-	if player.position.y < -2 or player.position.distance_to(capsule)>maxf(56,high+20):
-		place_player()
+		net.lift_input(mine)
+		if lift_target<0: lift_target = deck_height
+		_move_deck(move_toward(deck_height,clampf(lift_target,DECK_LOW,high),LIFT_SPEED*2*dt),riding)
 
 
 func disembark() -> void:
@@ -349,6 +418,9 @@ func disembark() -> void:
 		add_child(frame)
 		frame.add_child(player)
 		player.camera.far = 60000
+	elif shared_lift and rig:
+		# The shared lift stays where the others left it: step onto its deck.
+		add_child(player)
 	else:
 		_update_levels()
 		deck_height = levels.get(exit_uid,high)
@@ -432,13 +504,14 @@ func enter_seat(uid: int, kind: String) -> void:
 		seat_changed.emit()
 		return
 	outside = false
-	for node in [player,rig,frame,marker]:
+	for node in [player,null if shared_lift else rig,frame,marker]:
 		if node:
 			node.get_parent().remove_child(node)
 			node.queue_free()
 	player = null
-	rig = null
-	bridge = null
+	if not shared_lift:
+		rig = null
+		bridge = null
 	frame = null
 	marker = null
 	remote = false

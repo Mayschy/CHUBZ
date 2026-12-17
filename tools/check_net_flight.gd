@@ -11,6 +11,8 @@ extends SceneTree
 ##   5 landing, both walk outside, avatar positions, pilot seat change, client pilot lifts off
 ##   6 no crew pod: clients are spectators with the banner and still see the rocket
 ##   7 host leaves mid-flight: clients return to the menu with a message
+##   1b (v0.0.15) one shared pad lift: seen while seated, host and Alfa drive it
+##      with Q/E, both see the same deck height, riders are carried
 ## An API that has not landed yet prints "[role] SKIP ..." instead of crashing.
 ## Never name autoloads or class_names here (compiles game scripts before autoloads exist).
 
@@ -484,6 +486,13 @@ func host_run() -> void:
 		sa = await ask(a, "fstate")
 		check(sa.get("crew_count") == players_wanted, "Alfa crew panel shows %d portraits (%s)" % [players_wanted, str(sa.get("crew_count"))])
 
+	# ---- 1b. shared pad lift (v0.0.15)
+	if not has_api(f.boarding, "shared_lift"):
+		skip("Shared pad lift", "boarding.shared_lift missing")
+	else:
+		await lift_checks(f, a)
+		sa = await ask(a, "fstate")
+
 	# ---- 3a. passenger Space must not ignite
 	var passenger: bool = sa.get("seat") == "passenger"
 	if passenger:
@@ -673,6 +682,73 @@ func host_run() -> void:
 	finish()
 
 
+## Shared pad lift on this machine: exists, deck height, the local Chubz's
+## height above the deck (rider) and its local y, lift states received.
+func lift_info(f) -> Dictionary:
+	var b = f.boarding
+	var d := {"exists": b.rig != null and is_instance_valid(b.rig), "shared": b.shared_lift, "deck": b.deck_height,
+		"outside": b.outside, "rider": INF, "player_y": 0.0, "seat": b.seat,
+		"states": f.net.lift_states if f.get("net") != null else 0}
+	if d.exists and b.outside and b.player and not b.remote:
+		d.rider = b.rig.to_local(b.player.position).y-b.deck_height
+		d.player_y = b.player.position.y
+	return d
+
+
+func lift_checks(f, a: int) -> void:
+	var la = await ask(a, "lift")
+	var lh := lift_info(f)
+	if not la is Dictionary:
+		check(false, "Alfa answers lift info (%s)" % str(la))
+		return
+	check(lh.shared and la.shared and lh.exists and la.exists and not lh.outside and not la.outside,
+		"One pad lift exists on host and Alfa while both are still seated (host %s, Alfa %s)" % [lh.exists, la.exists])
+	check(absf(lh.deck-la.deck) < .05 and la.states > 0, "Alfa's deck follows the host (%.2f / %.2f m, %d lift states)" % [lh.deck, la.deck, la.states])
+	var seat_a: String = la.seat
+	f.boarding.disembark()
+	await ask(a, "disembark")
+	await seconds(1.2)
+	la = await ask(a, "lift")
+	lh = lift_info(f)
+	check(lh.outside and la.outside and absf(lh.rider) < .1 and absf(la.rider) < .1,
+		"Host and Alfa step out onto the shared deck (riders %.3f / %.3f m)" % [lh.rider, la.rider])
+	# Host drives it down with Q; Alfa, riding, is carried on Alfa's machine.
+	var start: float = lh.deck
+	var alfa_y: float = la.player_y
+	hold_key(KEY_Q, .8)
+	await seconds(1.8)
+	la = await ask(a, "lift")
+	lh = lift_info(f)
+	print("  lift after host Q: host deck %.2f, Alfa deck %.2f (from %.2f), Alfa rider %.3f moved %.2f, host rider %.3f" % [
+		lh.deck, la.deck, start, la.rider, la.player_y-alfa_y, lh.rider])
+	check(lh.deck < start-1.0, "Host lowers the shared lift with Q (%.2f -> %.2f m)" % [start, lh.deck])
+	check(absf(lh.deck-la.deck) < .05, "Alfa sees the host's deck height (%.2f / %.2f m)" % [lh.deck, la.deck])
+	check(absf(la.rider) < .1 and absf((la.player_y-alfa_y)-(lh.deck-start)) < .15,
+		"Alfa riding the deck is carried down (moved %.2f m with the deck %.2f m)" % [la.player_y-alfa_y, lh.deck-start])
+	check(absf(lh.rider) < .1, "Host riding the deck is carried too (%.3f m)" % lh.rider)
+	# Alfa drives it up with E: the host moves it and both see the same height.
+	start = lh.deck
+	var host_y: float = lh.player_y
+	await ask(a, "hold", [KEY_E, .7])
+	await seconds(1.8)
+	la = await ask(a, "lift")
+	lh = lift_info(f)
+	print("  lift after Alfa E: host deck %.2f, Alfa deck %.2f (from %.2f), host rider %.3f moved %.2f" % [
+		lh.deck, la.deck, start, lh.rider, lh.player_y-host_y])
+	check(lh.deck > start+1.0, "Alfa raises the shared lift with E on the host (%.2f -> %.2f m)" % [start, lh.deck])
+	check(absf(lh.deck-la.deck) < .05, "Host and Alfa see the same deck height (%.2f / %.2f m)" % [lh.deck, la.deck])
+	check(absf(lh.rider) < .1 and absf((lh.player_y-host_y)-(lh.deck-start)) < .15,
+		"Host riding the deck is lifted (moved %.2f m with the deck %.2f m)" % [lh.player_y-host_y, lh.deck-start])
+	# Back to the seats for the flight scenarios.
+	f.boarding.net.request_seat(f.boarding.exit_uid)
+	await ask(a, "reseat")
+	var back := await until(func(): return not f.boarding.outside and seat_of(f) == "pilot", 3)
+	await seconds(.8)
+	la = await ask(a, "lift")
+	check(back and not la.outside and la.seat == seat_a and la.exists,
+		"Both board again, the lift stays for the seated (host %s, Alfa %s)" % [seat_of(f), la.seat])
+
+
 ## Cut the engine, put the rocket 20 m above flat ground 40 m east of the pad,
 ## falling slowly, hold 4 m/s to 0.3 m (check_landing.gd teleport + descend).
 ## Not on the pad itself: before 1ce1766 stepping out there shattered the rocket
@@ -802,6 +878,12 @@ func client_command(command: String, args: Array):
 				player.forced_move = args[0]
 				create_timer(args[1], true, false, true).timeout.connect(func():
 					if is_instance_valid(player): player.forced_move = Vector2.ZERO)
+		"lift":
+			if f:
+				return lift_info(f)
+		"reseat":
+			if f and f.boarding.outside:
+				f.boarding.net.request_seat(f.boarding.exit_uid)
 		"board":
 			board_note = "pending"
 			if f:
