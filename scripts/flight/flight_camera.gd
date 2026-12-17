@@ -1,0 +1,72 @@
+extends Node
+## FlightCamera coordinates framing, mouse orbit and the camera-dependent sky.
+
+var flight: FlightSession
+
+
+func follow(weight: float) -> void:
+	var pose := flight.rocket.get_global_transform_interpolated()
+	var center := pose * (Vector3.UP * flight.rocket.stack.height * .5)
+	if not flight.rocket.broken:
+		# Interpolate translation once. Filter only the bounded framing offset.
+		var offset := flight.rocket.up()*flight.rocket.recovery.inflation*5.0
+		if flight.rocket.delivered_thrust>0:
+			offset -= pose.basis.y*.85
+		flight.framing = flight.framing.lerp(offset,weight)
+		flight.camera_target = center + flight.framing
+	var up := flight.rocket.up()
+	var right := Vector3.FORWARD.cross(up).normalized()
+	if right.is_zero_approx(): right = Vector3.RIGHT
+	var target := flight.aim if flight.orbit_camera else Vector2(.51,.21)
+	flight.angles.x = lerp_angle(flight.angles.x,target.x,weight)
+	flight.angles.y = lerpf(flight.angles.y,target.y,weight)
+	var offset := right.cross(up).rotated(up,flight.angles.x)*cos(flight.angles.y)+up*sin(flight.angles.y)
+	var desired := (maxf(8.7,flight.rocket.stack.height*1.48)+flight.rocket.recovery.inflation*15)*flight.zoom
+	flight.distance = maxf(flight.rocket.stack.height*.55+1.4,lerpf(flight.distance,desired,weight))
+	flight.camera.position = flight.camera_target+offset*flight.distance
+	var clearance := .6-flight.ground.clearance(flight.camera.position)
+	if clearance>0:
+		var sideways := offset.slide(up).normalized()
+		var vertical := .6-flight.ground.clearance(flight.camera_target)
+		flight.camera.position = flight.camera_target+up*vertical+sideways*sqrt(maxf(1.0,flight.distance*flight.distance-vertical*vertical))
+	flight.camera.look_at(flight.camera_target,up)
+
+
+func handle_input(event: InputEvent) -> void:
+	if flight.chart.visible or flight.boarding.outside:
+		return
+	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+		flight.orbit_camera = true
+		var amount: float = [.0015,.003,.005,.008][Navigation.options.sensitivity]
+		flight.aim.x -= event.relative.x*amount
+		flight.aim.y = clampf(flight.aim.y+event.relative.y*amount*(-1 if Navigation.options.invert else 1),-1.54,1.54)
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			flight.zoom = clampf(flight.zoom*(.86 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.16),.32,12)
+
+
+func update_sky() -> void:
+	var eye := get_viewport().get_camera_3d()
+	flight.relief.follow(eye.global_position if eye else flight.camera.global_position)
+	if flight.site and "sky_mat" in flight.site:
+		var observer := flight.world.radial(flight.camera.position)/flight.world.radius
+		var altitude := maxf(0,flight.world.altitude(flight.camera.position))
+		var blend := smoothstep(0,flight.world.top,altitude)
+		var air := exp(-altitude/4500)*(1-blend)
+		var light: Vector3 = flight.site.sun.basis.z
+		if Navigation.time_index==3: light.y = -absf(light.y)
+		var horizon := -sqrt(maxf(0,1-1/maxf(1,observer.length_squared())))
+		var lit := smoothstep(horizon-.025,horizon+.025,light.dot(flight.hud.up))
+		flight.site.sky_mat.set_shader_parameter("observer",observer)
+		flight.site.sky_mat.set_shader_parameter("solar",light)
+		flight.site.sky_mat.set_shader_parameter("space",blend)
+		flight.site.environment.fog_sky_affect = .03*(1-blend)
+		flight.site.environment.fog_density = .00034*air
+		flight.site.environment.volumetric_fog_density = .00065*air
+		if not flight.site.blend or not flight.site.blend.is_running():
+			var preset: Array = flight.site.TIMES[Navigation.time_index]
+			flight.site.environment.ambient_light_energy = lerpf(preset[7],.075,blend)
+			flight.site.sun.light_energy = lerpf(preset[6],1.45*lit,blend)
+			flight.site.sun.light_color = Color(preset[3]).lerp(Color.WHITE,blend)
+			if Navigation.time_index==3:
+				flight.site.sun.rotation_degrees.x = lerpf(-preset[4],preset[4],blend)
