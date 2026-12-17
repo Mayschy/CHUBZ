@@ -92,6 +92,10 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		return
 	on_ground = false
 	for i in state.get_contact_count():
+		# A Chubz is a kinematic body that may be placed right against the hull
+		# (exit, crew pod hatch): its teleport is not an impact on the rocket.
+		if state.get_contact_collider_object(i) is CharacterBody3D:
+			continue
 		var normal := state.get_contact_local_normal(i)
 		var point := state.get_contact_local_position(i)
 		# Contact positions are global; measure the lever arm from the global centre
