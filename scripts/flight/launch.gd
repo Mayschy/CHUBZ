@@ -501,7 +501,7 @@ func _crash(body: RocketBody) -> void:
 		var propellant: float = stack.entries[i].remaining if body.priority else part.propellant*body.fuel/maxf(1,stack.fuel_capacity)
 		piece.mass = part.dry_mass+propellant
 		var model := part.model.instantiate() as Node3D
-		model.rotation.y = stack.turns[i] * PI/2
+		model.basis = RocketPart.orientation(stack.entries[i])
 		piece.add_child(model)
 		SetDressing.lights(model,part.id)
 		var shape := CylinderShape3D.new()

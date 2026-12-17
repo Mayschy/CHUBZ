@@ -72,18 +72,31 @@ func ports(rows: Array,exclude := -1) -> Array:
 	var result := []
 	for row in rows:
 		result.append_array(part(row).sockets(row))
+	# Never compare rails with one another. A rail can serve several
+	# non-overlapping feet, each with a separate graph edge.
+	var joints := []
 	for a in result:
-		if a.uid == exclude or a.occupied:
+		if a.uid == exclude or a.occupied or a.kind=="mount":
 			continue
 		for b in result:
 			if a.uid == b.uid or b.uid == exclude or b.occupied:
 				continue
-			if a.pos.distance_to(b.pos) < .001 and RocketPart.compatible(a,b):
-				a.occupied = true
-				b.occupied = true
-				a.peer = b
-				b.peer_key = a.key
-				break
+			if not RocketPart.compatible(a,b):
+				continue
+			if RocketPart.align(b,a,Vector3.ZERO).length_squared() >= .000001:
+				continue
+			var mate: Dictionary = b
+			if b.kind=="mount":
+				mate = b.duplicate()
+				mate.key += "@"+a.key
+				mate.pos = a.pos
+				joints.append(mate)
+			a.occupied = true
+			mate.occupied = true
+			a.peer = mate
+			mate.peer_key = a.key
+			break
+	result.append_array(joints)
 	return result
 
 
@@ -151,6 +164,10 @@ func encode() -> String:
 		var p: Vector3 = entry.pos
 		rows.append([entry.id,p.x,p.y,p.z,entry.turn,entry.uid,entry.limit,entry.stage,entry.stop])
 	var result := {"version":2,"stages":stages,"parts":rows}
+	var flips := []
+	for entry in layout:
+		if entry.get("flipped",false): flips.append(entry.uid)
+	if flips: result.flipped = flips
 	if layout.any(func(row): return row.get("bottom_first",false)):
 		result.bottom_first = true
 	return JSON.stringify(result,"",true,true)
@@ -176,7 +193,7 @@ func decode(raw: String) -> bool:
 		for n in row.slice(1,4):
 			if not n is float or not is_finite(n) or absf(n)>10000:
 				return false
-		if not row[4] is float or not integer(roundf(row[4]*3),0,11) or absf(row[4]*3-roundf(row[4]*3))>.00001:
+		if not row[4] is float or not integer(roundf(row[4]*6),0,23) or absf(row[4]*6-roundf(row[4]*6))>.00001:
 			return false
 		var entry := item(row[0],Vector3(row[1],row[2],row[3]),float(row[4]))
 		if not legacy:
@@ -191,6 +208,12 @@ func decode(raw: String) -> bool:
 			entry.stage = int(row[7])
 			entry.stop = int(row[8])
 		parsed.append(entry)
+	if not legacy and data.has("flipped"):
+		if not data.flipped is Array: return false
+		for uid in data.flipped:
+			if not integer(uid,1,2147483647) or not ids.has(uid): return false
+		for entry in parsed:
+			if float(entry.uid) in data.flipped: entry.flipped = true
 	if not legacy and data.get("bottom_first")==true:
 		for row in parsed: row.bottom_first = true
 	layout = parsed

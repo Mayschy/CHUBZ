@@ -53,7 +53,8 @@ func configure(design: RocketStack) -> void:
 		if part.thrust<=0:
 			continue
 		var plume := preload("res://scripts/flight/exhaust.gd").new()
-		plume.position = stack.positions[i] - Vector3.UP*part.height/2
+		plume.basis = RocketPart.orientation(stack.entries[i])
+		plume.position = stack.positions[i] - plume.basis.y*part.height/2
 		plume.scale = Vector3.ONE * (1.5 if part.id=="heavy" else 1.0)
 		add_child(plume)
 		engines[i] = plume
@@ -118,11 +119,14 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			if draw<=0: break
 	fuel = maxf(0,fuel-demand)
 	delivered_thrust = 0.0
+	var axial_thrust := 0.0
 	for i in engines:
 		var row: Dictionary = stack.entries[i]
 		row.power *= supply
 		var force: float = stack.parts[i].thrust*row.power
 		delivered_thrust += force
+		if row.get("flipped",false): force = -force
+		axial_thrust += force
 		state.apply_force(state.transform.basis.y*force,state.transform.basis*stack.positions[i])
 	var area := .75
 	var fins := 0.0
@@ -135,7 +139,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			fins += .34 if part.id=="wing" else .13
 	var drag := RocketForces.drag(state.linear_velocity,height,area+fins*.2)
 	state.apply_central_force(drag)
-	proper_g = (drag+state.transform.basis.y*delivered_thrust+recovery.braking).length()/mass/RocketForces.STANDARD_GRAVITY
+	proper_g = (drag+state.transform.basis.y*axial_thrust+recovery.braking).length()/mass/RocketForces.STANDARD_GRAVITY
 	if fins>0:
 		var axis := state.transform.basis.y
 		var airflow := state.linear_velocity.normalized()

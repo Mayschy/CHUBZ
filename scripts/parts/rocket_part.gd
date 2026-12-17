@@ -30,31 +30,55 @@ func diameter(top: bool) -> String:
 	return "Small"
 
 
+const RAIL_COUNT := 24
+
+static func orientation(entry: Dictionary) -> Basis:
+	var yaw := Basis(Vector3.UP,entry.turn*PI/2)
+	return yaw * Basis(Vector3.RIGHT,PI) if entry.get("flipped",false) else yaw
+
+
+# A tank mount is a vertical rail. Use the same projection for snapping
+# and graph reconstruction after loading or separating stages.
+static func align(fixed: Dictionary, moving: Dictionary, desired: Vector3) -> Vector3:
+	var pos: Vector3 = fixed.pos-moving.pos
+	var span: float = fixed.get("span",moving.get("span",0.0))
+	pos.y = clampf(desired.y,pos.y-span,pos.y+span)
+	return pos
+
+
 func sockets(entry: Dictionary) -> Array:
 	var result := []
 	var radial := id in ["lamp","fin","wing","brace","ejector"]
 	if not radial:
+		# Plain cylindrical couplings are reversible. The adapter swaps diameters.
+		var reversed: bool = entry.get("flipped",false) and id in ["wide","tank","adapter","shield","ring","wide_ring","capsule"]
+		var up := Vector3.DOWN if reversed else Vector3.UP
 		var bottom := "bell" if thrust else "base"
-		result.append(port(entry,"bottom",Vector3.DOWN,height/2,bottom,diameter(false),
+		result.append(port(entry,"bottom",-up,height/2,bottom,diameter(reversed),
 			["release"] if thrust else ["top","release"]))
 		if id != "chute":
 			var kind := "release" if id in ["ring","wide_ring"] else "top"
-			result.append(port(entry,"top",Vector3.UP,height/2,kind,diameter(true),
+			result.append(port(entry,"top",up,height/2,kind,diameter(not reversed),
 				["base","bell"] if kind == "release" else ["base"]))
 	if id in ["wide","tank"]:
-		for n in 12:
-			result.append(port(entry,str(n),Vector3.RIGHT.rotated(Vector3.UP,n*PI/6),
+		for n in RAIL_COUNT:
+			result.append(port(entry,str(n),Vector3.RIGHT.rotated(Vector3.UP,n*TAU/RAIL_COUNT),
 				radius,"mount","Rail",["foot","clamp"]))
+			result.back().span = height*.5-.045
 	if radial:
 		result.append(port(entry,"inner",Vector3.LEFT,radius,"foot","Rail",["mount"]))
 		if id in ["brace","ejector"]:
 			result.append(port(entry,"outer",Vector3.RIGHT,radius,"clamp","Rail",["mount"]))
+	if entry.get("flipped",false) and (thrust or id=="chute"):
+		var coupling: Dictionary = result.back()
+		coupling.kind = "base" if thrust else "top"
+		coupling.accepts = ["top","release"] if thrust else ["base"]
 	return result
 
 
 func port(entry: Dictionary, key: String, axis: Vector3, distance: float, kind: String,
 		size: String, accepts: Array) -> Dictionary:
-	var direction := axis.rotated(Vector3.UP,entry.turn*PI/2)
+	var direction := orientation(entry)*axis
 	return {"key":str(entry.uid)+"/"+key,"uid":entry.uid,"name":key,"local":axis*distance,
 		"dir":direction,"pos":entry.pos+direction*distance,"kind":kind,"size":size,
 		"accepts":accepts,"occupied":false}

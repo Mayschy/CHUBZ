@@ -90,7 +90,7 @@ func rebuild() -> void:
 		var body := StaticBody3D.new()
 		body.collision_layer = 2
 		body.position = entry.pos
-		body.rotation.y = entry.turn * PI / 2
+		body.basis = RocketPart.orientation(entry)
 		var model := part.model.instantiate()
 		body.add_child(model)
 		SetDressing.lights(model,part.id)
@@ -130,7 +130,7 @@ func refresh() -> void:
 		fuel += part.propellant
 		thrust += part.thrust * entry.limit / 100.0
 		if entry.stage==0:
-			liftoff += part.thrust*entry.limit/100.0
+			liftoff += part.thrust*entry.limit/100.0*(-1 if entry.get("flipped",false) else 1)
 	var center := moment / mass if mass > 0 else Vector3.ZERO
 	var twr := liftoff / (mass * RocketForces.STANDARD_GRAVITY) if fuel else 0.0
 	info.text = "%s\nMass   %.0f kg    Fuel   %.0f kg\nCoM   %.2f / %.2f / %.2f m\nTotal   %.1f kN    Pad TWR   %.2f" % [
@@ -246,7 +246,7 @@ func snap(pos: Vector3, mouse: Vector2) -> Vector3:
 		for port in Workshop.part(moving).sockets(moving):
 			if fixed.dir.dot(port.dir)>-.999:
 				continue
-			var candidate: Vector3 = fixed.pos - (port.pos-moving.pos)
+			var candidate: Vector3 = moving.pos+RocketPart.align(fixed,port,pos-moving.pos)
 			if candidate.y < Workshop.part(moving).height/2-.001 or camera.is_position_behind(candidate):
 				continue
 			var gap := camera.unproject_position(candidate-offset).distance_to(mouse)
@@ -361,6 +361,9 @@ func update_markers() -> void:
 	var moving: Dictionary = Workshop.layout[selected]
 	var own := Workshop.part(moving).sockets(moving)
 	var sockets := Workshop.ports(Workshop.layout,moving.uid)
+	if markers.get_child_count()<sockets.size(): build_markers()
+	for i in range(sockets.size(),markers.get_child_count()):
+		markers.get_child(i).visible = false
 	for i in sockets.size():
 		var marker := markers.get_child(i) as MeshInstance3D
 		var socket: Dictionary = sockets[i]
@@ -373,10 +376,11 @@ func update_markers() -> void:
 			for port in own:
 				if not RocketPart.compatible(socket,port):
 					continue
-				var target: Vector3 = moving.pos+socket.pos-port.pos
+				var target: Vector3 = moving.pos+RocketPart.align(socket,port,Vector3.ZERO)
 				if target.y<Workshop.part(moving).height/2-.001 or not free_at(target):
 					continue
 				marker.visible = true
+				if socket.kind=="mount": marker.position.y = target.y
 				proximity = 1.0-smoothstep(.001,.42,target.distance_to(moving.pos))
 				tint = Color("#36cd76").lerp(Color("#a6ff97"),proximity)
 				break
