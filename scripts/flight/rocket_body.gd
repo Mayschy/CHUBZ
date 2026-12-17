@@ -3,6 +3,11 @@ extends RigidBody3D
 
 signal shattered
 
+const WATER_CRASH := 30.0     # vertical m/s that shatters the hull on entry
+const BUOYANCY := 1.75        # weight a fully flooded hull displaces (arcade water)
+const Telemetry = preload("res://scripts/flight/telemetry.gd")
+const FLOATING_FRACTION := .02
+
 @export var crash_speed := 12.0
 var world := preload("res://scripts/flight/world.gd").new()
 var residual := Vector3.ZERO
@@ -38,8 +43,6 @@ var throttle := 0.0
 var steering := Vector3.ZERO
 var stabilization := true
 var delivered_thrust := 0.0
-const WATER_CRASH := 30.0     # vertical m/s that shatters the hull on entry
-const BUOYANCY := 1.75        # weight a fully flooded hull displaces (arcade water)
 var wet := 0.0                # submerged volume fraction
 var splash := 0.0             # entry speed of the latest splash, consumed by the flight scene
 var shaper := Terrain.main()
@@ -216,7 +219,7 @@ func _water(state: PhysicsDirectBodyState3D) -> bool:
 	wet = fraction
 	if fraction<=0:
 		return false
-	on_ground = on_ground or fraction>.02
+	on_ground = on_ground or fraction>FLOATING_FRACTION
 	var weight := mass*world.gravity(origin).length()
 	for f in forces:
 		state.apply_force(up*weight*BUOYANCY*f[0]/total,f[1])
@@ -258,7 +261,6 @@ func active_count() -> int:
 	return count
 
 
-const Telemetry = preload("res://scripts/flight/telemetry.gd")
 
 func write_telemetry(t: Telemetry, flying: bool) -> void:
 	t.velocity = linear_velocity

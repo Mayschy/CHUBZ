@@ -3,6 +3,9 @@ extends CharacterBody3D
 ## acceleration, slow turning of momentum) but bounded and stable.
 
 const PIP = preload("res://assets/models/pip.glb")
+const CLIMB_SPEED := 3.4
+const SWIM_SPEED := 1.85
+const FLOAT_DEPTH := .48
 const WALK := 6.0
 const RUN := 10.5
 const JUMP := 6.0
@@ -28,7 +31,6 @@ var grip: Grip
 var hall_mode := true
 var lake_world
 var swimming := false
-const FLOAT_DEPTH := .48
 var climbing := false
 var ladder_cooldown := 0.0
 var look_x := 0.0
@@ -282,7 +284,7 @@ func _move(delta: float, level: Basis) -> void:
 		var outward := level.transposed()*rail.global_basis.x.normalized()
 		# Keep a comfortable distance from the rungs.
 		var gap: float = rail.to_local(global_position+global_basis.y*.86).x
-		velocity = -d.y*Vector3.UP*3.4*unit-outward*.6*unit*clampf((gap-.22)*5.0,-1.0,1.0)
+		velocity = -d.y*Vector3.UP*CLIMB_SPEED*unit-outward*.6*unit*clampf((gap-.22)*5.0,-1.0,1.0)
 		slide(level)
 		return
 	if climbing:
@@ -294,7 +296,7 @@ func _move(delta: float, level: Basis) -> void:
 	var flat := Vector2(velocity.x,velocity.z)
 	var goal := Vector2(wish.x,wish.z)
 	if swimming:
-		goal = goal.limit_length(1.85)
+		goal = goal.limit_length(SWIM_SPEED)
 	# Loose feel: lazy acceleration, a bit more slide when stopping than when starting.
 	var rate := 9.0 if d != Vector2.ZERO else 5.0
 	flat = flat.lerp(goal,1.0 - exp(-rate * delta))

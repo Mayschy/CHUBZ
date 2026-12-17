@@ -1,10 +1,10 @@
 extends Node
 ## Builds the hoist and advances the crane and mobile stair controls.
 
-var hall: HallSession
-
-
 const BEAM_Y := 46.0
+const DECK_SPEED := 1.6
+
+var hall: HallSession
 var cable := MeshInstance3D.new()
 var slings: Array[MeshInstance3D] = []
 var readout: Label3D
@@ -191,7 +191,7 @@ func gantry_step(delta: float) -> void:
 		return
 	var before: float = hall.gantry.height
 	var riding: bool = hall.gantry.over_deck(hall.player.global_position + Vector3(0,.1,0))
-	hall.gantry.set_height(before + dir * 1.6 * delta)
+	hall.gantry.set_height(before + dir * DECK_SPEED * delta)
 	if riding:
 		hall.player.position.y += hall.gantry.height - before
 	hall.gantry.sleeping = false

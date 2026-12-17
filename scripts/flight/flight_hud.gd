@@ -53,7 +53,7 @@ func refresh(delta: float) -> void:
 		flight.crew.text = "Chubz · Vehicle lost."
 		return
 	if flight.launched:
-		if flight.rocket.wet>.02:
+		if flight.rocket.wet>RocketBody.FLOATING_FRACTION:
 			flight.crew.text = "Chubz · We float! Mostly."
 		elif flight.finished and flight.rocket.on_ground:
 			flight.crew.text = "Chubz · Back on solid ground." if flight.success else "Chubz · That was a rough one."

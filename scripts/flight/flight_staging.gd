@@ -1,6 +1,8 @@
 extends Node
 ## Runs stage actions and transfers rigid-body state across separations.
 
+const CONTACT_DELAY := .45
+
 var flight: FlightSession
 
 
@@ -83,7 +85,7 @@ func separate(cuts: Array) -> void:
 			if is_instance_valid(neighbor):
 				body.add_collision_exception_with(neighbor)
 				neighbor.add_collision_exception_with(body)
-				get_tree().create_timer(.45,false).timeout.connect(restore_contact.bind(body,neighbor))
+				get_tree().create_timer(CONTACT_DELAY,false).timeout.connect(restore_contact.bind(body,neighbor))
 		if body.controlled:
 			flight.rocket = body
 			flight.framing = old_frame-body.transform*(Vector3.UP*stack.height*.5)
@@ -97,7 +99,7 @@ func separate(cuts: Array) -> void:
 			var other: RocketBody = bodies[j]
 			body.add_collision_exception_with(other)
 			other.add_collision_exception_with(body)
-			get_tree().create_timer(.45,false).timeout.connect(restore_contact.bind(body,other))
+			get_tree().create_timer(CONTACT_DELAY,false).timeout.connect(restore_contact.bind(body,other))
 		if body==flight.rocket:
 			continue
 		var delta_pos := body.stack.origin-flight.rocket.stack.origin

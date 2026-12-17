@@ -1,6 +1,10 @@
 class_name FlightSession
 extends Node3D
 
+const SAFE_TOUCHDOWN_SPEED := 9.0
+const MIN_LANDING_ALIGNMENT := .78
+const LIFTOFF_CLEARANCE := 1.0
+
 const Telemetry = preload("res://scripts/flight/telemetry.gd")
 var telemetry := Telemetry.new()
 var world := preload("res://scripts/flight/world.gd").new()
@@ -194,7 +198,7 @@ func _physics_process(delta: float) -> void:
 	ceiling = maxf(ceiling,rocket.altitude())
 	peak = maxf(peak,rocket.linear_velocity.length())
 	var clearance := ground.agl(rocket.position)
-	if not rocket.on_ground and clearance>1.0:
+	if not rocket.on_ground and clearance>LIFTOFF_CLEARANCE:
 		if not airborne:
 			airborne = true
 			rocket.touchdown = 0
@@ -202,7 +206,7 @@ func _physics_process(delta: float) -> void:
 			finished = false
 	if airborne and rocket.on_ground:
 		airborne = false
-		_finish(rocket.touchdown<=9 and rocket.basis.y.dot(rocket.up())>.78 and not rocket.recovery.damaged)
+		_finish(rocket.touchdown<=SAFE_TOUCHDOWN_SPEED and rocket.basis.y.dot(rocket.up())>MIN_LANDING_ALIGNMENT and not rocket.recovery.damaged)
 	if boarding.outside:
 		rocket.throttle = 0
 		rocket.steering = Vector3.ZERO

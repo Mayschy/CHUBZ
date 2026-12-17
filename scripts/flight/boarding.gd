@@ -1,5 +1,9 @@
 extends Node3D
 ## Service lift before launch. After landing, only installed ladders provide access.
+const LIFT_SPEED := 2.7
+const MAX_EXIT_SPEED := .35
+const MAX_EXIT_SPIN := .25
+const SETTLE_TIME := .6
 const HOLD := .65
 const DECK_LOW := .085
 const PLAYER = preload("res://scripts/hall_player.gd")
@@ -66,7 +70,7 @@ func exit_state() -> Array:
 		return ["locked","EXIT LOCKED   engines running"]
 	if not rocket.on_ground:
 		return ["locked","EXIT LOCKED   in flight"]
-	if settle<.6:
+	if settle<SETTLE_TIME:
 		return ["wait","HOLD ON   still moving"]
 	return ["ok","EXIT   hold F"]
 
@@ -113,7 +117,7 @@ func near_vehicle() -> bool:
 
 
 func _physics_process(dt):
-	var resting: bool = rocket.on_ground and rocket.linear_velocity.length()<.35 and rocket.angular_velocity.length()<.25
+	var resting: bool = rocket.on_ground and rocket.linear_velocity.length()<MAX_EXIT_SPEED and rocket.angular_velocity.length()<MAX_EXIT_SPIN
 	settle = settle+dt if resting else 0.0
 	flash = maxf(0,flash-dt)
 	# F held through "still moving" starts the exit as soon as it is allowed.
@@ -152,7 +156,7 @@ func _physics_process(dt):
 	var motion: float = axis.call(KEY_E,KEY_Q)
 	if not nearby or (above and not riding and here.y<deck_height):
 		motion = 0.
-	var next := clampf(deck_height+motion*dt*2.7,DECK_LOW,high)
+	var next := clampf(deck_height+motion*dt*LIFT_SPEED,DECK_LOW,high)
 	if docked and motion>=0: next = high
 	if next!=deck_height:
 		if riding: player.position.y += next-deck_height
