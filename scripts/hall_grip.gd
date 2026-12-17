@@ -139,6 +139,8 @@ func end_carry() -> void:
 	hall.ghost.visible = false
 	body.gravity_scale = 1.0
 	body.collision_mask = hall.FLOOR_LAYER | hall.ATTACHED_LAYER | hall.FREE_LAYER | hall.RAIL_LAYER | hall.GANTRY_LAYER | 8
+	if hall.net and hall.net.held(body):
+		return
 	var hit := hall.assembly.best_snap(body)
 	if not hit.is_empty():
 		hall.assembly.attach(body,hit)

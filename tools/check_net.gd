@@ -1,0 +1,346 @@
+extends SceneTree
+## v0.0.13 online checks with real ENet processes on 127.0.0.1.
+## Started by tools/run_net_checks.sh / .ps1, one process per role:
+##   godot --headless --path . --script res://tools/check_net.gd -- --role host --port 7790
+##   ... --role client --name Alfa --port 7790   (two clients: Alfa, Bravo)
+##   ... --role full --name Charlie              (4th player: must be refused)
+##   ... --role oldver --name Delta --net-version 0.0.1
+## Optional --net-lag <ms> on every process; the host then also measures jitter.
+
+const Probe := preload("res://tools/net_probe.gd")
+
+var failures := 0
+var role := ""
+var port := 7790
+var probe: Node
+var walk_left := 0.0
+var track: Array = []
+var tracking := false
+var session: Node
+var nav: Node
+var workshop: Node
+
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	var value := func(flag: String, fallback: String) -> String:
+		var i := args.find(flag)
+		return args[i+1] if i >= 0 and i+1 < args.size() else fallback
+	role = value.call("--role", "host")
+	port = int(value.call("--port", "7790"))
+	session = root.get_node("Session")
+	nav = root.get_node("Navigation")
+	workshop = root.get_node("Workshop")
+	probe = Probe.new()
+	probe.name = "NetProbe"
+	root.add_child(probe)
+	run.call_deferred()
+
+
+func check(ok: bool, test: String) -> void:
+	print("[%s] %s %s" % [role, "PASS" if ok else "FAIL", test])
+	if not ok:
+		failures += 1
+
+
+func finish() -> void:
+	print("[%s] Failures: %d" % [role, failures])
+	quit(1 if failures else 0)
+
+
+func seconds(time: float) -> void:
+	await create_timer(time, true, false, true).timeout
+
+
+## Waits for `condition` up to `limit` seconds; true when it came true.
+func until(condition: Callable, limit: float) -> bool:
+	var end := Time.get_ticks_msec() + int(limit * 1000)
+	while Time.get_ticks_msec() < end:
+		if condition.call():
+			return true
+		await process_frame
+	return condition.call()
+
+
+## Untyped on purpose: naming HallSession here would compile hall.gd before
+## the autoloads exist in --script mode.
+func hall() -> Node:
+	return current_scene if current_scene and current_scene.scene_file_path == "res://scenes/hall.tscn" else null
+
+
+func run() -> void:
+	match role:
+		"host": await host_run()
+		"client": await client_run()
+		"full", "oldver": await refused_run()
+
+
+# ---------------------------------------------------------------- host
+
+
+func ask(peer: int, command: String, args := [], limit := 10.0):
+	var key := "%d:%s" % [peer, command]
+	probe.replies.erase(key)
+	probe.rpc_id(peer, "run", command, args)
+	await until(func(): return probe.replies.has(key), limit)
+	return probe.replies.get(key)
+
+
+func peer_named(text: String) -> int:
+	for peer in session.players:
+		if session.players[peer].name == text:
+			return peer
+	return 0
+
+
+func host_run() -> void:
+	session.nick = "Hosty"
+	check(session.host(port) == OK, "Host opens UDP %d" % port)
+	session.start()
+	await until(func(): return hall() != null and hall().net != null, 20)
+	check(hall() != null and hall().net != null, "Host is in the hangar with HallNet")
+	var joined := await until(func(): return session.players.size() == 3, 60)
+	check(joined, "Two clients joined (players %d)" % session.players.size())
+	var a := peer_named("Alfa")
+	var b := peer_named("Bravo")
+	check(a != 0 and b != 0, "Client names arrive: %s" % str(session.players.values().map(func(p): return p.name)))
+	print("READY_FOR_EXTRA")
+	var refused := await until(func(): return session.refused >= 2, 45)
+	check(refused and session.players.size() == 3, "4th player and old version refused, lobby stays at 3 (refused %d)" % session.refused)
+	if a == 0 or b == 0:
+		return finish()
+	var net = hall().net
+	await until(func(): return net.avatars.size() == 2, 10)
+	check(net.avatars.size() == 2, "Host sees two remote Chubz")
+	var report = await ask(a, "report")
+	check(report is Dictionary and report.has_layout and report.states > 0, "Alfa got layout and state")
+	check(report is Dictionary and report.names.has("Hosty") and report.names.has("Bravo") and not report.names.has("Alfa"), "Alfa sees name signs of others only: %s" % str(report.get("names") if report is Dictionary else ""))
+
+	# --- positions: the host walks, a client walks
+	var player: CharacterBody3D = hall().player
+	player.forced_move = Vector2(0,-1)
+	await seconds(1.2)
+	player.forced_move = Vector2.ZERO
+	await seconds(.8)
+	report = await ask(a, "report")
+	var seen: Vector3 = report.others.get(1, [Vector3.INF])[0]
+	check(seen.distance_to(player.global_position) < .35, "Alfa sees the host where it stands (%.2f m off)" % seen.distance_to(player.global_position))
+	var start: Vector3 = net.avatars[a].global_position
+	await ask(a, "walk", [Vector2(0,-1), 1.5])
+	await seconds(2.4)
+	var moved: float = net.avatars[a].global_position.distance_to(start)
+	check(moved > 3.0, "Alfa's input moves its Chubz on the host (%.1f m)" % moved)
+	report = await ask(b, "report")
+	seen = report.others.get(a, [Vector3.INF])[0]
+	check(seen.distance_to(net.avatars[a].global_position) < .35, "Bravo sees Alfa in the same place (%.2f m off)" % seen.distance_to(net.avatars[a].global_position))
+
+	# --- grabbing: client alone, then two clients, then the host joins in
+	var heavy: RigidBody3D = null
+	for body in hall().free_parts.get_children():
+		if body.get_meta("id") == "heavy":
+			heavy = body
+			break
+	check(heavy != null, "Found the heavy engine on the floor")
+	var id: int = net._net_id(heavy)
+	var rest_y := heavy.global_position.y
+	for peer in [a, b]:
+		var at := heavy.global_position + Vector3(2.2 if peer == a else -2.2, 0, 1.5)
+		net.avatars[peer].global_position = Vector3(at.x, .2, at.z)
+		var to: Vector3 = heavy.global_position - net.avatars[peer].global_position
+		await ask(peer, "face", [atan2(-to.x, -to.z), -.25])
+	await seconds(.5)
+	await ask(a, "grab", [id, Vector3(0, .5, 0)])
+	await until(func(): return net.holds.has(a), 3)
+	check(net.holds.has(a) and net.holds[a].body == heavy, "Host gives the engine to Alfa")
+	await seconds(1.5)
+	var solo_lift := heavy.global_position.y - rest_y
+	report = await ask(a, "report")
+	check(report.holding == id, "Alfa's game knows it holds the engine")
+	await ask(b, "grab", [id, Vector3(0, .5, 0)])
+	await until(func(): return net.holds.has(b), 3)
+	check(net.holds.has(a) and net.holds.has(b) and net.holds[b].body == heavy, "Two players hold the same engine")
+	await seconds(1.5)
+	var duo_lift := heavy.global_position.y - rest_y
+	print("  lift alone %.2f m, together %.2f m, engine %.0f kg" % [solo_lift, duo_lift, heavy.mass])
+	check(heavy.gravity_scale == 0.0 and duo_lift > .3, "The engine is up in the air between them")
+	report = await ask(b, "report")
+	check(report.others.get(a, [0,0,0,-1])[3] == id, "Bravo sees Alfa's hands on the engine")
+	# The host grabs too, then lets go: the part must stay with the clients.
+	player.global_position = heavy.global_position + Vector3(0, -heavy.global_position.y + .2, 2.4)
+	await physics_frame
+	hall().begin_carry(heavy, heavy.global_position)
+	await seconds(.4)
+	hall().end_carry()
+	await seconds(.2)
+	check(is_instance_valid(heavy) and heavy.get_parent() == hall().free_parts and heavy.gravity_scale == 0.0, "Host letting go leaves the engine with the clients")
+	await ask(a, "release")
+	await seconds(.3)
+	check(net.holds.has(b) and not net.holds.has(a) and heavy.gravity_scale == 0.0, "Alfa lets go, Bravo still carries it")
+	await ask(b, "release")
+	await seconds(.3)
+	check(net.holds.is_empty() and (not is_instance_valid(heavy) or heavy.gravity_scale == 1.0), "Last release drops or attaches the engine")
+
+	# --- emotions and layout
+	await ask(a, "emote", [3])
+	await seconds(.6)
+	report = await ask(b, "report")
+	check(net.avatars[a].emotion == 3 and report.others.get(a, [0,0,0,0,-1])[4] == 3, "Alfa's emotion shows on the host and for Bravo")
+	hall().assembly.spawn_part("capsule", Vector3(0,0,8))
+	await seconds(2.0)
+	var host_free := hall().free_parts.get_child_count()
+	report = await ask(a, "report")
+	check(report.free == host_free, "Clients mirror the free parts (%d / %d)" % [report.free, host_free])
+	var before: String = workshop.encode()
+	hall().dismantle_all()
+	await seconds(1.6)
+	report = await ask(a, "report")
+	check(workshop.encode() != before and report.layout == workshop.encode(), "Layout change reaches the clients")
+
+	# --- traffic
+	var enet := root.multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	enet.host.pop_statistic(ENetConnection.HOST_TOTAL_SENT_DATA)
+	await ask(a, "traffic_start")
+	var frames := 0
+	var busy := 0.0
+	player.forced_move = Vector2(1,0)
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 5000:
+		var f0 := Time.get_ticks_usec()
+		await process_frame
+		busy += (Time.get_ticks_usec() - f0) / 1000.0
+		frames += 1
+	player.forced_move = Vector2.ZERO
+	var sent := enet.host.pop_statistic(ENetConnection.HOST_TOTAL_SENT_DATA)
+	var up = await ask(a, "traffic_end")
+	print("NET_TRAFFIC host->each client %.1f KB/s, client->host %.1f KB/s, host frames %.0f/s (headless, 3 players)" % [sent / 2.0 / 5.0 / 1024.0, float(up) / 1024.0, frames / 5.0])
+
+	# --- smoothness while the host walks steadily (uses the --net-lag of the run)
+	await ask(a, "track_start")
+	player.forced_move = Vector2(0,1)
+	await seconds(3.0)
+	player.forced_move = Vector2.ZERO
+	var jitter = await ask(a, "track_end")
+	print("NET_JITTER lag %d ms: %s" % [session.lag_ms, str(jitter)])
+	check(jitter is Dictionary and jitter.reversals == 0 and jitter.worst < 2.5, "Host walking looks smooth on Alfa (no back steps, worst step %.2fx median)" % (jitter.worst if jitter is Dictionary else -1.0))
+
+	# --- a client leaves, then the host leaves
+	await ask(b, "quit")
+	var gone := await until(func(): return session.players.size() == 2 and not net.avatars.has(b), 10)
+	check(gone, "Bravo leaving removes its Chubz, host keeps running")
+	report = await ask(a, "report")
+	check(report is Dictionary and not report.others.has(b), "Alfa no longer sees Bravo")
+	await ask(a, "expect_host_exit")
+	await seconds(.3)
+	session.leave("", false)
+	await seconds(1.0)
+	finish()
+
+
+# ---------------------------------------------------------------- client
+
+
+func client_run() -> void:
+	check(session.join("127.0.0.1:%d" % port) == OK, "Joining 127.0.0.1:%d" % port)
+	var inside := await until(func(): return hall() != null and hall().net != null, 40)
+	check(inside, "%s follows the host into the hangar" % session.nick)
+	# Wait for the host to finish the scenario (or drop us).
+	while session.online():
+		await process_frame
+	if expecting_exit:
+		check(session.last_message == "The host left the game.", "Host leaving returns %s to the menu with a message (%s)" % [session.nick, session.last_message])
+		await until(func(): return current_scene and current_scene.scene_file_path == nav.MENU, 5)
+		check(current_scene and current_scene.scene_file_path == nav.MENU, "%s is back in the main menu" % session.nick)
+	finish()
+
+
+var expecting_exit := false
+var traffic_from := 0
+
+
+func client_command(command: String, args: Array):
+	var h := hall()
+	match command:
+		"report":
+			var others := {}
+			var names := []
+			if h and h.net:
+				for peer in h.net.avatars:
+					var body = h.net.avatars[peer]
+					others[peer] = [body.global_position, 0, 0, body.grip.body.get_meta("net") if body.grip.pulling() else -1, body.emotion]
+					names.append(h.net.tags[peer].text)
+			return {"has_layout": h != null and h.net != null and h.net.have_layout,
+				"states": h.net.states_received if h and h.net else 0, "others": others, "names": names,
+				"holding": h.net.holding if h and h.net else -1, "free": h.free_parts.get_child_count() if h else -1,
+				"layout": workshop.encode()}
+		"walk":
+			h.player.forced_move = args[0]
+			create_timer(args[1]).timeout.connect(func(): h.player.forced_move = Vector2.ZERO)
+		"face":
+			h.player.rotation.y = args[0]
+			h.player.look_x = args[1]
+			h.player.head.rotation.x = args[1]
+		"grab":
+			h.net.send_act("grab", args)
+		"release":
+			h.net.send_act("release", [])
+		"emote":
+			h.net.send_act("emote", args)
+		"traffic_start":
+			(root.multiplayer.multiplayer_peer as ENetMultiplayerPeer).host.pop_statistic(ENetConnection.HOST_TOTAL_SENT_DATA)
+			traffic_from = Time.get_ticks_msec()
+		"traffic_end":
+			var sent := (root.multiplayer.multiplayer_peer as ENetMultiplayerPeer).host.pop_statistic(ENetConnection.HOST_TOTAL_SENT_DATA)
+			return sent / maxf((Time.get_ticks_msec() - traffic_from) / 1000.0, .001)
+		"track_start":
+			track = []
+			tracking = true
+		"track_end":
+			tracking = false
+			return _jitter()
+		"quit":
+			create_timer(.2).timeout.connect(func():
+				session.leave("", false)
+				finish())
+		"expect_host_exit":
+			expecting_exit = true
+	return true
+
+
+func _process(_delta: float) -> bool:
+	if tracking and hall() and hall().net and hall().net.avatars.has(1):
+		track.append(hall().net.avatars[1].global_position)
+	return false
+
+
+## Frame-to-frame steps of the host's Chubz while it walks straight at a steady pace.
+func _jitter() -> Dictionary:
+	var steps := []
+	var reversals := 0
+	var direction := Vector3.ZERO
+	for i in range(1, track.size()):
+		var step: Vector3 = track[i] - track[i-1]
+		var flat := Vector2(step.x, step.z).length()
+		if flat > .0005:
+			if direction != Vector3.ZERO and step.dot(direction) < 0:
+				reversals += 1
+			direction = step
+			steps.append(flat)
+	if steps.size() < 10:
+		return {"reversals": 0, "worst": 99.0, "frames": steps.size()}
+	var middle := steps.slice(int(steps.size() * .2), int(steps.size() * .8))
+	var sorted := middle.duplicate()
+	sorted.sort()
+	var median: float = sorted[sorted.size() / 2]
+	return {"reversals": reversals, "worst": middle.max() / median, "frames": steps.size()}
+
+
+# ---------------------------------------------------------------- refused players
+
+
+func refused_run() -> void:
+	check(session.join("127.0.0.1:%d" % port) == OK, "%s tries to join" % session.nick)
+	await until(func(): return not session.online(), 20)
+	var expected := "Version mismatch" if role == "oldver" else "full"
+	check(session.last_message.contains(expected), "%s is refused with a clear text: %s" % [session.nick, session.last_message])
+	check(current_scene == null or current_scene.scene_file_path != nav.HALL, "%s never enters the hangar" % session.nick)
+	finish()

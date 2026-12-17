@@ -1,0 +1,621 @@
+extends Node
+## Online hangar (v0.0.13 spike). The host simulates all physics and every
+## Chubz; clients send input and show host state with interpolation. Only
+## HallSession adds this node, and only when Session.online().
+
+const Avatar := preload("res://scripts/hall_player.gd")
+const RemoteGrip := preload("res://scripts/net/remote_grip.gd")
+const STATE_HZ := 20.0
+const INPUT_HZ := 30.0
+const DELAY := .1                 # client shows host state this far in the past
+const FULL_EVERY := 1.0           # full part list (spawn / free / turn / flip)
+const LAYOUT_EVERY := .25
+const GRAB_SLACK := 4.0           # client grabs may lag the host avatar a little
+const HISTORY := 24
+const P_INTS := 3                 # peer, emotion, held part
+const P_FLOATS := 11              # pos, yaw, look, contact a, contact b
+const ROCKET_FLOATS := 8
+const STAGE_FLOATS := 6
+
+var hall: HallSession
+var avatars: Dictionary = {}      # peer -> HallPlayer (host: remote peers; client: everyone else)
+var tags: Dictionary = {}         # peer -> Label3D
+var inputs: Dictionary = {}       # host: peer -> {dir, run, jump, yaw, look, lift}
+var holds: Dictionary = {}        # host: peer -> {body, contacts, distance, yaw}
+var parts: Dictionary = {}        # net id -> RigidBody3D
+var kinds: Array = []
+var next_id: int = 1
+var state_timer: float = 0.0
+var input_timer: float = 0.0
+var full_timer: float = 0.0
+var layout_timer: float = 0.0
+var layout_text: String = ""
+var last_count: int = -1
+var deck: float = -1.0
+var clock: float = 0.0            # host: seconds since this hangar opened
+# client side
+var history: Dictionary = {}      # key -> [[t, values...], ...]
+var offset: float = INF           # local clock minus host clock
+var have_layout: bool = false
+var my_grip: RemoteGrip
+var holding: int = -1
+var states_received: int = 0
+
+
+func _ready() -> void:
+	name = "HallNet"
+	kinds = Workshop.CATALOG.keys()
+	Session.roster_changed.connect(_roster)
+	if Session.is_client():
+		for body in hall.free_parts.get_children():
+			hall.free_parts.remove_child(body)
+			body.queue_free()
+		hall.rocket.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+		hall.rocket.freeze = true
+		hall.gantry.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+		hall.gantry.freeze = true
+		hall.player.puppet = true
+		my_grip = RemoteGrip.new()
+		add_child(my_grip)
+		hall.player.grip = my_grip
+		hall.show_notice("Connected to %s's hangar" % Session.player_name(1), SetDressing.READY)
+	_roster()
+
+
+func now() -> float:
+	return Time.get_ticks_usec() / 1000000.0
+
+
+# ---------------------------------------------------------------- roster and avatars
+
+
+func _roster() -> void:
+	if not is_inside_tree():
+		return
+	for peer in avatars.keys():
+		if not Session.players.has(peer):
+			_drop_avatar(peer)
+	if Session.is_host():
+		for peer in Session.players:
+			if peer != 1 and not avatars.has(peer):
+				_make_avatar(peer)
+		layout_text = ""            # everybody gets the current design again
+	for peer in tags:
+		tags[peer].text = Session.player_name(peer)
+
+
+func _make_avatar(peer: int) -> CharacterBody3D:
+	var body := Avatar.new()
+	body.hall_mode = true
+	body.active = false
+	if Session.is_host():
+		body.remote = true
+	else:
+		body.puppet = true
+	var grip := RemoteGrip.new()
+	add_child(grip)
+	body.grip = grip
+	body.name = "Chubz_%d" % peer
+	hall.add_child(body)
+	if body.puppet:
+		body.collision_layer = 0
+	body.camera.current = false
+	hall.player.camera.current = true
+	for mesh in body.suit.find_children("*","MeshInstance3D",true,false):
+		mesh.layers = 1
+	body.respawn()
+	body.position.x += 2.0 * (avatars.size() + 1)
+	var tag := Label3D.new()
+	tag.text = Session.player_name(peer)
+	tag.modulate = Session.player_color(peer)
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.font_size = 56
+	tag.pixel_size = .0045
+	tag.outline_size = 12
+	tag.no_depth_test = false
+	tag.position.y = 2.25
+	body.add_child(tag)
+	avatars[peer] = body
+	tags[peer] = tag
+	inputs[peer] = {"dir": Vector2.ZERO, "run": false, "jump": false, "yaw": 0.0, "look": 0.0, "lift": 0.0}
+	return body
+
+
+func _drop_avatar(peer: int) -> void:
+	_release(peer)
+	if avatars.has(peer):
+		var body: Node = avatars[peer]
+		body.grip.queue_free()
+		body.queue_free()
+	avatars.erase(peer)
+	tags.erase(peer)
+	inputs.erase(peer)
+
+
+# ---------------------------------------------------------------- frame loop
+
+
+func _physics_process(delta: float) -> void:
+	if Session.is_host():
+		_host_step(delta)
+
+
+func _process(delta: float) -> void:
+	if not Session.online():
+		return
+	if Session.is_host():
+		clock += delta
+		layout_timer += delta
+		if layout_timer >= LAYOUT_EVERY:
+			layout_timer = 0
+			var text := Workshop.encode()
+			if text != layout_text:
+				layout_text = text
+				Session.send(rpc.bind("layout", text), text.length())
+		state_timer += delta
+		full_timer += delta
+		if state_timer >= 1.0 / STATE_HZ:
+			state_timer = fmod(state_timer, 1.0 / STATE_HZ)
+			_send_state()
+	else:
+		input_timer += delta
+		if input_timer >= 1.0 / INPUT_HZ:
+			input_timer = fmod(input_timer, 1.0 / INPUT_HZ)
+			_send_input()
+		_client_frame(delta)
+
+
+func waiting() -> bool:
+	return hall.get_node_or_null("FlightWait") != null
+
+
+# ---------------------------------------------------------------- host
+
+
+func _host_step(delta: float) -> void:
+	for peer in avatars:
+		var body: CharacterBody3D = avatars[peer]
+		var input: Dictionary = inputs[peer]
+		body.forced_move = input.dir
+		body.forced_run = input.run
+		body.forced_jump = input.jump
+		body.rotation.y = input.yaw
+		body.look_x = input.look
+		body.head.rotation.x = input.look
+	# Crane panel and stair: a client's Q/E counts where its Chubz stands.
+	var crane := 0.0
+	var stair := 0.0
+	for peer in avatars:
+		var lift: float = inputs[peer].lift
+		var at: Vector3 = avatars[peer].position
+		if Vector2(at.x - hall.PANEL.x, at.z - hall.PANEL.z).length() < 3.5:
+			crane = lift
+		elif hall.gantry.carries(at + Vector3(0,.05,0)):
+			stair = lift
+	hall.crane_input = crane
+	hall.gantry_input = stair
+	# Ride the deck like the local player does.
+	if deck >= 0 and hall.gantry.height != deck:
+		for peer in avatars:
+			var body: CharacterBody3D = avatars[peer]
+			if hall.gantry.over_deck(body.global_position + Vector3(0,.1,0)):
+				body.position.y += hall.gantry.height - deck
+	deck = hall.gantry.height
+	_carry(delta)
+
+
+## Everyone holding the same part pulls it toward their own hands. With two
+## holders a heavy part behaves as if it weighed half as much.
+func _carry(dt: float) -> void:
+	var groups := {}
+	for peer in holds.keys():
+		var hold: Dictionary = holds[peer]
+		if not is_instance_valid(hold.body) or hold.body.get_parent() != hall.free_parts:
+			_release(peer)
+			continue
+		if not groups.has(hold.body):
+			groups[hold.body] = []
+		groups[hold.body].append(peer)
+	for body: RigidBody3D in groups:
+		var pullers: Array = []
+		for peer in groups[body]:
+			var hold: Dictionary = holds[peer]
+			pullers.append([avatars[peer].camera, (hold.contacts[0] + hold.contacts[1]) * .5, hold.distance])
+		if hall.carried == body:
+			pullers.append([hall.player.camera, (hall.contacts[0] + hall.contacts[1]) * .5, hall.carry_distance])
+		var share := body.mass / pullers.size()
+		var effort := clampf(sqrt(share / 1500.0), 0, 1)
+		var rate := lerpf(23, 13, effort)
+		var part: RocketPart = Workshop.CATALOG[body.get_meta("id")]
+		var wish := Vector3.ZERO
+		for puller in pullers:
+			var camera: Camera3D = puller[0]
+			var target: Vector3 = camera.global_position - camera.global_basis.z * puller[2] - camera.global_basis.y * .38
+			target -= body.global_basis * puller[1]
+			target.y = maxf(target.y, part.height * hall.K / 2 + .12)
+			wish += HallSession.pull_velocity(target - body.global_position, share)
+		wish /= pullers.size()
+		body.gravity_scale = 0.0
+		body.linear_velocity = body.linear_velocity.lerp(wish, 1 - exp(-rate * dt))
+		if hall.carried != body:
+			var first: Dictionary = holds[groups[body][0]]
+			var yaw := wrapf(avatars[groups[body][0]].rotation.y + first.yaw - body.rotation.y, -PI, PI)
+			body.angular_velocity = Vector3.UP * lerpf(body.angular_velocity.y, clampf(yaw * 10, -6, 6), 1 - exp(-rate * dt))
+
+
+## True while somebody other than the local player still holds `body` (host).
+func held(body: Node3D) -> bool:
+	for peer in holds:
+		if holds[peer].body == body:
+			return true
+	return false
+
+
+func _release(peer: int) -> void:
+	if not holds.has(peer):
+		return
+	var body: RigidBody3D = holds[peer].body
+	holds.erase(peer)
+	if avatars.has(peer):
+		avatars[peer].grip.body = null
+	if not is_instance_valid(body) or body.get_parent() != hall.free_parts:
+		return
+	if held(body) or hall.carried == body:
+		return
+	body.gravity_scale = 1.0
+	var hit := hall.assembly.best_snap(body)
+	if not hit.is_empty():
+		hall.assembly.attach(body, hit)
+
+
+func _net_id(body: Node) -> int:
+	if not body.has_meta("net"):
+		body.set_meta("net", next_id)
+		next_id += 1
+	parts[body.get_meta("net")] = body
+	return body.get_meta("net")
+
+
+func _send_state() -> void:
+	var count := hall.free_parts.get_child_count()
+	var full := full_timer >= FULL_EVERY or count != last_count
+	if full:
+		full_timer = 0
+		last_count = count
+	var ints := PackedInt32Array()
+	var floats := PackedFloat32Array([clock])
+	# players: the host itself, then remote peers
+	var everyone := [[1, hall.player, hall.carried, hall.contacts]]
+	for peer in avatars:
+		var hold: Dictionary = holds.get(peer, {})
+		everyone.append([peer, avatars[peer], hold.get("body"), hold.get("contacts", [Vector3.ZERO, Vector3.ZERO])])
+	ints.append(everyone.size())
+	for item in everyone:
+		var body: CharacterBody3D = item[1]
+		var held_body: Node = item[2]
+		ints.append_array([item[0], body.emotion, _net_id(held_body) if is_instance_valid(held_body) and held_body.get_parent() == hall.free_parts else -1])
+		var p := body.global_position
+		var c: Array = item[3]
+		floats.append_array([p.x, p.y, p.z, body.rotation.y, body.look_x, c[0].x, c[0].y, c[0].z, c[1].x, c[1].y, c[1].z])
+	var r := hall.rocket.global_position
+	var q := hall.rocket.global_basis.get_rotation_quaternion()
+	floats.append_array([1.0 if hall.rocket.visible else 0.0, r.x, r.y, r.z, q.x, q.y, q.z, q.w])
+	var g := hall.gantry.global_position
+	floats.append_array([hall.hook_y, g.x, g.y, g.z, hall.gantry.rotation.y, hall.gantry.height])
+	var listed := []
+	for body: RigidBody3D in hall.free_parts.get_children():
+		if full or not body.sleeping or held(body) or body == hall.carried:
+			listed.append(body)
+	ints.append_array([listed.size(), 1 if full else 0])
+	for body: RigidBody3D in listed:
+		ints.append(_net_id(body))
+		if full:
+			ints.append_array([kinds.find(String(body.get_meta("id"))), int(body.get_meta("flipped")) + 2 * int(body.get_meta("turn"))])
+		var bp := body.global_position
+		var bq := body.global_basis.get_rotation_quaternion()
+		floats.append_array([bp.x, bp.y, bp.z, bq.x, bq.y, bq.z, bq.w])
+	Session.send(rpc.bind("state", ints, floats), (ints.size() + floats.size()) * 4)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func input(dir: Vector2, run: bool, jump: bool, yaw: float, look: float, lift: float) -> void:
+	var peer := multiplayer.get_remote_sender_id()
+	if not Session.is_host() or not inputs.has(peer):
+		return
+	inputs[peer] = {"dir": dir.limit_length(1.0), "run": run, "jump": jump, "yaw": yaw,
+		"look": clampf(look, -1.45, 1.45), "lift": clampf(lift, -1, 1)}
+
+
+@rpc("any_peer", "reliable")
+func act(kind: String, args: Array) -> void:
+	var peer := multiplayer.get_remote_sender_id()
+	if not Session.is_host() or not avatars.has(peer):
+		return
+	var body: CharacterBody3D = avatars[peer]
+	match kind:
+		"grab":
+			var part: RigidBody3D = parts.get(int(args[0]))
+			if not is_instance_valid(part) or part.get_parent() != hall.free_parts:
+				return
+			var point: Vector3 = part.to_global(args[1])
+			if body.camera.global_position.distance_to(point) > hall.REACH + 2.0 + GRAB_SLACK:
+				return
+			_release(peer)
+			var side: Vector3 = part.global_basis.inverse() * body.camera.global_basis.x
+			holds[peer] = {"body": part, "contacts": [args[1] + side * .18, args[1] - side * .18],
+				"distance": clampf(body.camera.global_position.distance_to(point), 1.15, hall.REACH + 3.0),
+				"yaw": part.rotation.y - body.rotation.y}
+			part.collision_mask = hall.FLOOR_LAYER | hall.FREE_LAYER | hall.ATTACHED_LAYER | hall.GANTRY_LAYER | hall.RAIL_LAYER | 8
+			body.grip.body = part
+			body.grip.contacts = holds[peer].contacts
+		"release":
+			_release(peer)
+		"wheel":
+			if holds.has(peer):
+				holds[peer].distance = clampf(holds[peer].distance + .8 * signf(args[0]), 1.15, hall.REACH + 3.0)
+		"turn", "flip":
+			if holds.has(peer):
+				var part: RigidBody3D = holds[peer].body
+				if kind == "flip":
+					part.set_meta("flipped", not part.get_meta("flipped"))
+					part.get_child(0).rotation.x = PI if part.get_meta("flipped") else 0.0
+				else:
+					part.set_meta("turn", fposmod(part.get_meta("turn") + 1.0, 4.0))
+					part.rotation.y += PI / 2
+					holds[peer].yaw += PI / 2
+				full_timer = FULL_EVERY
+		"detach":
+			var uid := int(args[0])
+			var index := hall.assembly.index_of(uid)
+			if index >= 0 and hall.assembly.is_leaf(uid):
+				hall.assembly.detach(uid)
+		"emote":
+			body.emote(clampi(int(args[0]), 1, 4))
+
+
+## Host never forwards; a client asks the host to detach (RMB hold finished).
+func forward_detach(uid: int) -> bool:
+	if not Session.is_client():
+		return false
+	Session.send(rpc_id.bind(1, "act", "detach", [uid]))
+	return true
+
+
+# ---------------------------------------------------------------- client
+
+
+@rpc("authority", "reliable")
+func layout(text: String) -> void:
+	if not Workshop.decode(text):
+		return
+	hall.selected = -1
+	hall.assembly.rebuild(false)
+	hall.rocket.freeze = true
+	for body in hall.free_parts.get_children():
+		if not body.has_meta("net"):
+			hall.free_parts.remove_child(body)
+			body.queue_free()
+	have_layout = true
+
+
+@rpc("authority", "unreliable_ordered")
+func state(ints: PackedInt32Array, floats: PackedFloat32Array) -> void:
+	if not Session.is_client():
+		return
+	states_received += 1
+	var t := floats[0]
+	var local := now()
+	offset = minf(offset, local - t) if offset != INF else local - t
+	var i := 0
+	var f := 1
+	var players: int = ints[i]
+	i += 1
+	var seen := {}
+	for n in players:
+		var peer: int = ints[i]
+		var emotion: int = ints[i + 1]
+		var held_id: int = ints[i + 2]
+		i += P_INTS
+		var values := floats.slice(f, f + P_FLOATS)
+		f += P_FLOATS
+		seen[peer] = true
+		var body: CharacterBody3D = hall.player if peer == Session.me() else avatars.get(peer)
+		if body == null:
+			body = _make_avatar(peer)
+		if peer != Session.me():
+			body.emotion = emotion
+			body.mood_time = 1.0 if emotion else 0.0
+		var grip: RemoteGrip = body.grip
+		grip.body = parts.get(held_id) if held_id >= 0 else null
+		grip.contacts = [Vector3(values[5], values[6], values[7]), Vector3(values[8], values[9], values[10])]
+		if peer == Session.me():
+			holding = held_id
+		_push("p%d" % peer, [t, Vector3(values[0], values[1], values[2]), values[3], values[4]])
+	for peer in avatars.keys():
+		if not seen.has(peer):
+			_drop_avatar(peer)
+	var rocket := floats.slice(f, f + ROCKET_FLOATS)
+	f += ROCKET_FLOATS
+	hall.rocket.visible = rocket[0] > .5 and hall.hanging
+	_push("rocket", [t, Vector3(rocket[1], rocket[2], rocket[3]), Quaternion(rocket[4], rocket[5], rocket[6], rocket[7]).normalized()])
+	var stage := floats.slice(f, f + STAGE_FLOATS)
+	f += STAGE_FLOATS
+	_push("stage", [t, stage[0], Vector3(stage[1], stage[2], stage[3]), stage[4], stage[5]])
+	var listed: int = ints[i]
+	var full: bool = ints[i + 1] == 1
+	i += 2
+	var present := {}
+	for n in listed:
+		var id: int = ints[i]
+		i += 1
+		var kind := -1
+		var flags := 0
+		if full:
+			kind = ints[i]
+			flags = ints[i + 1]
+			i += 2
+		present[id] = true
+		var body: RigidBody3D = parts.get(id)
+		if body == null and full and kind >= 0 and kind < kinds.size():
+			body = hall.assembly.spawn_part(String(kinds[kind]), Vector3.ZERO)
+			body.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+			body.freeze = true
+			body.set_meta("net", id)
+			parts[id] = body
+		if body == null:
+			f += 7
+			continue
+		if full:
+			var flipped := flags & 1 == 1
+			body.set_meta("flipped", flipped)
+			body.set_meta("turn", float(flags >> 1))
+			body.get_child(0).rotation.x = PI if flipped else 0.0
+		_push("f%d" % id, [t, Vector3(floats[f], floats[f + 1], floats[f + 2]), Quaternion(floats[f + 3], floats[f + 4], floats[f + 5], floats[f + 6]).normalized()])
+		f += 7
+	if full:
+		for id in parts.keys():
+			if not present.has(id):
+				var body: Node = parts[id]
+				parts.erase(id)
+				history.erase("f%d" % id)
+				if is_instance_valid(body):
+					body.queue_free()
+
+
+func _push(key: String, sample: Array) -> void:
+	if not history.has(key):
+		history[key] = []
+	var list: Array = history[key]
+	if not list.is_empty() and list.back()[0] >= sample[0]:
+		return
+	list.append(sample)
+	if list.size() > HISTORY:
+		list.pop_front()
+
+
+## [a, b, weight] around host time t; a == b when t is outside the samples.
+func _around(key: String, t: float) -> Array:
+	var list: Array = history.get(key, [])
+	if list.is_empty():
+		return []
+	if t <= list[0][0]:
+		return [list[0], list[0], 0.0]
+	for k in range(list.size() - 1, -1, -1):
+		if list[k][0] <= t:
+			if k == list.size() - 1:
+				return [list[k], list[k], 0.0]
+			var a: Array = list[k]
+			var b: Array = list[k + 1]
+			return [a, b, (t - a[0]) / maxf(b[0] - a[0], .0001)]
+	return [list[0], list[0], 0.0]
+
+
+func _client_frame(delta: float) -> void:
+	if offset == INF:
+		return
+	offset += delta * .01           # creep back if one early packet set it too low
+	var t := now() - offset - DELAY
+	for key in history.keys():
+		var pair := _around(key, t)
+		if pair.is_empty():
+			continue
+		var a: Array = pair[0]
+		var b: Array = pair[1]
+		var w: float = pair[2]
+		if key.begins_with("p"):
+			var peer := int(key.substr(1))
+			var body: CharacterBody3D = hall.player if peer == Session.me() else avatars.get(peer)
+			if body == null:
+				continue
+			var pos: Vector3 = a[1].lerp(b[1], w)
+			body.velocity = (pos - body.position) / maxf(delta, .001)
+			body.position = pos
+			if peer != Session.me():
+				body.rotation.y = lerp_angle(a[2], b[2], w)
+				body.look_x = lerpf(a[3], b[3], w)
+				body.head.rotation.x = body.look_x
+		elif key == "rocket":
+			hall.rocket.global_transform = Transform3D(Basis(a[2].slerp(b[2], w)), a[1].lerp(b[1], w))
+		elif key == "stage":
+			hall.hook_y = lerpf(a[1], b[1], w)
+			hall.hook_goal = hall.hook_y
+			hall.hook.position = Vector3(0, hall.hook_y, 0)
+			hall.gantry.global_position = a[2].lerp(b[2], w)
+			hall.gantry.rotation.y = lerp_angle(a[3], b[3], w)
+			var height: float = lerpf(a[4], b[4], w)
+			if absf(height - hall.gantry.height) > .001:
+				hall.gantry.set_height(height)
+		else:
+			var body: RigidBody3D = parts.get(int(key.substr(1)))
+			if body:
+				body.global_transform = Transform3D(Basis(a[2].slerp(b[2], w)), a[1].lerp(b[1], w))
+	if holding >= 0 and parts.has(holding):
+		var what: String = Workshop.CATALOG[parts[holding].get_meta("id")].title
+		var helpers := 0
+		for peer in avatars:
+			if avatars[peer].grip.body == parts[holding]:
+				helpers += 1
+		hall.target_label.text = "%s   %s   R turn / T flip / wheel distance" % [what, "carrying together" if helpers else "release to attach"]
+
+
+func _send_input() -> void:
+	var player := hall.player
+	var free := player.active and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not waiting()
+	var dir := player.direction() if free or player.forced_move != Vector2.ZERO else Vector2.ZERO
+	var run := free and Input.is_physical_key_pressed(KEY_SHIFT)
+	var jump := free and Input.is_physical_key_pressed(KEY_SPACE)
+	var lift := 0.0
+	if free:
+		lift = float(Input.is_physical_key_pressed(KEY_E)) - float(Input.is_physical_key_pressed(KEY_Q))
+	Session.send(rpc_id.bind(1, "input", dir, run, jump, player.rotation.y, player.look_x, lift), 40)
+
+
+## Client input that the host must decide. Returns true when consumed.
+func client_event(event: InputEvent) -> bool:
+	if not Session.is_client():
+		return false
+	if waiting():
+		return true
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_E:
+				if hall.orders.nearby() or hall.console_panel.near_console():
+					hall.show_notice("Only %s can use the terminals in online play" % Session.player_name(1), SetDressing.WARNING)
+					return true
+				return false
+			KEY_N:
+				hall.show_notice("Only %s can change the rocket's legs" % Session.player_name(1), SetDressing.WARNING)
+				return true
+			KEY_R, KEY_T:
+				if holding >= 0:
+					send_act("flip" if event.keycode == KEY_T else "turn", [])
+				return true
+			KEY_1, KEY_2, KEY_3, KEY_4:
+				send_act("emote", [event.keycode - KEY_1 + 1])
+				return false
+	if event is InputEventMouseButton and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		match event.button_index:
+			MOUSE_BUTTON_LEFT:
+				if event.pressed:
+					grab_aimed()
+				else:
+					send_act("release", [])
+				return true
+			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
+				if event.pressed and holding >= 0:
+					send_act("wheel", [1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -1])
+				return true
+	return false
+
+
+func grab_aimed() -> bool:
+	var hit: Dictionary = hall.player.ray(hall.FREE_LAYER, hall.REACH + 2.0)
+	if hit.is_empty() or not hit.collider.has_meta("net"):
+		return false
+	var body: Node3D = hit.collider
+	send_act("grab", [body.get_meta("net"), body.to_local(hit.position)])
+	return true
+
+
+func send_act(kind: String, args: Array) -> void:
+	Session.send(rpc_id.bind(1, "act", kind, args), 32)

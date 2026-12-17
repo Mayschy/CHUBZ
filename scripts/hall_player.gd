@@ -37,6 +37,11 @@ var ladder_cooldown: float = 0.0
 var look_x: float = 0.0
 var forced_move: Vector2 = Vector2.ZERO   # test hook: replaces keyboard input when non-zero
 var forced_jump: bool = false
+var forced_run: bool = false
+## Online only. `remote`: a host-side body driven by a client's forced_* input.
+## `puppet`: a client-side body placed by host state, never simulated locally.
+var remote: bool = false
+var puppet: bool = false
 
 
 func _ready() -> void:
@@ -130,7 +135,7 @@ func _process(dt: float) -> void:
 	if mood_time<=0: emotion = 0
 	var level := level_basis().transposed()*velocity
 	var speed := Vector2(level.x,level.z).length()
-	var step := minf(1,speed/WALK) if is_on_floor() else minf(1,absf(level.y)*.5) if climbing else 0.0
+	var step := minf(1,speed/WALK) if is_on_floor() or puppet else minf(1,absf(level.y)*.5) if climbing else 0.0
 	if swimming:
 		step = clampf(speed*.35,.25,1.0)
 	phase = fmod(phase+dt*(6+speed*1.12),TAU)
@@ -238,7 +243,7 @@ func direction() -> Vector2:
 
 # Measure in the local frame so the same rungs work at both workshop and pad scale.
 func reachable_ladder() -> Node3D:
-	if ladder_cooldown>0 or not active: return null
+	if ladder_cooldown>0 or not (active or remote): return null
 	var torso := global_position+global_basis.y*.86
 	for rail in get_tree().get_nodes_in_group("chubz_ladder"):
 		if not rail.is_inside_tree() or not rail.is_visible_in_tree(): continue
@@ -265,6 +270,8 @@ func slide(level: Basis) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if puppet:
+		return
 	var level := level_basis()
 	velocity = level.transposed()*velocity
 	_move(delta,level)
@@ -275,7 +282,7 @@ func _move(delta: float, level: Basis) -> void:
 	var d := direction()
 	var unit := 1.0 if hall_mode else .5
 	ladder_cooldown = maxf(0,ladder_cooldown-delta)
-	var jump := active and (Input.is_physical_key_pressed(KEY_SPACE) or forced_jump)
+	var jump := active and (Input.is_physical_key_pressed(KEY_SPACE) or forced_jump) or remote and forced_jump
 	var rail := reachable_ladder() if climbing or d.y!=0 else null
 	var depth: float = Terrain.SEA-lake_world.altitude(global_position) if lake_world else 0.0
 	swimming = depth>FLOAT_DEPTH-.04 and (not is_on_floor() or depth>FLOAT_DEPTH)
@@ -295,7 +302,7 @@ func _move(delta: float, level: Basis) -> void:
 		climbing = false
 		ladder_cooldown = .28
 		if jump: velocity = level.transposed()*global_basis.z*3.0+Vector3.UP*JUMP*unit
-	var run := active and Input.is_physical_key_pressed(KEY_SHIFT)
+	var run := active and Input.is_physical_key_pressed(KEY_SHIFT) or remote and forced_run
 	var wish := (transform.basis * Vector3(d.x,0,d.y)) * (RUN if run else WALK)
 	var flat := Vector2(velocity.x,velocity.z)
 	var goal := Vector2(wish.x,wish.z)
@@ -312,7 +319,7 @@ func _move(delta: float, level: Basis) -> void:
 		velocity.y = lerpf(maxf(velocity.y,-.75),target,1.0-exp(-14.0*delta))
 	elif is_on_floor():
 		velocity.y = 0.0
-		if active and (Input.is_physical_key_pressed(KEY_SPACE) or forced_jump):
+		if jump:
 			velocity.y = JUMP*unit
 	else:
 		velocity.y = maxf(velocity.y - GRAVITY * unit * delta,-45.0)

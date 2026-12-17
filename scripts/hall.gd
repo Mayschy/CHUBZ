@@ -82,6 +82,8 @@ var cross: Control
 var help_box: VBoxContainer
 var tests: bool = false
 var hanging: bool = false
+## Online play only (scripts/net/hall_net.gd); null in Solo.
+var net: Node = null
 
 var grip := preload("res://scripts/hall_grip.gd").new()
 var crane := preload("res://scripts/hall_crane.gd").new()
@@ -146,6 +148,10 @@ func _ready() -> void:
 	console_panel.build_console_ui()
 	add_child(orders)
 	capture()
+	if Session.online():
+		net = preload("res://scripts/net/hall_net.gd").new()
+		net.hall = self
+		add_child(net)
 
 
 # ---------------------------------------------------------------- world
@@ -335,6 +341,9 @@ func capture() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if net and net.client_event(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_ESCAPE and console_open:
 			console_panel.close_console()
@@ -401,7 +410,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
-	if Navigation.page == "" and not console_open and not tests and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	if Navigation.page == "" and not console_open and not tests and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not (net and net.waiting()):
 		capture()
 	crane.update_cables()
 	message_time = maxf(message_time - delta,0.0)

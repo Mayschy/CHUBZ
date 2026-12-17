@@ -301,6 +301,8 @@ func attach(body: RigidBody3D,hit: Dictionary) -> void:
 
 
 func detach(uid: int) -> bool:
+	if hall.net and hall.net.forward_detach(uid):
+		return true
 	var index := index_of(uid)
 	if index < 0:
 		return false
