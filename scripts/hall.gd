@@ -65,6 +65,13 @@ var carried: RigidBody3D
 var carry_distance := 2.3
 var contacts := [Vector3.ZERO,Vector3.ZERO]
 var grip_yaw := 0.0
+const TOSS_TIME := .48
+var toss := 0.0
+var toss_flip := false
+var caught := false
+var pending_turn := 0
+var release_points := []
+var grip_centre := Vector3.ZERO
 var snap_hit := {}
 var snap_blocked := ""
 var towing := false
@@ -73,6 +80,7 @@ var hold_uid := -1
 var hold_time := 0.0
 var hold_ready := false
 var console_open := false
+var orders = preload("res://scripts/hall_orders.gd").new()
 var display: Label3D
 var readout: Label3D
 var switches: Array[MeshInstance3D] = []
@@ -136,6 +144,7 @@ func _ready() -> void:
 	add_child(preload("res://scripts/hall_mirror.gd").new())
 	build_hud()
 	build_console_ui()
+	add_child(orders)
 	capture()
 
 
@@ -569,7 +578,7 @@ func rebuild(reset := false) -> void:
 		var local := local_of(entry)
 		var holder := Node3D.new()
 		holder.position = local
-		holder.rotation.y = entry.turn * PI / 2
+		holder.basis = RocketPart.orientation(entry)
 		holder.set_meta("uid",entry.uid)
 		var model := part.model.instantiate() as Node3D
 		model.scale = Vector3.ONE * K
@@ -579,7 +588,7 @@ func rebuild(reset := false) -> void:
 		var collider := CollisionShape3D.new()
 		collider.shape = shape_for(entry.id)
 		collider.position = local
-		collider.rotation.y = entry.turn * PI / 2
+		collider.basis = holder.basis
 		collider.set_meta("uid",entry.uid)
 		rocket.add_child(collider)
 		var wet := part.dry_mass + part.propellant
@@ -681,6 +690,8 @@ func spawn_part(id: String,base: Vector3) -> RigidBody3D:
 	body.continuous_cd = true
 	body.set_meta("id",id)
 	body.set_meta("home",base)
+	body.set_meta("flipped",false)
+	body.set_meta("turn",0.0)
 	var model := part.model.instantiate()
 	model.scale = Vector3.ONE * K
 	body.add_child(model)
@@ -729,7 +740,68 @@ func surface_contacts(body: Node3D, hit: Vector3) -> Array:
 	return [body.to_local(support),body.to_local(points[0])]
 
 func hand_point(index: int) -> Vector3:
-	return (carried if carried else gantry).to_global(contacts[index])
+	var point: Vector3 = (carried if carried else gantry).to_global(contacts[index])
+	if toss <= 0: return point
+	var t := toss/TOSS_TIME
+	var spread := sin(PI*t)
+	var palm: Vector3 = player.camera.to_global(Vector3((1-2*index)*(.34+.31*spread),-.38-.23*spread,-1.03))
+	if t<.5:
+		return release_points[index].lerp(palm,smoothstep(.04,.37,t))
+	if caught: point.y += carried.get_child(0).position.y
+	return palm.lerp(point,smoothstep(.76,1.,t))
+
+
+func start_toss(flip: bool) -> void:
+	if not carried: return
+	if toss>0:
+		pending_turn = 2 if flip else 1
+		return
+	release_points = [hand_point(0),hand_point(1)]
+	grip_centre = (contacts[0]+contacts[1])*.5
+	toss_flip = flip
+	caught = false
+	toss = .0001
+	ghost.visible = false
+	snap_hit = {}
+
+
+func finish_turn() -> void:
+	if caught: return
+	caught = true
+	if toss_flip:
+		carried.set_meta("flipped",not carried.get_meta("flipped"))
+	else:
+		carried.set_meta("turn",fposmod(carried.get_meta("turn")+1.,4.))
+		grip_yaw += PI/2
+		carried.rotation.y += PI/2
+	var model: Node3D = carried.get_child(0)
+	model.rotation = Vector3(PI if carried.get_meta("flipped") else 0.,0,0)
+	model.position = Vector3.ZERO
+
+
+func toss_step(dt: float) -> void:
+	toss = minf(toss+dt,TOSS_TIME)
+	var t := toss/TOSS_TIME
+	var model: Node3D = carried.get_child(0)
+	if not caught:
+		var spin := smoothstep(.16,.76,t)
+		var pitch := PI if carried.get_meta("flipped") else 0.
+		model.rotation = Vector3(pitch+PI*spin if toss_flip else pitch,0. if toss_flip else PI*.5*spin,0.)
+		if t>=.76:
+			finish_turn()
+			# Recast from the player's side after rotation, avoiding crossed arms.
+			var aim := carried.global_position
+			aim.y += grip_centre.y
+			contacts = surface_contacts(carried,aim)
+			grip_centre = (contacts[0]+contacts[1])*.5
+	model.position.y = .76*4*t*(1.-t)-.15*sin(PI*minf(1.,t/.22))
+	if t>=1.:
+		toss = 0.
+		model.position = Vector3.ZERO
+		if pending_turn:
+			var flip := pending_turn==2
+			pending_turn = 0
+			start_toss(flip)
 
 func begin_carry(body: RigidBody3D,hit := Vector3.INF) -> void:
 	if carried:
@@ -745,6 +817,11 @@ func begin_carry(body: RigidBody3D,hit := Vector3.INF) -> void:
 func end_carry() -> void:
 	if not carried:
 		return
+	if toss>0:
+		finish_turn()
+		carried.get_child(0).position = Vector3.ZERO
+		toss = 0.
+		pending_turn = 0
 	var body := carried
 	carried = null
 	ghost.visible = false
@@ -764,10 +841,12 @@ func hook_slot() -> Vector3:
 func best_snap(body: Node3D) -> Dictionary:
 	var id: String = body.get_meta("id")
 	var part: RocketPart = Workshop.CATALOG[id]
+	var flipped: bool = body.get_meta("flipped",false)
+	var rotation_step: float = body.get_meta("turn",0.)
 	snap_blocked = ""
 	if not hanging:
 		if id == "capsule" and body.global_position.distance_to(hook_slot()) < SNAP * 1.5:
-			return {"hook":true,"pos":Vector3.ZERO,"turn":0.0}
+			return {"hook":true,"pos":Vector3.ZERO,"turn":rotation_step,"flipped":flipped}
 		if id != "capsule" and body.global_position.distance_to(hook_slot()) < SNAP * 1.5:
 			snap_blocked = "Hang a capsule on the hook first"
 		return {}
@@ -776,18 +855,21 @@ func best_snap(body: Node3D) -> Dictionary:
 	var best := {}
 	var best_distance := SNAP / K
 	var fixed := Workshop.ports(Workshop.layout)
-	var turns := [0.0]
+	var turns := [rotation_step]
 	if id in RADIAL:
 		turns = []
-		for k in 12:
-			turns.append(k / 3.0)
+		fixed = fixed.filter(func(socket): return socket.kind=="mount")
+		for k in RocketPart.RAIL_COUNT:
+			turns.append(k * 4.0 / RocketPart.RAIL_COUNT)
 	for turn in turns:
-		var entry := {"id":id,"pos":Vector3.ZERO,"turn":turn,"uid":-99,"limit":100,"stage":0,"stop":-1}
+		var entry := {"id":id,"pos":Vector3.ZERO,"turn":turn,"flipped":flipped,"uid":-99,"limit":100,"stage":0,"stop":-1}
 		for port in part.sockets(entry):
+			# The outward clamp must stay available for the booster.
+			if port.kind=="clamp": continue
 			for f in fixed:
 				if f.occupied or not RocketPart.compatible(f,port):
 					continue
-				var pos: Vector3 = f.pos - port.pos
+				var pos := RocketPart.align(f,port,here)
 				var distance := pos.distance_to(here)
 				if distance >= best_distance:
 					continue
@@ -800,7 +882,9 @@ func best_snap(body: Node3D) -> Dictionary:
 					snap_blocked = "No room under the rocket: raise the crane (panel, E)"
 					continue
 				best_distance = distance
-				best = {"pos":pos,"turn":turn}
+				best = {"pos":pos,"turn":turn,"flipped":flipped}
+				if f.kind=="mount":
+					best.offset = pos.y-f.pos.y
 	if not best.is_empty():
 		snap_blocked = ""
 	return best
@@ -816,6 +900,7 @@ func overlaps(test: Dictionary) -> bool:
 func attach(body: RigidBody3D,hit: Dictionary) -> void:
 	var id: String = body.get_meta("id")
 	var row := Workshop.item(id,hit.pos,hit.turn)
+	if hit.get("flipped",false): row.flipped = true
 	if Workshop.stages < 256 and Workshop.part(row).action() in ["Split","Arm"]:
 		row.stage = Workshop.stages
 		Workshop.stages += 1
@@ -844,6 +929,10 @@ func detach(uid: int) -> bool:
 	var body := spawn_part(String(row.id),Vector3(world.origin.x,0,world.origin.z))
 	body.global_position = world.origin + Vector3(0,.3,0)
 	body.rotation.y = world.basis.get_euler().y
+	body.set_meta("turn",row.turn)
+	if row.get("flipped",false):
+		body.set_meta("flipped",true)
+		body.get_child(0).rotation.x = PI
 	body.linear_velocity = Vector3(0,1.0,0)
 	show_notice("%s detached" % part.title,Color("#ffc574"))
 	return true
@@ -863,12 +952,14 @@ func carry_step(dt: float) -> void:
 	var rate := lerpf(23,13,effort)
 	var spin := lerpf(carried.angular_velocity.y,clampf(yaw*10,-6,6),1-exp(-rate*dt))
 	carried.angular_velocity = Vector3.UP*spin
-	var centre: Vector3 = (contacts[0]+contacts[1])*.5
+	if toss>0: toss_step(dt)
+	var centre: Vector3 = grip_centre if toss>0 else (contacts[0]+contacts[1])*.5
 	var target := camera.global_position-camera.global_basis.z*carry_distance-camera.global_basis.y*.38
 	target -= carried.global_basis*centre
 	target.y = maxf(target.y,part.height*K/2+.12)
 	var wish := pull_velocity(target-carried.global_position,carried.mass)
 	carried.linear_velocity = carried.linear_velocity.lerp(wish,1-exp(-rate*dt))
+	if toss>0: return
 	snap_hit = best_snap(carried)
 	ghost.visible = false
 	if not snap_hit.is_empty():
@@ -876,19 +967,21 @@ func carry_step(dt: float) -> void:
 
 
 func show_ghost(id: String,hit: Dictionary) -> void:
-	for child in ghost.get_children():
-		ghost.remove_child(child)
-		child.queue_free()
-	var model := Workshop.CATALOG[id].model.instantiate() as Node3D
-	model.scale = Vector3.ONE * K
-	ghost.add_child(model)
-	for mesh in model.find_children("*","MeshInstance3D",true,false):
-		mesh.material_overlay = ghost_good
-		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if ghost.get_meta("preview_id","") != id:
+		ghost.set_meta("preview_id",id)
+		for child in ghost.get_children():
+			ghost.remove_child(child)
+			child.queue_free()
+		var model := Workshop.CATALOG[id].model.instantiate() as Node3D
+		model.scale = Vector3.ONE * K
+		ghost.add_child(model)
+		for mesh in model.find_children("*","MeshInstance3D",true,false):
+			mesh.material_overlay = ghost_good
+			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if hit.has("hook"):
-		ghost.global_transform = Transform3D(Basis(),hook_slot())
+		ghost.global_transform = Transform3D(RocketPart.orientation(hit),hook_slot())
 	else:
-		var local := Transform3D(Basis(Vector3.UP,hit.turn * PI / 2),(hit.pos - capsule().pos) * K)
+		var local := Transform3D(RocketPart.orientation(hit),(hit.pos - capsule().pos) * K)
 		ghost.global_transform = rocket.global_transform * local
 	ghost.visible = true
 
@@ -987,13 +1080,16 @@ func _input(event: InputEvent) -> void:
 		if event.keycode == KEY_ESCAPE and console_open:
 			close_console()
 			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_E and not console_open and orders.nearby():
+			orders.open()
+			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_E and not console_open and near_console() and not on_gantry():
 			open_console()
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_L and not console_open:
 			Workshop.toggle_lights()
-		elif event.keycode == KEY_R and carried:
-			grip_yaw += PI / 2
+		elif event.keycode in [KEY_R,KEY_T] and carried and player.active:
+			start_toss(event.keycode==KEY_T)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1096,7 +1192,9 @@ func _process(delta: float) -> void:
 	notice.modulate.a = clampf(message_time,0.0,1.0)
 	var line := ""
 	if not console_open:
-		if near_console() and not on_gantry():
+		if orders.nearby():
+			line = "E  order parts"
+		elif near_console() and not on_gantry():
 			line = "E  open the console"
 		elif near_panel():
 			line = "CRANE   hold Q lower  /  E raise     hook %.1f m" % hook_y
@@ -1118,14 +1216,18 @@ func _process(delta: float) -> void:
 				text = "%s   (hold LMB to grab)" % Workshop.CATALOG[hit.collider.get_meta("id")].title
 	if carried:
 		var what: String = Workshop.CATALOG[carried.get_meta("id")].title
-		if not snap_hit.is_empty():
+		if toss>0:
+			text = "Catch!" if caught else "Heads up!"
+		elif not snap_hit.is_empty():
 			text = "%s   release to %s" % [what,"hook it" if snap_hit.has("hook") else "attach"]
+			if snap_hit.has("offset"):
+				text = "%s   %03d°    %+.2f m from tank centre    Release to attach" % [what,roundi(snap_hit.turn*90),snap_hit.offset]
 		elif snap_blocked != "":
 			text = "%s   %s" % [what,snap_blocked]
 		elif not hanging:
 			text = "%s   %s" % [what,"bring it under the crane hook" if carried.get_meta("id") == "capsule" else "hook a capsule first"]
 		else:
-			text = "%s   bring it close to a free socket   R rotate, wheel distance" % what
+			text = "%s   bring it close to a free socket   R turn / T flip / wheel distance" % what
 	target_label.text = text
 	cross.visible = not console_open
 	help_box.visible = not console_open
@@ -1180,7 +1282,7 @@ func build_hud() -> void:
 	help_box = VBoxContainer.new()
 	help_box.position = Vector2(24,1040)
 	root.add_child(help_box)
-	var help := SetDressing.label(help_box,"WASD move   Shift run   Space jump   LMB hold: grab / pull stair   Wheel: distance   RMB hold: detach   Q/E: crane or stair   E: console   1-4: emotions   Esc: menu",20)
+	var help := SetDressing.label(help_box,"WASD move   Shift run   Space jump   LMB hold: grab / pull stair   R turn  T flip  Wheel: distance   RMB hold: detach   Q/E: crane or stair   E: terminals   1-4: emotions   Esc: menu",20)
 	help.add_theme_color_override("font_outline_color",Color.BLACK)
 	help.add_theme_constant_override("outline_size",5)
 
@@ -1222,6 +1324,7 @@ func open_console() -> void:
 
 
 func close_console() -> void:
+	orders.hide_ui()
 	console_open = false
 	for canvas in console_ui:
 		canvas.visible = false
@@ -1245,7 +1348,7 @@ func refresh() -> void:
 		fuel += part.propellant
 		thrust += part.thrust * entry.limit / 100.0
 		if entry.stage == 0:
-			liftoff += part.thrust * entry.limit / 100.0
+			liftoff += part.thrust * entry.limit / 100.0 * (-1 if entry.get("flipped",false) else 1)
 	var twr := liftoff / (mass * RocketForces.STANDARD_GRAVITY) if fuel else 0.0
 	display.text = "%02d PARTS      %d kg      TWR %.2f" % [Workshop.layout.size(),mass,twr]
 	info.text = "%s\nMass   %.0f kg    Fuel   %.0f kg\nTotal   %.1f kN    Pad TWR   %.2f\nParts on crane   %d    Hook   %.1f m" % [
