@@ -1,0 +1,817 @@
+extends SceneTree
+## v0.0.14 online co-op flight checks with real ENet processes on 127.0.0.1.
+## Started by tools/run_net_flight_checks.sh / .ps1, one process per role:
+##   godot --headless --path . --script res://tools/check_net_flight.gd -- --role host --port 7850 --players 2
+##   ... --role client --name Alfa --port 7850            (and Bravo for --players 3)
+## Scenarios (V014_CONTRACT.md, section E):
+##   1 crew pod layout: everybody follows to the pad, host pilot, clients passengers, crew panel
+##   2 ascent: clients see the rocket where the host has it (planet coordinates, < 1 m)
+##   3 passengers have no controls (Space / Ctrl / A), M map is local
+##   4 emote 3 from Alfa reaches the host's crew panel
+##   5 landing, both walk outside, avatar positions, pilot seat change, client pilot lifts off
+##   6 no crew pod: clients are spectators with the banner and still see the rocket
+##   7 host leaves mid-flight: clients return to the menu with a message
+## An API that has not landed yet prints "[role] SKIP ..." instead of crashing.
+## Never name autoloads or class_names here (compiles game scripts before autoloads exist).
+
+const Probe := preload("res://tools/net_probe.gd")
+const FLIGHT_NET := "res://scripts/net/flight_net.gd"
+const MATCH_M := 1.0         # client copy vs host trajectory, metres
+const AVATAR_M := .5
+const WATCHDOG_S := 280.0
+
+var failures := 0
+var passes := 0
+var skips := 0
+var role := ""
+var port := 7850
+var players_wanted := 2
+var probe: Node
+var session: Node
+var nav: Node
+var workshop: Node
+var done := false
+
+# host: rocket history [unix_s, x, y, z (planet, float64), altitude, speed]
+var history: Array = []
+var recording := false
+# client: rocket samples [unix_s, x, y, z, telemetry altitude]
+var samples: Array = []
+var sampling := false
+var last_sample := 0.0
+var expecting_exit := false
+
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	var value := func(flag: String, fallback: String) -> String:
+		var i := args.find(flag)
+		return args[i+1] if i >= 0 and i+1 < args.size() else fallback
+	role = value.call("--role", "host")
+	port = int(value.call("--port", "7850"))
+	players_wanted = clampi(int(value.call("--players", "2")), 2, 3)
+	session = root.get_node("Session")
+	nav = root.get_node("Navigation")
+	workshop = root.get_node("Workshop")
+	probe = Probe.new()
+	probe.name = "NetProbe"
+	root.add_child(probe)
+	var late := LateSampler.new()
+	late.name = "NetFlightSampler"
+	late.tick = sample_rocket
+	root.add_child(late)
+	create_timer(WATCHDOG_S, true, false, true).timeout.connect(func():
+		if not done:
+			check(false, "Watchdog: scenario did not finish in %.0f s" % WATCHDOG_S)
+			finish())
+	run.call_deferred()
+
+
+func check(ok: bool, test: String) -> bool:
+	print("[%s] %s %s" % [role, "PASS" if ok else "FAIL", test])
+	if ok:
+		passes += 1
+	else:
+		failures += 1
+	return ok
+
+
+func skip(test: String, why: String) -> void:
+	skips += 1
+	print("[%s] SKIP %s (%s)" % [role, test, why])
+
+
+func finish() -> void:
+	if done:
+		return
+	done = true
+	print("[%s] Failures: %d  Passes: %d  Skips: %d" % [role, failures, passes, skips])
+	quit(1 if failures else 0)
+
+
+func seconds(time: float) -> void:
+	await create_timer(time, true, false, true).timeout
+
+
+## Waits for `condition` up to `limit` seconds; true when it came true.
+func until(condition: Callable, limit: float) -> bool:
+	var end := Time.get_ticks_msec() + int(limit * 1000)
+	while Time.get_ticks_msec() < end:
+		if condition.call():
+			return true
+		await process_frame
+	return condition.call()
+
+
+func now() -> float:
+	return Time.get_unix_time_from_system()
+
+
+func hall() -> Node:
+	return current_scene if current_scene and current_scene.scene_file_path == nav.HALL else null
+
+
+## The launch scene (FlightSession), untyped on purpose.
+func flight() -> Node:
+	return current_scene if current_scene and current_scene.scene_file_path == nav.PAD else null
+
+
+func run() -> void:
+	match role:
+		"host": await host_run()
+		"client": await client_run()
+
+
+# ---------------------------------------------------------------- generic API probes
+
+
+func has_api(object, member: String) -> bool:
+	return object != null and is_instance_valid(object) and (object.has_method(member) or member in object)
+
+
+func script_is(node: Node, file: String) -> bool:
+	var s = node.get_script()
+	return s != null and String(s.resource_path).ends_with(file)
+
+
+func seat_of(f) -> Variant:
+	return f.boarding.get("seat") if f and "seat" in f.boarding else null
+
+
+## Crew list as the HUD knows it: [{"peer","name","seat","emotion",...}] or null if not found.
+func crew_entries(f) -> Variant:
+	if f == null:
+		return null
+	var candidates := [f.flight_hud]
+	if f.flight_hud.get("crew_panel") is Object:
+		candidates.append(f.flight_hud.crew_panel)
+	for node in f.find_children("*", "", true, false):
+		if script_is(node, "crew_panel.gd"):
+			candidates.append(node)
+	for node in candidates:
+		for property in node.get_property_list():
+			if not property.usage & PROPERTY_USAGE_SCRIPT_VARIABLE:
+				continue
+			var v = node.get(property.name)
+			if v is Array and not v.is_empty() and v.all(func(e): return e is Dictionary and e.has("peer")):
+				return v
+			if v is Dictionary and not v.is_empty() and v.values().all(func(e): return e is Dictionary and (e.has("emotion") or e.has("seat"))):
+				var list := []
+				for peer in v:
+					var e: Dictionary = v[peer].duplicate()
+					e.peer = int(e.get("peer", peer))
+					list.append(e)
+				return list
+	return null
+
+
+## Emotion shown for `peer`: from the crew list, else -1. `joy` true when a
+## portrait other than the local one plays the manual JOY (emote 3).
+func remote_joy(f) -> bool:
+	for node in f.find_children("*", "", true, false):
+		if node != f.portrait and script_is(node, "pip_cam.gd") and String(node.get("manual")) == "JOY":
+			return true
+	return false
+
+
+## Portraits on screen: crew_panel.faces holds the other players, the local
+## player keeps flight.portrait. -1 when no crew panel API is found.
+func crew_count(f) -> int:
+	if f == null:
+		return -1
+	var panel = f.flight_hud.get("crew_panel")
+	if panel is Object and "faces" in panel:
+		return panel.faces.size()+1
+	var crew = crew_entries(f)
+	return crew.size() if crew is Array else -1
+
+
+func crew_emotion(f, peer: int) -> int:
+	var crew = crew_entries(f)
+	if crew is Array:
+		for e in crew:
+			if int(e.peer) == peer:
+				return int(e.get("emotion", -1))
+	return -1
+
+
+## Visible spectator banner text, or "".
+func banner_text(f) -> String:
+	if f == null:
+		return ""
+	for node in f.find_children("*", "", true, false):
+		if (node is Label or node is RichTextLabel) and node.is_visible_in_tree():
+			var t := String(node.text).to_lower()
+			if "passenger module" in t or "watching the flight" in t:
+				return node.text
+	return ""
+
+
+## Remote Chubz of `peer` drawn by FlightAvatars (scripts/net/flight_avatars.gd), or null.
+func avatar_of(f, peer: int) -> Node3D:
+	if f == null:
+		return null
+	for node in f.find_children("*", "", true, false):
+		if not script_is(node, "flight_avatars.gd"):
+			continue
+		for property in node.get_property_list():
+			if not property.usage & PROPERTY_USAGE_SCRIPT_VARIABLE:
+				continue
+			var v = node.get(property.name)
+			if v is Dictionary and v.has(peer) and v[peer] is Node3D and is_instance_valid(v[peer]):
+				return v[peer]
+		if node.has_method("body"):
+			return node.body(peer)
+	return null
+
+
+func dist64(a, b) -> float:
+	if a == null or b == null or a.size() < 3 or b.size() < 3:
+		return INF
+	var dx: float = a[0]-b[0]
+	var dy: float = a[1]-b[1]
+	var dz: float = a[2]-b[2]
+	return sqrt(dx*dx+dy*dy+dz*dz)
+
+
+func key(code: Key, pressed: bool) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = code
+	event.keycode = code
+	event.pressed = pressed
+	Input.parse_input_event(event)
+
+
+func hold_key(code: Key, time: float) -> void:
+	key(code, true)
+	create_timer(time, true, false, true).timeout.connect(key.bind(code, false))
+
+
+## Puts the local outside Chubz beside a hatch (torso at hatch height, just
+## outside the hull), frozen for a moment, and taps F like a player would.
+func board_at(f, kind: String, which := 0) -> String:
+	var b = f.boarding
+	if not has_api(b, "hatches") or not b.outside or b.player == null:
+		return "no hatches() or not outside"
+	var list := []
+	for h in b.hatches():
+		if String(h.kind) == kind:
+			list.append(h)
+	if list.is_empty():
+		return "no %s hatch in %s" % [kind, str(b.hatches())]
+	var chosen: Dictionary = list[mini(which, list.size()-1)]
+	var hatch: Vector3 = chosen.position
+	var player: CharacterBody3D = b.player
+	var up: Vector3 = f.world.up(hatch)
+	var axis: Vector3 = f.rocket.global_position
+	var rel: Vector3 = (hatch-axis).slide(up)
+	var dir: Vector3 = rel.normalized() if rel.length() > .1 else f.rocket.global_basis.x.slide(up).normalized()
+	var torso: Vector3 = axis + up*(hatch-axis).dot(up) + dir*(maxf(rel.length(), float(chosen.get("radius", .69))) + .45)
+	player.set_physics_process(false)
+	player.global_position = torso - up*.43
+	player.velocity = Vector3.ZERO
+	await physics_frame
+	await process_frame
+	var near = b.near_seat() if has_api(b, "near_seat") else {}
+	key(KEY_F, true)
+	for i in 3:
+		await process_frame
+	key(KEY_F, false)
+	await physics_frame
+	if is_instance_valid(player):
+		player.set_physics_process(true)
+	return "near_seat %s" % ("{}" if near is Dictionary and near.is_empty() else str(near.get("kind", near)) if near is Dictionary else str(near))
+
+
+# ---------------------------------------------------------------- host
+
+
+func ask(peer: int, command: String, args := [], limit := 10.0):
+	var key_name := "%d:%s" % [peer, command]
+	probe.replies.erase(key_name)
+	probe.rpc_id(peer, "run", command, args)
+	await until(func(): return probe.replies.has(key_name), limit)
+	return probe.replies.get(key_name)
+
+
+func ask_all(peers: Array, command: String, args := []) -> Dictionary:
+	var result := {}
+	for peer in peers:
+		result[peer] = await ask(peer, command, args)
+	return result
+
+
+func peer_named(text: String) -> int:
+	for peer in session.players:
+		if session.players[peer].name == text:
+			return peer
+	return 0
+
+
+func passenger_part() -> bool:
+	return workshop.CATALOG.has("passenger")
+
+
+## engine / tank / `pods` crew pods / capsule, stacked like the default design.
+func design(pods: int) -> void:
+	var rows := []
+	var y := 0.0
+	var ids := ["engine", "tank"]
+	for i in pods:
+		ids.append("passenger")
+	ids.append("capsule")
+	for id in ids:
+		var h: float = workshop.CATALOG[id].height
+		rows.append(workshop.item(id, Vector3.UP*(y+h/2)))
+		y += h
+	workshop.layout = rows
+	workshop.stages = 1
+
+
+func _physics_process(_delta: float) -> bool:
+	if recording:
+		var f = flight()
+		if f and is_instance_valid(f.rocket):
+			var p: PackedFloat64Array = f.world.planet(f.rocket.global_position)
+			history.append([now(), p[0], p[1], p[2], f.rocket.altitude(), f.rocket.linear_velocity.length()])
+	return false
+
+
+## Host rocket position (planet) at unix time t, linear between physics samples.
+func host_at(t: float) -> Array:
+	if history.is_empty() or t < history[0][0] or t > history[-1][0]:
+		return []
+	var lo := 0
+	var hi := history.size()-1
+	while hi-lo > 1:
+		var mid := (lo+hi) >> 1
+		if history[mid][0] <= t:
+			lo = mid
+		else:
+			hi = mid
+	var a: Array = history[lo]
+	var b: Array = history[hi]
+	var w: float = 0.0 if b[0] == a[0] else (t-a[0])/(b[0]-a[0])
+	var out := []
+	for i in range(1, 6):
+		out.append(lerpf(a[i], b[i], w))
+	return out
+
+
+## Best constant delay (0..400 ms) between the host's history and the client's
+## samples. Errors are the 95th percentile over the samples (one late frame on a
+## busy test machine must not decide); max is printed too. Returns {delay_ms,
+## error, max, error_100, alt_error (telemetry, own best delay), speed, count}.
+func fit(client: Array, min_speed: float) -> Dictionary:
+	var used := []
+	var speed := 0.0
+	for s in client:
+		var h := host_at(s[0]-.1)
+		if not h.is_empty() and h[4] >= min_speed:
+			used.append(s)
+			speed = maxf(speed, h[4])
+	var best := {"delay_ms": -1, "error": INF, "max": INF, "error_100": INF, "alt_error": INF, "speed": speed, "count": used.size()}
+	if used.size() < 10:
+		return best
+	for d in range(0, 405, 5):
+		var errors := []
+		var alts := []
+		for s in used:
+			var h := host_at(s[0]-d/1000.0)
+			if h.is_empty():
+				errors = []
+				break
+			errors.append(dist64([s[1], s[2], s[3]], h))
+			alts.append(absf(s[4]-h[3]))
+		if errors.is_empty():
+			continue
+		var worst := p95(errors)
+		if d == 100:
+			best.error_100 = worst
+		if worst < best.error:
+			best.error = worst
+			best.max = errors.max()
+			best.delay_ms = d
+		best.alt_error = minf(best.alt_error, p95(alts))
+	return best
+
+
+func p95(values: Array) -> float:
+	var sorted := values.duplicate()
+	sorted.sort()
+	return sorted[mini(sorted.size()-1, int(sorted.size()*.95))]
+
+
+func host_run() -> void:
+	session.nick = "Hosty"
+	var pods := players_wanted-1 if passenger_part() else 0
+	if passenger_part():
+		design(pods)
+		check(workshop.valid(), "Layout engine/tank/%d crew pod(s)/capsule is valid" % pods)
+	else:
+		skip("Crew pod layout", "Workshop.CATALOG has no \"passenger\" yet")
+	check(session.host(port) == OK, "Host opens UDP %d" % port)
+	session.start()
+	await until(func(): return hall() != null and hall().net != null, 20)
+	check(hall() != null, "Host is in the hangar")
+	var joined := await until(func(): return session.players.size() == players_wanted, 60)
+	check(joined, "%d client(s) joined (players %d)" % [players_wanted-1, session.players.size()])
+	var clients := []
+	for name in ["Alfa", "Bravo"].slice(0, players_wanted-1):
+		var peer := peer_named(name)
+		if peer:
+			clients.append(peer)
+	if clients.size() != players_wanted-1:
+		check(false, "Client names arrive: %s" % str(session.players.values().map(func(p): return p.name)))
+		return finish()
+	var a: int = clients[0]
+	var layout: String = workshop.encode()
+	var synced := false
+	var end := Time.get_ticks_msec()+10000
+	while Time.get_ticks_msec() < end and not synced:
+		synced = true
+		for peer in clients:
+			var r = await ask(peer, "layout")
+			synced = synced and r == layout
+		if not synced:
+			await seconds(.5)
+	check(synced, "Clients have the host's design before launch")
+
+	if not ResourceLoader.exists(FLIGHT_NET):
+		skip("Scenarios 1-6 (online flight)", "%s not present yet" % FLIGHT_NET)
+		await host_leaves(clients, "hangar, flight net missing")
+		return finish()
+
+	# ---- 1. to the pad together
+	nav.go(nav.PAD)
+	await until(func(): return flight() != null, 10)
+	var f = flight()
+	if not check(f != null, "Host is on the launch pad"):
+		return finish()
+	var followed := false
+	var states := {}
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec()-t0 < 20000:
+		states = await ask_all(clients, "fstate")
+		if states.values().all(func(s): return s is Dictionary and s.get("flight", false)):
+			break
+		await seconds(.5)
+	followed = states.values().all(func(s): return s is Dictionary and s.get("flight", false))
+	check(followed, "Clients follow into the launch scene (%s)" % str(states.values().map(func(s): return s.get("scene") if s is Dictionary else s)))
+	if not followed:
+		await host_leaves(clients, "clients not in flight")
+		return finish()
+	check(f.get("net") != null, "Host flight has FlightSession.net")
+	await seconds(1.0)
+	states = await ask_all(clients, "fstate")
+	var sa: Dictionary = states[a]
+	if seat_of(f) == null:
+		skip("Seats: host pilot, clients passengers", "boarding.seat missing")
+	else:
+		check(seat_of(f) == "pilot", "Host sits in the pilot seat (seat %s)" % str(seat_of(f)))
+		if pods > 0:
+			var uids := {}
+			for peer in clients:
+				uids[states[peer].get("seat_uid")] = true
+			check(clients.all(func(p): return states[p].get("seat") == "passenger") and uids.size() == clients.size() and not uids.has(null),
+				"Clients sit in crew pods (seats %s, uids %s)" % [str(clients.map(func(p): return states[p].get("seat"))), str(uids.keys())])
+		else:
+			skip("Clients in passenger seats", "no crew pod part")
+	if crew_count(f) < 0 and not has_api(f.flight_hud, "set_crew"):
+		skip("Crew panel lists everybody", "flight_hud.set_crew missing")
+	else:
+		await until(func(): return crew_count(f) == players_wanted, 5)
+		check(crew_count(f) == players_wanted, "Host crew panel shows %d portraits (%d)" % [players_wanted, crew_count(f)])
+		sa = await ask(a, "fstate")
+		check(sa.get("crew_count") == players_wanted, "Alfa crew panel shows %d portraits (%s)" % [players_wanted, str(sa.get("crew_count"))])
+
+	# ---- 3a. passenger Space must not ignite
+	var passenger: bool = sa.get("seat") == "passenger"
+	if passenger:
+		await ask(a, "tap", [KEY_SPACE])
+		await seconds(1.0)
+		sa = await ask(a, "fstate")
+		check(not f.launched and not sa.get("launched", true), "Alfa's Space as passenger does not ignite (host %s, Alfa %s)" % [f.launched, sa.get("launched")])
+	else:
+		skip("Passenger Space does nothing", "Alfa is not a passenger")
+
+	# ---- 2. ascent: clients see the rocket where the host has it
+	var pad: PackedFloat64Array = f.world.planet(f.rocket.global_position)
+	history.clear()
+	recording = true
+	await ask_all(clients, "track_start")
+	f._ignite()
+	await until(func(): return f.launched, 2)
+	check(f.launched, "Host ignites")
+	var steady := true
+	var ignored := true
+	var t_ign := Time.get_ticks_msec()
+	await until(func(): return Time.get_ticks_msec()-t_ign > 4000, 5)
+	# ---- 3b. passenger Ctrl / A during the climb
+	if passenger:
+		await ask(a, "hold", [KEY_CTRL, 1.5])
+		await ask(a, "hold", [KEY_A, 1.5])
+		var t_hold := Time.get_ticks_msec()
+		while Time.get_ticks_msec()-t_hold < 1600:
+			ignored = ignored and f.throttle_command > .99 and f.rocket.steering.is_zero_approx()
+			await physics_frame
+		check(ignored, "Alfa's Ctrl / A as passenger do not change the host's throttle or steering")
+	# Heavier 3-player stacks (two crew pods) need ~12 s to pass 50 m/s.
+	await until(func(): return Time.get_ticks_msec()-t_ign > 10500 and f.rocket.linear_velocity.length() > 55, 16)
+	var top_speed: float = f.rocket.linear_velocity.length()
+	var tracks := await ask_all(clients, "track_end")
+	recording = false
+	for peer in clients:
+		var who: String = session.players[peer].name
+		var track = tracks[peer]
+		if not track is Array or track.size() < 10:
+			check(false, "%s sampled the rocket during the climb (%s)" % [who, str(track).left(80)])
+			continue
+		var r := fit(track, 50.0)
+		if r.count < 10:
+			r = fit(track, 0.0)
+			print("  %s: host never passed 50 m/s (top %.1f m/s), compared the whole climb" % [who, top_speed])
+		print("  %s rocket fit: best delay %d ms, p95 error %.3f m (max %.3f, at 100 ms %.3f m), telemetry alt %.3f m, speed %.0f m/s, %d samples" %
+			[who, r.delay_ms, r.error, r.max, r.error_100, r.alt_error, r.speed, r.count])
+		check(r.error < MATCH_M and r.delay_ms <= 250, "%s sees the rocket on the host's path (< %.0f m, delay %d ms, %.2f m)" % [who, MATCH_M, r.delay_ms, r.error])
+		check(r.alt_error < MATCH_M, "%s telemetry altitude matches the host (%.2f m)" % [who, r.alt_error])
+
+	# ---- 3c. M map is local
+	if passenger:
+		await ask(a, "tap", [KEY_M])
+		await seconds(.6)
+		sa = await ask(a, "fstate")
+		check(sa.get("chart") == true and not f.chart.visible, "Alfa's M opens the map only on Alfa")
+		await ask(a, "tap", [KEY_M])
+		await seconds(.4)
+		sa = await ask(a, "fstate")
+		check(sa.get("chart") == false, "Alfa's M closes the map again")
+	else:
+		skip("Passenger map", "Alfa is not a passenger")
+
+	# ---- 4. emote 3 from Alfa
+	await ask(a, "tap", [KEY_3])
+	var seen := await until(func(): return crew_emotion(f, a) == 3 or remote_joy(f), 3)
+	if not seen and crew_entries(f) == null and not has_api(f.flight_hud, "emote"):
+		skip("Alfa's emote on the host crew panel", "flight_hud.emote / crew list missing")
+	else:
+		check(seen, "Alfa's emote 3 shows on the host's crew panel (emotion %d, joy portrait %s)" % [crew_emotion(f, a), remote_joy(f)])
+
+	# ---- 5. landing near the pad, everybody walks
+	await land(f, pad)
+	var landed := await until(func(): return f.rocket.on_ground and f.boarding.can_exit(), 20)
+	check(landed, "Rocket lands and settles on the host (on_ground %s)" % f.rocket.on_ground)
+	await seconds(1.0)
+	f.boarding.disembark()
+	check(f.boarding.outside, "Host leaves the capsule")
+	await ask(a, "hold", [KEY_F, 1.2])
+	await seconds(1.6)
+	sa = await ask(a, "fstate")
+	check(sa.get("outside", false), "Alfa leaves the crew pod with hold F (exit state on Alfa: %s)" % str(sa.get("exit")))
+	if not sa.get("outside", false):
+		await ask(a, "disembark")
+		await seconds(.5)
+		sa = await ask(a, "fstate")
+		print("  Alfa: hold F did not exit, test calls boarding.disembark() directly -> outside %s" % sa.get("outside"))
+	if sa.get("outside", false):
+		await ask(a, "walk", [Vector2(0, -1), 1.5])
+		await seconds(2.8)
+		sa = await ask(a, "fstate")
+		var body := avatar_of(f, a)
+		if body == null and not ResourceLoader.exists("res://scripts/net/flight_avatars.gd"):
+			skip("Host sees Alfa walking", "flight_avatars.gd missing")
+		else:
+			var off := dist64(f.world.planet(body.global_position), sa.get("player")) if body else INF
+			check(off < AVATAR_M, "Host sees Alfa's Chubz where Alfa stands (%.2f m off, walked from the hatch)" % off)
+
+	# ---- 5b. pilot seat change
+	if not has_api(f.boarding, "hatches") or not has_api(f.boarding, "enter_seat"):
+		skip("Pilot seat change", "boarding.hatches / enter_seat missing")
+	elif not sa.get("outside", false):
+		skip("Pilot seat change", "Alfa is not outside")
+	else:
+		await ask(a, "board", ["pilot"])
+		await seconds(2.0)
+		sa = await ask(a, "fstate")
+		check(sa.get("seat") == "pilot" and not sa.get("outside", true), "Alfa boards the empty capsule as pilot (seat %s, %s)" % [sa.get("seat"), sa.get("board_note")])
+		var note := ""
+		if sa.get("seat") == "pilot":
+			note = await board_at(f, "pilot")
+			await seconds(1.0)
+			check(f.boarding.outside and seat_of(f) != "pilot", "Host is refused at the occupied capsule (%s, seat %s)" % [note, seat_of(f)])
+		else:
+			skip("Host is refused at the occupied capsule", "Alfa did not become pilot")
+		if pods > 0:
+			for i in pods:
+				note = await board_at(f, "passenger", i)
+				if await until(func(): return seat_of(f) == "passenger", 1.5):
+					break
+			check(seat_of(f) == "passenger" and not f.boarding.outside, "Host boards a crew pod (%s, seat %s)" % [note, seat_of(f)])
+		else:
+			skip("Host boards a crew pod", "no crew pod")
+		if sa.get("seat") == "pilot":
+			f.rocket.fuel = maxf(f.rocket.fuel, f.rocket.stack.fuel_capacity*.5)
+			var base: float = f.rocket.altitude()
+			await ask(a, "hold", [KEY_SHIFT, 4.0])
+			var lifted := await until(func(): return f.rocket.altitude() > base+3, 9)
+			check(lifted, "Alfa as pilot throttles up and the rocket lifts on the host (+%.1f m, throttle %.2f)" % [f.rocket.altitude()-base, f.rocket.throttle])
+		else:
+			skip("Client pilot lift-off", "Alfa did not become pilot")
+
+	# ---- 6. no crew pod: spectators
+	nav.go(nav.HALL)
+	await until(func(): return hall() != null and hall().net != null, 10)
+	design(0)
+	if hall():
+		hall().rebuild(true)
+	layout = workshop.encode()
+	await seconds(2.0)
+	var r_layout = await ask(a, "layout")
+	check(r_layout == layout, "Back in the hangar, Alfa gets the design without crew pod")
+	nav.go(nav.PAD)
+	await until(func(): return flight() != null, 10)
+	f = flight()
+	if not check(f != null, "Host is on the pad again"):
+		return finish()
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec()-t0 < 20000:
+		states = await ask_all(clients, "fstate")
+		if states.values().all(func(s): return s is Dictionary and s.get("flight", false)):
+			break
+		await seconds(.5)
+	await seconds(1.5)
+	states = await ask_all(clients, "fstate")
+	for peer in clients:
+		var s = states[peer]
+		var who: String = session.players[peer].name
+		if not s is Dictionary or not s.get("flight", false):
+			check(false, "%s follows to the pad again" % who)
+			continue
+		if s.get("seat") == null:
+			skip("%s is a spectator" % who, "boarding.seat missing")
+		else:
+			check(s.get("seat") == "", "%s is a spectator without a crew pod (seat \"%s\")" % [who, s.get("seat")])
+		if s.get("banner", "") == "" and not has_api(f.flight_hud, "spectator"):
+			skip("%s sees the spectator banner" % who, "flight_hud.spectator missing")
+		else:
+			check(s.get("banner", "") != "", "%s sees the spectator banner (%s)" % [who, s.get("banner")])
+	history.clear()
+	recording = true
+	await ask_all(clients, "track_start")
+	f._ignite()
+	await seconds(5.0)
+	tracks = await ask_all(clients, "track_end")
+	recording = false
+	for peer in clients:
+		var track = tracks[peer]
+		var who: String = session.players[peer].name
+		var r := fit(track if track is Array else [], 0.0)
+		print("  %s spectator fit: delay %d ms, p95 error %.3f m (max %.3f), %d samples" % [who, r.delay_ms, r.error, r.max, r.count])
+		check(r.error < MATCH_M, "%s as spectator still sees the rocket follow (%.2f m)" % [who, r.error])
+
+	# ---- 7. host leaves mid-flight
+	await host_leaves(clients, "mid-flight")
+	finish()
+
+
+## Cut the engine, put the rocket 20 m above flat ground 40 m east of the pad,
+## falling slowly, hold 4 m/s to 0.3 m (check_landing.gd teleport + descend).
+## Not on the pad itself: before 1ce1766 stepping out there shattered the rocket
+## (Chubz against the hull counted as a 66.9 m/s impact); the pad itself is not under test here.
+func land(f, pad: PackedFloat64Array) -> void:
+	f.throttle_command = 0
+	f.rocket.throttle = 0
+	var b = f.rocket
+	var up := Vector3(pad[0], pad[1], pad[2]).normalized()
+	var east := Vector3.RIGHT.slide(up).normalized()*40.0
+	var target := PackedFloat64Array([pad[0]+up.x*20+east.x, pad[1]+up.y*20+east.y, pad[2]+up.z*20+east.z])
+	b.global_transform = Transform3D(Basis(Quaternion(Vector3.UP, up)), f.world.local(target))
+	b.linear_velocity = -up*4.0
+	b.angular_velocity = Vector3.ZERO
+	for property in ["incoming", "incoming_spin", "residual"]:
+		if property in b:
+			b.set(property, Vector3.ZERO if property != "incoming" else b.linear_velocity)
+	b.reset_physics_interpolation()
+	for i in 1200:
+		if b.altitude()-f.ground.elevation_at(b.position) <= .3 or b.broken:
+			return
+		b.linear_velocity = -b.up()*4.0
+		b.angular_velocity = Vector3.ZERO
+		await physics_frame
+
+
+func host_leaves(clients: Array, where: String) -> void:
+	for peer in clients:
+		await ask(peer, "expect_host_exit", [where])
+	await seconds(.3)
+	session.leave("", false)
+	await seconds(1.5)
+
+
+# ---------------------------------------------------------------- client
+
+
+func client_run() -> void:
+	check(session.join("127.0.0.1:%d" % port) == OK, "Joining 127.0.0.1:%d" % port)
+	var inside := await until(func(): return hall() != null and hall().net != null, 40)
+	check(inside, "%s follows the host into the hangar" % session.nick)
+	while session.online():
+		await process_frame
+	if expecting_exit:
+		check(session.last_message == "The host left the game.", "Host leaving (%s) returns %s to the menu with a message (%s)" % [exit_where, session.nick, session.last_message])
+		await until(func(): return current_scene and current_scene.scene_file_path == nav.MENU, 5)
+		check(current_scene and current_scene.scene_file_path == nav.MENU, "%s is back in the main menu" % session.nick)
+	else:
+		check(false, "%s lost the session unexpectedly (%s)" % [session.nick, session.last_message])
+	finish()
+
+
+var exit_where := ""
+var board_note := ""
+
+
+## Runs after every other node's _process (SceneTree._process runs first and
+## would read the position the client set one frame earlier).
+class LateSampler extends Node:
+	var tick: Callable
+	func _ready() -> void:
+		process_priority = 1 << 20
+		process_mode = Node.PROCESS_MODE_ALWAYS
+	func _process(_delta: float) -> void:
+		tick.call()
+
+
+func sample_rocket() -> void:
+	if sampling:
+		var f = flight()
+		var t := now()
+		if f and is_instance_valid(f.rocket) and t-last_sample >= .008:
+			last_sample = t
+			var p: PackedFloat64Array = f.world.planet(f.rocket.global_position)
+			samples.append([t, p[0], p[1], p[2], f.telemetry.altitude_asl])
+
+
+func fstate() -> Dictionary:
+	var f = flight()
+	var d := {"scene": current_scene.scene_file_path if current_scene else "", "flight": f != null}
+	if f == null:
+		return d
+	var b = f.boarding
+	d.seat = b.get("seat") if "seat" in b else null
+	d.seat_uid = b.get("seat_uid") if "seat_uid" in b else null
+	d.outside = b.outside
+	d.launched = f.launched
+	d.chart = f.chart.visible
+	d.banner = banner_text(f)
+	d.crew_count = crew_count(f)
+	d.has_net = f.get("net") != null
+	d.planet = f.world.planet(f.rocket.global_position)
+	d.alt = f.telemetry.altitude_asl
+	d.player = f.world.planet(b.player.global_position) if b.outside and b.player else null
+	d.stage = f.stage
+	d.exit = b.exit_state() if b.has_method("exit_state") else null
+	d.board_note = board_note
+	return d
+
+
+func client_command(command: String, args: Array):
+	var f = flight()
+	match command:
+		"layout":
+			return workshop.encode()
+		"fstate":
+			return fstate()
+		"tap":
+			key(args[0], true)
+			create_timer(.12, true, false, true).timeout.connect(key.bind(args[0], false))
+		"hold":
+			hold_key(args[0], args[1])
+		"track_start":
+			samples = []
+			last_sample = 0.0
+			sampling = true
+		"track_end":
+			sampling = false
+			return samples
+		"disembark":
+			if f:
+				f.boarding.disembark()
+				return f.boarding.outside
+		"walk":
+			if f and f.boarding.outside and f.boarding.player:
+				var player = f.boarding.player
+				player.forced_move = args[0]
+				create_timer(args[1], true, false, true).timeout.connect(func():
+					if is_instance_valid(player): player.forced_move = Vector2.ZERO)
+		"board":
+			board_note = "pending"
+			if f:
+				_board_async(f, args[0])
+		"expect_host_exit":
+			expecting_exit = true
+			exit_where = args[0] if args.size() > 0 else ""
+	return true
+
+
+func _board_async(f, kind: String) -> void:
+	board_note = await board_at(f, kind)
