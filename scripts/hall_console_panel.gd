@@ -25,8 +25,14 @@ func near_console() -> bool:
 
 func build_console_ui() -> void:
 	var left := SetDressing.console(hall,Vector2(32,32))
-	SetDressing.label(left,"CHUBZ   /   ASSEMBLY CONSOLE",30)
+	var heading := SetDressing.label(left,"CHUBZ   /   ASSEMBLY CONSOLE",30)
+	heading.add_theme_font_override("font",SetDressing.font("heavy"))
+	heading.add_theme_color_override("font_color",SetDressing.ORANGE)
+	left.add_child(SetDressing.stripe(8))
 	hall.info = SetDressing.label(left,"",22)
+	hall.info.add_theme_font_override("font",SetDressing.font("bold"))
+	hall.info.add_theme_stylebox_override("normal",SetDressing.recess(14))
+	hall.info.add_theme_color_override("font_color",Color("#ffd28a"))
 	hall.status = SetDressing.label(left,"",20)
 	hall.launch = SetDressing.button(left,"Go to launch pad",_launch)
 	for pair in [[["Crane  ▲  2 m",hall.crane.move_crane.bind(2.0)],["Crane  ▼  2 m",hall.crane.move_crane.bind(-2.0)]],

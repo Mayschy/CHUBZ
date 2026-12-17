@@ -11,7 +11,7 @@ const INK := Color("#0b1f29")
 const Telemetry = preload("res://scripts/flight/telemetry.gd")
 var telemetry: Telemetry
 var face := Control.new()
-var pill := SetDressing.surface(Color(INK,.86),22,SetDressing.PANEL_EDGE,1)
+var pill := SetDressing.plate("plate_dark",24,0)
 
 
 func _ready() -> void:
@@ -42,20 +42,26 @@ func _draw_face() -> void:
 	if access.flash>0 and state[0]!="ok":
 		tint = tint.lerp(Color("#ff6f5c"),clampf(access.flash,0,1)*absf(sin(access.flash*14)))
 	var text: String = state[1]
-	var size := 22
+	var size := 20
+	font = SetDressing.font("caps")
 	var width := font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
-	var center := Vector2(face.size.x*.5,face.size.y-338)
-	var box := Rect2(center-Vector2((width+70)*.5,22),Vector2(width+70,44))
+	var y := face.size.y-338.0
+	var hud = get_parent().get("hud") if get_parent() else null
+	if hud and hud.has_method("attitude_top"):
+		y = hud.attitude_top()-36
+	var center := Vector2(face.size.x*.5,y)
+	if hud and hud.get("attitude"):
+		center.x = hud.attitude.position.x+hud.attitude.size.x*.5
+	var box := Rect2(center-Vector2((width+84)*.5,25),Vector2(width+84,50))
 	face.draw_style_box(pill,box)
-	var dot := box.position+Vector2(26,22)
-	if state[0]=="ok":
-		face.draw_circle(dot,9,tint)
-	else:
-		face.draw_arc(dot,8,0,TAU,28,tint,2.5,true)
+	var well := Rect2(box.position+Vector2(10,9),Vector2(width+64,32))
+	face.draw_style_box(SetDressing.drawn("recess"),well)
+	var dot := box.position+Vector2(32,25)
+	SetDressing.draw_lamp(face,dot,8,tint,state[0]=="ok" or access.flash>0)
 	if access.holding:
 		var part: float = access.hold_fraction
-		face.draw_arc(dot,14,-PI/2,-PI/2+TAU*part,32,OPEN,3.5,true)
-	face.draw_string(font,box.position+Vector2(48,30),text,HORIZONTAL_ALIGNMENT_LEFT,-1,size,tint)
+		face.draw_arc(dot,13,-PI/2,-PI/2+TAU*part,32,OPEN,3.5,true)
+	face.draw_string(font,box.position+Vector2(52,32),text,HORIZONTAL_ALIGNMENT_LEFT,-1,size,tint)
 
 
 func _reticle(access: Telemetry, font: Font) -> void:

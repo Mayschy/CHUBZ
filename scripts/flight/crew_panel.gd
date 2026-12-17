@@ -11,7 +11,7 @@ const MAX := 3                  # portraits on screen, the local one included
 const MAIN := 320.0             # existing frame of flight.portrait
 const SIZE := 220.0             # frame of an extra portrait
 const PIXELS := 256             # extra portrait render size (main is 512)
-const GAP := 14.0
+const GAP := 28.0              # room for the two monitor bezels
 const MARGIN := 32.0
 const TAGS := {"pilot": "PILOT", "passenger": "PASSENGER", "outside": "OUTSIDE",
 	"watching": "WATCHING", "spectator": "WATCHING"}
@@ -94,6 +94,11 @@ func react(t: Telemetry, delta: float) -> void:
 		view.react(t,delta)
 
 
+## Left edge (px from the right screen edge) of the portrait row with its bezels.
+func row_width() -> float:
+	return MARGIN+MAIN+order.size()*(GAP+SIZE)+16
+
+
 func portrait(peer: int) -> SubViewport:
 	if peer==local_peer(): return flight.portrait
 	return faces[peer].view if faces.has(peer) else null
@@ -101,7 +106,7 @@ func portrait(peer: int) -> SubViewport:
 
 func build_main_caption() -> void:
 	main_caption = _caption_box(22)
-	_anchor(main_caption,-MARGIN-MAIN,-MARGIN,-MARGIN-MAIN-38,-MARGIN-MAIN-4)
+	_anchor(main_caption,-MARGIN-MAIN,-MARGIN,-MARGIN-MAIN-56,-MARGIN-MAIN-20)
 	main_caption.hide()
 
 
@@ -119,7 +124,9 @@ func _make(peer: int) -> Dictionary:
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var border := StyleBoxFlat.new()
 	border.border_color = SetDressing.FRAME_EDGE
+	border.bg_color = Color("#0b1a1f")
 	border.set_border_width_all(3)
+	border.set_content_margin_all(3)
 	frame.add_theme_stylebox_override("panel",border)
 	layer.add_child(frame)
 	var picture := TextureRect.new()
@@ -128,6 +135,7 @@ func _make(peer: int) -> Dictionary:
 	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	picture.texture = view.get_texture()
 	frame.add_child(picture)
+	frame.add_child(preload("res://scripts/flight/flight_hud.gd").monitor_frame())
 	var caption := _caption_box(19)
 	var face := {"view": view, "frame": frame, "caption": caption,
 		"name": caption.get_child(0), "seat": caption.get_child(1), "emotion": 0}
@@ -146,7 +154,7 @@ func _drop(peer: int) -> void:
 func _place(face: Dictionary, index: int) -> void:
 	var right := -MARGIN-MAIN-GAP-index*(SIZE+GAP)
 	_anchor(face.frame,right-SIZE,right,-MARGIN-SIZE,-MARGIN)
-	_anchor(face.caption,right-SIZE,right,-MARGIN-SIZE-34,-MARGIN-SIZE-4)
+	_anchor(face.caption,right-SIZE,right,-MARGIN-SIZE-52,-MARGIN-SIZE-20)
 
 
 func _anchor(node: Control, left: float, right: float, top: float, bottom: float) -> void:
@@ -167,6 +175,7 @@ func _caption_box(font: int) -> HBoxContainer:
 	nick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nick.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	nick.add_theme_font_size_override("font_size",font)
+	nick.add_theme_font_override("font",SetDressing.font("caps"))
 	var seat := Label.new()
 	seat.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	seat.add_theme_font_size_override("font_size",font-5)

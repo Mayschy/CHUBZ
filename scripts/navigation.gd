@@ -178,24 +178,28 @@ func _panel(id: String, title: String) -> VBoxContainer:
 	get_tree().paused = not Session.online()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	overlay = ColorRect.new()
-	overlay.color = Color("#03151daf")
+	overlay.color = Color("#03151dc0")
 	add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var center := CenterContainer.new()
 	overlay.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var card := PanelContainer.new()
+	card.theme = SetDressing.theme()
 	center.add_child(card)
-	var style := SetDressing.surface(Color("#102530f5"),14)
-	style.set_content_margin_all(38)
-	style.border_width_top = 3
-	style.border_color = Color("#6fe7cf")
+	var style := SetDressing.plate("plate_dark",24,40)
+	style.content_margin_top = 30
 	card.add_theme_stylebox_override("panel",style)
 	var rows := VBoxContainer.new()
 	rows.custom_minimum_size.x = 408
 	rows.add_theme_constant_override("separation",16)
 	card.add_child(rows)
-	SetDressing.label(rows,title,38)
+	var heading := SetDressing.label(rows,title,38)
+	heading.add_theme_font_override("font",SetDressing.font("heavy"))
+	heading.add_theme_color_override("font_color",SetDressing.ORANGE)
+	heading.add_theme_color_override("font_outline_color",Color("#0a1a1f"))
+	heading.add_theme_constant_override("outline_size",6)
+	rows.add_child(SetDressing.stripe(9))
 	overlay.modulate.a = 0
 	create_tween().tween_property(overlay,"modulate:a",1.,.15)
 	return rows
@@ -207,18 +211,8 @@ func button(parent: Container, title: String, action: Callable, primary := false
 	item.custom_minimum_size.y = 63
 	item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	item.add_theme_font_size_override("font_size",26)
-	item.add_theme_color_override("font_color",SetDressing.DARK_TEXT if primary else Color("#f3f9ff"))
-	item.add_theme_color_override("font_hover_color",SetDressing.DARK_TEXT)
-	item.add_theme_color_override("font_focus_color",SetDressing.DARK_TEXT if primary else Color.WHITE)
-	for state in ["normal","hover","pressed","disabled"]:
-		var style := SetDressing.surface(Color("#69e4cd") if primary else Color("#193746ed"),7)
-		if state == "hover":
-			style.bg_color = Color("#a0f4e3")
-		elif state == "pressed":
-			style.bg_color = Color("#357b80")
-		elif state == "disabled":
-			style.bg_color = Color("#1a313bba")
-		item.add_theme_stylebox_override(state,style)
+	item.add_theme_font_override("font",SetDressing.font("bold"))
+	SetDressing.style_button(item,"primary" if primary else "secondary")
 	item.pressed.connect(action)
 	parent.add_child(item)
 	return item
@@ -259,7 +253,8 @@ func _choice(parent: Container, caption: String, labels: Array, index: int, call
 	var title := SetDressing.label(row,caption,23)
 	title.custom_minimum_size.x = 228
 	var picker := OptionButton.new()
-	picker.custom_minimum_size = Vector2(220,48)
+	picker.focus_mode = Control.FOCUS_NONE
+	picker.custom_minimum_size = Vector2(220,46)
 	picker.add_theme_font_size_override("font_size",22)
 	picker.get_popup().add_theme_font_size_override("font_size",22)
 	for value in labels:
@@ -309,7 +304,8 @@ func _volume(grid: Container, key: String, title: String) -> void:
 	var label := SetDressing.label(row,title,23)
 	label.custom_minimum_size.x = 228
 	var slider := HSlider.new()
-	slider.custom_minimum_size = Vector2(220,48)
+	slider.focus_mode = Control.FOCUS_NONE
+	slider.custom_minimum_size = Vector2(220,46)
 	slider.value = sound.get(key)
 	label.text = "%s   %d%%" % [title,slider.value]
 	row.add_child(slider)

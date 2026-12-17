@@ -21,11 +21,12 @@ func _ready() -> void:
 	layer = 6
 	set_meta("keep_outside",true)
 	var corner := VBoxContainer.new()
-	# Centred under the altitude tape, clear of the side panels.
+	# Centred under the annunciator strip, clear of the side panels.
 	corner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	corner.offset_left = -215
-	corner.offset_right = 215
-	corner.offset_top = 128
+	corner.offset_left = -230
+	corner.offset_right = 230
+	corner.offset_top = 124
+	corner.theme = SetDressing.theme()
 	corner.alignment = BoxContainer.ALIGNMENT_BEGIN
 	corner.add_theme_constant_override("separation",10)
 	add_child(corner)
@@ -33,30 +34,26 @@ func _ready() -> void:
 	tab.focus_mode = Control.FOCUS_NONE
 	tab.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	tab.add_theme_font_size_override("font_size",22)
-	tab.custom_minimum_size.y = 46
-	for state in ["normal","hover","pressed"]:
-		var fill := Color("#0b2733e6") if state=="normal" else Color("#17505a")
-		var face := SetDressing.surface(fill,10,SetDressing.FRAME_EDGE,2)
-		face.content_margin_left = 16
-		face.content_margin_right = 16
-		tab.add_theme_stylebox_override(state,face)
+	tab.add_theme_font_override("font",SetDressing.font("caps"))
+	tab.custom_minimum_size.y = 48
+	SetDressing.style_button(tab,"go")
 	tab.pressed.connect(toggle)
 	corner.add_child(tab)
 	card = PanelContainer.new()
-	var style := SetDressing.surface(Color("#091c27ee"),13,SetDressing.PANEL_EDGE,1)
-	style.content_margin_left = 22
-	style.content_margin_right = 22
-	style.content_margin_top = 16
-	style.content_margin_bottom = 18
+	var style := SetDressing.plate("plate",24,26)
+	style.content_margin_top = 20
 	card.add_theme_stylebox_override("panel",style)
 	corner.add_child(card)
 	var rows := VBoxContainer.new()
 	rows.add_theme_constant_override("separation",11)
 	card.add_child(rows)
 	heading = SetDressing.label(rows,"",31)
+	heading.add_theme_font_override("font",SetDressing.font("heavy"))
+	heading.add_theme_color_override("font_color",SetDressing.ORANGE)
+	rows.add_child(SetDressing.stripe(8))
 	verdict = SetDressing.label(rows,"",22)
 	stats = SetDressing.label(rows,"",21)
-	SetDressing.button(rows,"Relaunch from pad",_relaunch)
+	SetDressing.style_button(SetDressing.button(rows,"Relaunch from pad",_relaunch),"primary")
 	SetDressing.button(rows,"Return to hangar",_hangar)
 	SetDressing.button(rows,"Keep exploring  [Tab]",toggle)
 	card.hide()

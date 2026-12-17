@@ -26,8 +26,12 @@ func _ready() -> void:
 	if kind == "host":
 		open = Navigation.button(self, "Open Online Game", _open, true)
 		code_label = SetDressing.label(self, "", 44)
-		code_label.add_theme_color_override("font_color", Color("#ffe3a3"))
+		code_label.add_theme_color_override("font_color", Color("#ffc25a"))
+		code_label.add_theme_font_override("font", SetDressing.font("heavy"))
+		code_label.add_theme_stylebox_override("normal", SetDressing.recess(14))
+		code_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		address = OptionButton.new()
+		address.focus_mode = Control.FOCUS_NONE
 		address.add_theme_font_size_override("font_size", 20)
 		address.item_selected.connect(_show_code)
 		add_child(address)
@@ -44,6 +48,7 @@ func _ready() -> void:
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.modulate = Color("#98e2d6")
 	list = SetDressing.label(self, "", 22)
+	list.add_theme_font_override("font", SetDressing.font("bold"))
 	status = SetDressing.label(self, "", 20)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.modulate = Color("#ffd397")

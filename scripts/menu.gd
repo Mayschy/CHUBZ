@@ -14,6 +14,7 @@ var name_field: LineEdit
 var solo_box: VBoxContainer
 var panels: Dictionary = {}
 var tabs: Dictionary = {}
+var backing: Panel
 
 
 func _ready() -> void:
@@ -56,6 +57,22 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if backing and actions.get_child_count()>2:
+		var top: Control = actions.get_child(2)
+		var bottom := top.position.y+top.size.y
+		for node in actions.get_children():
+			var item := node as Control
+			if item and item.visible and not (item==message and message.text==""):
+				var end := item.position.y+item.size.y
+				if item is VBoxContainer:
+					end = item.position.y
+					for inner in item.get_children():
+						if inner is Control and inner.visible and not (inner is Label and inner.text==""):
+							end = maxf(end,item.position.y+inner.position.y+inner.size.y)
+				bottom = maxf(bottom,end)
+		backing.position = actions.position+Vector2(-30,top.position.y-28)
+		backing.size = Vector2(actions.size.x+60,bottom-top.position.y+56)
+		backing.modulate.a = actions.modulate.a
 	if not camera:
 		return
 	elapsed += delta
@@ -79,19 +96,31 @@ func _interface() -> void:
 	shade.texture = fade
 	layer.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backing = Panel.new()
+	backing.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var plate := SetDressing.plate("plate_dark",24,0)
+	plate.modulate_color = Color(1,1,1,.93)
+	backing.add_theme_stylebox_override("panel",plate)
+	layer.add_child(backing)
 	actions = VBoxContainer.new()
+	actions.theme = SetDressing.theme()
 	actions.position = Vector2(130,96)
 	actions.custom_minimum_size.x = 420
 	actions.add_theme_constant_override("separation",13)
 	layer.add_child(actions)
 	var title := SetDressing.label(actions,"CHUBZ",112)
-	var font := FontVariation.new()
-	font.base_font = ThemeDB.fallback_font
-	font.variation_embolden = 1.1
-	font.variation_transform = Transform2D(Vector2.RIGHT,Vector2(-.14,1),Vector2.ZERO)
-	title.add_theme_font_override("font",font)
+	title.add_theme_font_override("font",SetDressing.font("title"))
+	title.add_theme_color_override("font_color",SetDressing.ORANGE)
+	title.add_theme_color_override("font_outline_color",Color("#10262d"))
+	title.add_theme_constant_override("outline_size",22)
+	title.add_theme_color_override("font_shadow_color",Color("#4fe0c8b0"))
+	title.add_theme_constant_override("shadow_offset_x",7)
+	title.add_theme_constant_override("shadow_offset_y",7)
 	var motto := SetDressing.label(actions,"Serious physics. Silly astronauts.",24)
-	motto.modulate = Color("#98e2d6")
+	motto.add_theme_font_override("font",SetDressing.font("bold"))
+	motto.add_theme_color_override("font_color",Color("#98f0e0"))
+	motto.add_theme_color_override("font_outline_color",Color("#0a1a1f"))
+	motto.add_theme_constant_override("outline_size",6)
 	motto.custom_minimum_size.y = 62
 	_name_row()
 	_mode_row()
@@ -113,6 +142,7 @@ func _interface() -> void:
 	Navigation.button(solo_box,"Exit Game",get_tree().quit)
 	message = SetDressing.label(actions,"",21)
 	message.modulate = Color("#ffd397")
+	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if FileAccess.file_exists(Workshop.SAVE) and saved.is_empty():
 		message.text = "Saved design could not be read."
 	if Session.last_message != "":
@@ -120,6 +150,7 @@ func _interface() -> void:
 		Session.last_message = ""
 	workshop_button = Navigation.button(solo_box,"Open Workshop",Navigation.go.bind(Navigation.HALL))
 	example_button = Navigation.button(solo_box,"Launch Test Rocket",_launch_example)
+	show_mode("solo")
 	if Session.is_host():
 		show_mode("host")
 	elif Session.is_client():
@@ -140,6 +171,7 @@ func _name_row() -> void:
 	name_field.placeholder_text = "Your name"
 	name_field.custom_minimum_size = Vector2(300,56)
 	name_field.add_theme_font_size_override("font_size",26)
+	name_field.add_theme_font_override("font",SetDressing.font("bold"))
 	name_field.text_changed.connect(_name_typed)
 	name_field.text_submitted.connect(func(_t): _save_name())
 	row.add_child(name_field)
@@ -179,7 +211,7 @@ func show_mode(mode: String) -> void:
 	for key in panels:
 		panels[key].visible = key == mode
 	for key in tabs:
-		tabs[key].modulate = Color.WHITE if key == mode else Color(1,1,1,.55)
+		SetDressing.style_button(tabs[key],"go" if key == mode else "secondary")
 
 
 func continue_game() -> void:

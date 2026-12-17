@@ -12,6 +12,14 @@ var banner: PanelContainer
 var banner_text: Label
 
 
+const HINTS := [["W / S","Pitch"],["A / D","Yaw"],["Q / E","Roll"],["Shift / Ctrl","Throttle"],
+	["Space","Stage"],["T","Stability"],["N","Legs"],["L","Lights"],["I","Cabin view"],
+	["M","Map"],["RMB","Look"],["C / F","Cam / Focus"],["H / V","Readouts"],["Hold F","Exit"],
+	["F1–F5","Panels"],["F6","All panels"]]
+
+var bubble: PanelContainer
+
+
 func setup() -> void:
 	_setup_portrait()
 	flight.add_child(flight.camera)
@@ -19,18 +27,36 @@ func setup() -> void:
 	flight.add_child(canvas)
 	flight.hud.telemetry = flight.telemetry
 	canvas.add_child(flight.hud)
-	var rows := SetDressing.console(flight, Vector2(24, 202))
-	SetDressing.label(rows, "FLIGHT   /   STAGING", 21)
-
-	flight.crew = SetDressing.label(rows, Session.say("Harness snug."), 23)
-	flight.stage_info = SetDressing.label(rows,"",21)
-	flight.conditions = SetDressing.label(rows,"",20)
-	flight.ignition = SetDressing.button(rows, "Stage 1 [Space]", stage_requested.emit)
+	var hud = flight.hud
+	# Crew chatter: a speech bubble above the pilot portrait.
+	flight.crew = _speech(canvas,Session.say("Harness snug."))
+	# Engines & fuel: staging readout and the big Stage button.
+	flight.stage_info = _label(hud.engines.content,Vector2(92,132),Vector2(298,70),"",18)
+	flight.ignition = SetDressing.button(_row(hud.engines.content,Vector2(92,200),Vector2(296,44)), "Stage 1 [Space]", stage_requested.emit)
 	flight.ignition.disabled = flight.rocket.fuel <= 0.0
 	if flight.ignition.disabled:
 		flight.crew.text = Session.say("Did we pack a tank?")
-	SetDressing.label(rows, "W / S  Pitch     A / D  Yaw\nQ / E  Roll      Shift / Ctrl  Throttle\nT  Stability assist    L  Lights\nRMB  Orbit   C  Mode   F  Focus\nHold F  Exit when stopped    N  Legs", 21)
-	SetDressing.button(rows, "Return to Workshop", Navigation.leave.bind(Navigation.HALL))
+	# Recovery & heat: parachute / hull status text.
+	flight.conditions = _label(hud.recovery.content,Vector2(18,140),Vector2(370,72),"",17)
+	# Controls: key caps and the way back to the workshop.
+	var keys := RichTextLabel.new()
+	keys.bbcode_enabled = true
+	keys.fit_content = false
+	keys.scroll_active = false
+	keys.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	keys.position = Vector2(18,8)
+	keys.size = Vector2(372,214)
+	keys.add_theme_font_size_override("normal_font_size",16)
+	keys.add_theme_font_override("normal_font",SetDressing.font("bold"))
+	keys.add_theme_color_override("default_color",SetDressing.TEXT)
+	keys.add_theme_constant_override("table_h_separation",10)
+	keys.add_theme_constant_override("line_separation",1)
+	var cells := ""
+	for pair in HINTS:
+		cells += "[cell][color=#ffb650]%s[/color][/cell][cell]%s[/cell]" % pair
+	keys.text = "[table=4]"+cells+"[/table]"
+	hud.controls.content.add_child(keys)
+	SetDressing.button(_row(hud.controls.content,Vector2(16,226),Vector2(372,46)), "Return to Workshop", Navigation.leave.bind(Navigation.HALL))
 	var map_layer := CanvasLayer.new()
 	map_layer.layer = 10
 	flight.add_child(map_layer)
@@ -38,6 +64,72 @@ func setup() -> void:
 	flight.chart.hide()
 	map_layer.add_child(flight.chart)
 	_setup_banner()
+
+
+func _label(parent: Control, at: Vector2, area: Vector2, text: String, size: int) -> Label:
+	var field := Label.new()
+	field.text = text
+	field.position = at
+	field.size = area
+	field.clip_text = true
+	field.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	field.add_theme_font_size_override("font_size",size)
+	field.add_theme_font_override("font",SetDressing.font("bold"))
+	field.add_theme_color_override("font_color",SetDressing.TEXT)
+	field.add_theme_color_override("font_shadow_color",SetDressing.SHADOW)
+	field.add_theme_constant_override("shadow_offset_y",2)
+	field.add_theme_constant_override("line_spacing",-2)
+	parent.add_child(field)
+	return field
+
+
+func _row(parent: Control, at: Vector2, area: Vector2) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.position = at
+	row.size = area
+	row.child_entered_tree.connect(func(node):
+		if node is Control: node.size_flags_horizontal = Control.SIZE_EXPAND_FILL)
+	parent.add_child(row)
+	return row
+
+
+## Speech bubble (cream plate + tail) anchored above the bottom-right portrait.
+func _speech(canvas: CanvasLayer, text: String) -> Label:
+	bubble = PanelContainer.new()
+	bubble.name = "CrewBubble"
+	bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := SetDressing.surface(Color("#fbf4e4f2"),18,Color("#1a2b30"),3)
+	style.content_margin_left = 20
+	style.content_margin_right = 20
+	style.content_margin_top = 10
+	style.content_margin_bottom = 12
+	style.shadow_color = Color(0,0,0,.25)
+	style.shadow_size = 6
+	style.shadow_offset = Vector2(0,3)
+	bubble.add_theme_stylebox_override("panel",style)
+	canvas.add_child(bubble)
+	bubble.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	bubble.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	bubble.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bubble.offset_right = -40
+	bubble.offset_bottom = -432
+	bubble.offset_left = -40
+	bubble.offset_top = -432
+	var line := Label.new()
+	line.text = text
+	line.add_theme_font_size_override("font_size",21)
+	line.add_theme_font_override("font",SetDressing.font("bold"))
+	line.add_theme_color_override("font_color",Color("#1d2c31"))
+	bubble.add_child(line)
+	var tail := Control.new()
+	tail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tail.draw.connect(func():
+		var p := Vector2(tail.size.x-40,tail.size.y+10)
+		tail.draw_colored_polygon(PackedVector2Array([p,p+Vector2(26,0),p+Vector2(18,22)]),Color("#fbf4e4f2"))
+		tail.draw_polyline(PackedVector2Array([p+Vector2(-1,1),p+Vector2(18,22),p+Vector2(27,1)]),Color("#1a2b30"),3,true))
+	bubble.add_child(tail)
+	tail.set_anchors_preset(Control.PRESET_FULL_RECT)
+	return line
 
 
 ## Online crew: [{"peer", "name", "color", "seat", "emotion"}], up to 3 shown.
@@ -83,6 +175,16 @@ func _setup_banner() -> void:
 
 
 func refresh(t: FlightSession.Telemetry, delta: float) -> void:
+	var vehicle: Dictionary = flight.hud.vehicle
+	vehicle.legs = not flight.rocket.stack.hardware.legs.is_empty()
+	vehicle.legs_down = vehicle.legs and flight.rocket.gear_down
+	vehicle.lights = Workshop.lights
+	vehicle.engines = flight.rocket.engines.size()
+	vehicle.stage = flight.stage
+	vehicle.stages = Workshop.stages
+	bubble.visible = flight.crew.text!=""
+	flight.hud.portraits = crew_panel.row_width()
+	_place_boarding_label()
 	flight.conditions.text = t.status
 	if t.heat>90 or t.has_shield:
 		flight.conditions.text += "\nTemperature %.0f °C   Heat load %.0f%%" % [t.heat,t.heat_load*100]
@@ -119,6 +221,35 @@ func refresh(t: FlightSession.Telemetry, delta: float) -> void:
 			flight.crew.text = Session.say("Flight systems nominal. Probably.")
 
 
+## Painted monitor bezel laid over a live portrait (16 px outside the frame border).
+static func monitor_frame() -> Panel:
+	var bezel := Panel.new()
+	bezel.name = "Bezel"
+	bezel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxTexture.new()
+	style.texture = SetDressing.texture("monitor")
+	style.set_texture_margin_all(22)
+	style.set_expand_margin_all(19)
+	bezel.add_theme_stylebox_override("panel",style)
+	return bezel
+
+
+## boarding.gd's bottom prompt: in its own place while walking outside (the
+## panels are hidden then); inside, lifted into the free strip above the hatch
+## badge so it never covers the attitude panel.
+func _place_boarding_label() -> void:
+	var access = flight.get("boarding")
+	if not access or not access.get("label"):
+		return
+	var prompt: Control = access.label
+	var bottom := -18.0
+	if not access.outside:
+		bottom = flight.hud.attitude_top()-74-flight.hud.size.y
+	if prompt.offset_bottom!=bottom:
+		prompt.offset_bottom = bottom
+		prompt.offset_top = bottom-108
+
+
 func _setup_portrait() -> void:
 	var layer := CanvasLayer.new()
 	flight.add_child(layer)
@@ -133,8 +264,11 @@ func _setup_portrait() -> void:
 	border.border_color = SetDressing.FRAME_EDGE
 	border.set_border_width_all(3)
 	frame.add_theme_stylebox_override("panel",border)
+	border.bg_color = Color("#0b1a1f")
+	border.set_content_margin_all(3)
 	var view := TextureRect.new()
 	frame.add_child(view)
+	frame.add_child(monitor_frame())
 	view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	view.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	flight.portrait.size = Vector2i(512,512)
@@ -145,8 +279,9 @@ func _setup_portrait() -> void:
 	var label := Label.new()
 	layer.add_child(label)
 	label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	label.position = Vector2(1570,693)
+	label.position = Vector2(1572,672)
 	label.text = "%s CAM" % Session.nick.to_upper()
+	label.add_theme_font_override("font",SetDressing.font("caps"))
 	label.add_theme_constant_override("outline_size",6)
 	label.add_theme_color_override("font_outline_color",Color("#102530"))
 	label.add_theme_font_size_override("font_size",22)
