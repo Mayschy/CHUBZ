@@ -1,5 +1,6 @@
 class_name FlightSession
 extends Node3D
+## Coordinates launch, flight and touchdown while keeping the public scene API stable.
 
 const SAFE_TOUCHDOWN_SPEED := 9.0
 const MIN_LANDING_ALIGNMENT := .78

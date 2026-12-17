@@ -1,4 +1,5 @@
 extends RefCounted
+## Derives orbital elements and apsides from a planet-relative position and velocity.
 
 const World = preload("res://scripts/flight/world.gd")
 

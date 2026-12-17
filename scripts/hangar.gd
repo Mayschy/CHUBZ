@@ -1,4 +1,5 @@
 extends Node3D
+## Edits rocket layouts with the free camera and provides the legacy launch workflow.
 
 const PIP = preload("res://assets/models/pip.glb")
 

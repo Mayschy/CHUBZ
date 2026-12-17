@@ -1,4 +1,6 @@
 extends RefCounted
+## Converts between scene and planet coordinates and provides radial gravity.
+## The integer origin preserves local precision as the vehicle moves.
 
 const SPEC = preload("res://data/chubterra.tres")
 static var radius: float = SPEC.get_meta("radius")

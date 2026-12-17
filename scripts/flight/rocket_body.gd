@@ -1,5 +1,7 @@
 class_name RocketBody
 extends RigidBody3D
+## Integrates forces, mass changes and contacts for one rigid rocket assembly.
+## Publishes the physical part of the display snapshot without advancing the simulation.
 
 signal shattered
 

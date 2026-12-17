@@ -1,4 +1,5 @@
 extends Control
+## Renders flight telemetry and the attitude ball in the local surface frame.
 
 const ICE = Color("#84e2e0")
 const AMBER = Color("#ffb650")

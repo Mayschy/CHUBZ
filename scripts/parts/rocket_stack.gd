@@ -1,5 +1,6 @@
 class_name RocketStack
 extends RefCounted
+## Builds a connected stage from layout rows and computes its mass distribution.
 
 const CAPSULE = preload("res://data/parts/capsule.tres")
 const TANK = preload("res://data/parts/tank.tres")

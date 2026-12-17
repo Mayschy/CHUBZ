@@ -1,4 +1,5 @@
 extends Node3D
+## Tracks heating, shielding and parachute state and updates their visible effects.
 
 const AREA := 230.0
 const OPEN_SECONDS := 2.4

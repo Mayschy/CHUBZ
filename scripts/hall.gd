@@ -1,10 +1,7 @@
 class_name HallSession
 extends Node3D
-## Walkable assembly hall with a bay crane and a mobile stair.
-## Workshop.layout stays the single source of truth. The assembled rocket is ONE
-## RigidBody3D hanging from the crane hook (PinJoint3D at the hook), so it swings.
-## The capsule is the root: hook the capsule first, then add parts under/around it.
-## Parts are shown K times their data size (data and flight stay 1:1).
+## Coordinates first-person assembly, controls and interaction in the physical hall.
+## Workshop.layout owns the design. One rigid assembly hangs from the crane.
 
 const HALL_MODEL := "res://assets/models/assembly_hall.glb"
 const Gantry := preload("res://scripts/hall_gantry.gd")
@@ -92,6 +89,7 @@ var assembly := preload("res://scripts/hall_assembly.gd").new()
 var console_panel := preload("res://scripts/hall_console_panel.gd").new()
 
 
+## Draws the hold-to-detach progress around the reticle.
 class Ring extends Control:
 	var progress := 0.0
 	var color := SetDressing.HOLD_RING

@@ -1,10 +1,6 @@
 extends Node3D
-## Visible relief around the camera: nested square rings (a geometry clipmap),
-## a water disc and deterministic low-poly scatter (trees, shrubs, rocks).
-## Everything is generated on a worker thread from `Terrain` and swapped in one
-## step, so the main thread only uploads finished arrays. Vertices are stored
-## relative to a tangent anchor on the datum sphere; the anchor is placed in the
-## scene in double precision every frame, so floating-origin shifts need no rebuild.
+## Displays terrain rings, water and local vegetation around the active camera.
+## Worker-built geometry uses a tangent anchor so origin shifts do not require a rebuild.
 
 const N := 32                 # cells per level side, must be divisible by 4
 const LEVELS := 11

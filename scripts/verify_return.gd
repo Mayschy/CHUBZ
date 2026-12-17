@@ -1,4 +1,5 @@
 extends Node
+## Exercises staging, recovery and the optional orbiter mission in an exported build.
 
 var failed := false
 var screenshots := false

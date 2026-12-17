@@ -1,9 +1,6 @@
 extends Node3D
-## Collision for the relief. Each patch is a HeightMapShape3D sampled from
-## `Terrain` in the tangent frame of its centre and shared by every body near
-## it (rocket, spent stages, debris, Chubz). A patch is rebuilt on a worker thread
-## while its predecessor still covers the body, so walking and low flight do not
-## hitch. Patches are placed from double-precision planet coordinates each tick.
+## Maintains shared height-map collision patches around moving bodies.
+## Samples terrain off the main thread and places patches relative to the floating origin.
 
 const SIDE := 64              # samples per side (power of two for Jolt height fields)
 const SPACING := 4.0

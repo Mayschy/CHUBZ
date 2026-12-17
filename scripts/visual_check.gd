@@ -1,4 +1,5 @@
 extends Node
+## Checks scene transitions, graphics settings and restoration across launches.
 
 var failed := false
 var capture := false

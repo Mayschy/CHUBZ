@@ -1,4 +1,5 @@
 extends SceneTree
+## Verifies offline music, effects and separate volume controls in the running scenes.
 
 var failures := 0
 

@@ -1,4 +1,5 @@
 extends Node3D
+## Switches a model’s light sources in response to the workshop lighting signal.
 
 var lenses: Array = []
 var lamps: Array = []

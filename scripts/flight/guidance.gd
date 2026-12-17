@@ -1,4 +1,5 @@
 extends RefCounted
+## Flies the reference orbiter through ordinary pilot commands and stage actions.
 
 const Orbit = preload("res://scripts/flight/orbit.gd")
 var mode: String = ""

@@ -1,4 +1,5 @@
 extends Node3D
+## Scales plume, steam and ground dust with actual engine power and clearance.
 
 @onready var settings := get_node("/root/Navigation")
 var power: float = 0.0

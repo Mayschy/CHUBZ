@@ -1,4 +1,5 @@
 extends Camera3D
+## Navigates the construction editor independently of part selection.
 
 var speed: float = 5.0
 var velocity: Vector3 = Vector3.ZERO

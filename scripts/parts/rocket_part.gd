@@ -1,5 +1,6 @@
 class_name RocketPart
 extends Resource
+## Describes one part and the sockets available for its current orientation.
 
 const RAIL_COUNT := 24
 

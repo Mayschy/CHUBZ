@@ -1,4 +1,5 @@
 extends Node
+## Owns the shared layout and converts versioned designs into flight assemblies.
 
 signal lighting(enabled: bool)
 

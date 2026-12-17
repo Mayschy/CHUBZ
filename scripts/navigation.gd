@@ -1,4 +1,5 @@
 extends CanvasLayer
+## Routes scenes and pause menus and applies persisted graphics and sound settings.
 
 signal changed
 

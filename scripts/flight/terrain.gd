@@ -1,9 +1,7 @@
 class_name Terrain
 extends RefCounted
-## Chubterra relief. One deterministic function of the direction from the planet
-## centre, shared by the visible clipmap, the collision patches, the scatter and
-## the instruments. Land lies 0..1000 m above the launch-pad datum; a few shallow
-## basins dip below the water line. The pad and its surroundings stay exactly flat.
+## Provides deterministic Chubterra elevations and surface colors for physics and rendering.
+## The pad and its immediate surroundings stay flat.
 
 const RADIUS := 300000.0
 const SEA := -6.0

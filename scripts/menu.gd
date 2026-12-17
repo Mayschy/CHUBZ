@@ -1,4 +1,5 @@
 extends Node3D
+## Presents the main menu and restores locally saved designs.
 
 var camera: Camera3D
 var elapsed: float = 0.0

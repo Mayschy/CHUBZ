@@ -1,5 +1,6 @@
 class_name SetDressing
 extends RefCounted
+## Shares environment setup, scene props and UI styles across the game.
 
 const WARNING := Color("#ffc574")
 const READY := Color("#81ead8")

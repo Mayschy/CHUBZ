@@ -1,4 +1,5 @@
 extends Control
+## Projects the current orbit and predicted ground impact into the interactive map.
 
 const World = preload("res://scripts/flight/world.gd")
 const TEAL = Color("#74e5da")

@@ -1,4 +1,5 @@
 extends WorldEnvironment
+## Applies time of day and quality settings to the sky, lights and environment.
 
 const TIMES = [
 	["456cb1","ffbc9b","ffd5ce","ffb897",14.0,-126.0,1.3,.46,.54],

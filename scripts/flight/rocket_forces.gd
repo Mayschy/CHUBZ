@@ -1,5 +1,6 @@
 class_name RocketForces
 extends RefCounted
+## Computes the atmosphere, drag and propellant use shared by flight and instruments.
 
 const STANDARD_GRAVITY := 9.80665
 const SEA_LEVEL_DENSITY := 1.225

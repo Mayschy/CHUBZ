@@ -1,4 +1,5 @@
 extends SubViewport
+## Animates the Chubz portrait from flight telemetry and manual reactions.
 
 const Telemetry = preload("res://scripts/flight/telemetry.gd")
 

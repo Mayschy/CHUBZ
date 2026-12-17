@@ -1,4 +1,5 @@
 extends StaticBody3D
+## Renders the player from a reflected viewpoint clipped to the mirror plane.
 
 # The reflected eye looks out through the mirror plane. The near plane hides
 # geometry behind the frame, including the back of the stand.

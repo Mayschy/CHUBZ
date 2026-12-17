@@ -1,4 +1,5 @@
 extends VBoxContainer
+## Edits engine, separation and recovery actions for the current Workshop layout.
 
 var editor: Node
 var feed: Button

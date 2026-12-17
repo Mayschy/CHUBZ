@@ -1,4 +1,5 @@
 extends Node3D
+## Places repeatable groups of trees, shrubs and grass around the launch site.
 
 var rng := RandomNumberGenerator.new()
 
