@@ -16,9 +16,11 @@ var tow_offset: Transform3D = Transform3D()
 
 # Only refine the broad physics hit on button-down. Both contacts live
 # in body space so neither glove slides when the body trails a turn.
-func surface_contacts(body: Node3D, hit: Vector3) -> Array:
-	var origin: Vector3 = hall.player.camera.global_position
-	var side: Vector3 = hall.player.camera.global_basis.x
+func surface_contacts(body: Node3D, hit: Vector3, eye: Camera3D = null) -> Array:
+	if eye == null:
+		eye = hall.player.camera
+	var origin: Vector3 = eye.global_position
+	var side: Vector3 = eye.global_basis.x
 	var targets := [hit,hit+side*.36,hit-side*.36,hit+side*.18,hit-side*.18]
 	var nearest := [INF,INF,INF,INF,INF]
 	var points := targets.duplicate()

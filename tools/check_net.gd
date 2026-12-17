@@ -159,6 +159,20 @@ func host_run() -> void:
 	check(solo_move > 1.0 and heavy.gravity_scale == 0.0, "Alfa drags the engine along (%.1f m)" % solo_move)
 	report = await ask(a, "report")
 	check(report.holding == id, "Alfa's game knows it holds the engine")
+	# R: the toss plays on the host, the part lands turned and everyone sees it fly.
+	var turn0: float = heavy.get_meta("turn")
+	await ask(b, "watch_start")
+	await ask(a, "turn")
+	await until(func(): return net.holds[a].toss > 0, 2)
+	await seconds(.15)
+	var spinning: float = absf(heavy.get_child(0).rotation.y) + heavy.get_child(0).position.y
+	check(net.holds[a].toss > 0 and spinning > .05, "Alfa's R tosses the engine on the host")
+	await seconds(.8)
+	check(heavy.get_meta("turn") == fposmod(turn0 + 1., 4.) and net.holds[a].toss == 0. and heavy.get_child(0).position == Vector3.ZERO,
+		"The engine lands turned and back in Alfa's hands (turn %d)" % int(heavy.get_meta("turn")))
+	var seen_toss = await ask(b, "watch_end", [a, id])
+	check(seen_toss is Array and seen_toss[0] > .5 and seen_toss[1] > .05 and seen_toss[2] == int(heavy.get_meta("turn")),
+		"Bravo sees the toss in the air and the new turn (%s)" % str(seen_toss))
 	await ask(b, "grab", [id, Vector3(0, .5, 0)])
 	await until(func(): return net.holds.has(b), 3)
 	check(net.holds.has(a) and net.holds.has(b) and net.holds[b].body == heavy, "Two players hold the same engine")
@@ -296,6 +310,15 @@ func client_command(command: String, args: Array):
 		"traffic_end":
 			var sent := (root.multiplayer.multiplayer_peer as ENetMultiplayerPeer).host.pop_statistic(ENetConnection.HOST_TOTAL_SENT_DATA)
 			return sent / maxf((Time.get_ticks_msec() - traffic_from) / 1000.0, .001)
+		"turn":
+			h.net.send_act("turn", [])
+		"watch_start":
+			watch = [0.0, 0.0]
+			watching = true
+		"watch_end":
+			watching = false
+			var part = h.net.parts.get(int(args[1]))
+			return [watch[0], watch[1], int(part.get_meta("turn")) if part else -1]
 		"track_start":
 			track = []
 			tracking = true
@@ -311,7 +334,17 @@ func client_command(command: String, args: Array):
 	return true
 
 
+var watch := [0.0, 0.0]
+var watching := false
+
+
 func _process(_delta: float) -> bool:
+	if watching and hall() and hall().net:
+		for peer in hall().net.avatars:
+			var grip = hall().net.avatars[peer].grip
+			watch[0] = maxf(watch[0], grip.toss_t)
+			if grip.pulling():
+				watch[1] = maxf(watch[1], absf(grip.body.get_child(0).rotation.y) + grip.body.get_child(0).position.y)
 	if tracking and hall() and hall().net and hall().net.avatars.has(1):
 		track.append(hall().net.avatars[1].global_position)
 	return false

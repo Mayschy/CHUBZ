@@ -12,8 +12,8 @@ const FULL_EVERY := 1.0           # full part list (spawn / free / turn / flip)
 const LAYOUT_EVERY := .25
 const GRAB_SLACK := 4.0           # client grabs may lag the host avatar a little
 const HISTORY := 24
-const P_INTS := 3                 # peer, emotion, held part
-const P_FLOATS := 11              # pos, yaw, look, contact a, contact b
+const P_INTS := 4                 # peer, emotion, held part, toss flags (1 flip, 2 caught)
+const P_FLOATS := 12              # pos, yaw, look, contact a, contact b, toss 0..1
 const ROCKET_FLOATS := 8
 const STAGE_FLOATS := 6
 
@@ -40,6 +40,7 @@ var have_layout: bool = false
 var my_grip: RemoteGrip
 var holding: int = -1
 var states_received: int = 0
+var tossed: Dictionary = {}       # client: parts animated by a toss last frame
 
 
 func _ready() -> void:
@@ -56,6 +57,7 @@ func _ready() -> void:
 		hall.gantry.freeze = true
 		hall.player.puppet = true
 		my_grip = RemoteGrip.new()
+		my_grip.avatar = hall.player
 		add_child(my_grip)
 		hall.player.grip = my_grip
 		hall.show_notice("Connected to %s's hangar" % Session.player_name(1), SetDressing.READY)
@@ -93,6 +95,7 @@ func _make_avatar(peer: int) -> CharacterBody3D:
 	else:
 		body.puppet = true
 	var grip := RemoteGrip.new()
+	grip.avatar = body
 	add_child(grip)
 	body.grip = grip
 	body.name = "Chubz_%d" % peer
@@ -207,6 +210,9 @@ func _host_step(delta: float) -> void:
 ## Everyone holding the same part pulls it toward their own hands. With two
 ## holders a heavy part behaves as if it weighed half as much.
 func _carry(dt: float) -> void:
+	for peer in holds.keys():
+		if holds[peer].toss > 0 and is_instance_valid(holds[peer].body):
+			_toss_step(peer, dt)
 	var groups := {}
 	for peer in holds.keys():
 		var hold: Dictionary = holds[peer]
@@ -220,7 +226,8 @@ func _carry(dt: float) -> void:
 		var pullers: Array = []
 		for peer in groups[body]:
 			var hold: Dictionary = holds[peer]
-			pullers.append([avatars[peer].camera, (hold.contacts[0] + hold.contacts[1]) * .5, hold.distance])
+			var centre: Vector3 = hold.centre if hold.toss > 0 else (hold.contacts[0] + hold.contacts[1]) * .5
+			pullers.append([avatars[peer].camera, centre, hold.distance])
 		if hall.carried == body:
 			pullers.append([hall.player.camera, (hall.contacts[0] + hall.contacts[1]) * .5, hall.carry_distance])
 		var share := body.mass / pullers.size()
@@ -243,6 +250,58 @@ func _carry(dt: float) -> void:
 			body.angular_velocity = Vector3.UP * lerpf(body.angular_velocity.y, clampf(yaw * 10, -6, 6), 1 - exp(-rate * dt))
 
 
+## R/T for a client's part: the same toss as hall_grip.start_toss. One toss per
+## part at a time; a second press while in the air queues the next turn.
+func _start_toss(peer: int, flip: bool) -> void:
+	var hold: Dictionary = holds[peer]
+	if hold.toss > 0:
+		hold.pending = 2 if flip else 1
+		return
+	if hall.carried == hold.body and hall.toss > 0:
+		return
+	for other in holds:
+		if other != peer and holds[other].body == hold.body and holds[other].toss > 0:
+			return
+	hold.toss = .0001
+	hold.flip = flip
+	hold.caught = false
+	hold.centre = (hold.contacts[0] + hold.contacts[1]) * .5
+
+
+func _toss_step(peer: int, dt: float) -> void:
+	var hold: Dictionary = holds[peer]
+	var part: RigidBody3D = hold.body
+	var grip: RemoteGrip = avatars[peer].grip
+	hold.toss = minf(hold.toss + dt, hall.TOSS_TIME)
+	var t: float = hold.toss / hall.TOSS_TIME
+	if not hold.caught and t >= .76:
+		hold.caught = true
+		if hold.flip:
+			part.set_meta("flipped", not part.get_meta("flipped"))
+		else:
+			part.set_meta("turn", fposmod(part.get_meta("turn") + 1., 4.))
+			part.rotation.y += PI / 2
+			hold.yaw += PI / 2
+		# Regrip from this Chubz's side after the turn, so the arms never cross.
+		var aim := part.global_position
+		aim.y += hold.centre.y
+		hold.contacts = hall.grip.surface_contacts(part, aim, avatars[peer].camera)
+		hold.centre = (hold.contacts[0] + hold.contacts[1]) * .5
+	RemoteGrip.animate(part, t, hold.flip, hold.caught)
+	grip.contacts = hold.contacts
+	grip.toss_t = t
+	grip.toss_flip_now = hold.flip
+	grip.toss_caught = hold.caught
+	if t >= 1.:
+		hold.toss = 0.
+		grip.toss_t = 0.
+		RemoteGrip.animate(part, 0., false, false)
+		if hold.pending:
+			var again: bool = hold.pending == 2
+			hold.pending = 0
+			_start_toss(peer, again)
+
+
 ## True while somebody other than the local player still holds `body` (host).
 func held(body: Node3D) -> bool:
 	for peer in holds:
@@ -255,6 +314,10 @@ func _release(peer: int) -> void:
 	if not holds.has(peer):
 		return
 	var body: RigidBody3D = holds[peer].body
+	if is_instance_valid(body) and holds[peer].toss > 0:
+		holds[peer].toss = hall.TOSS_TIME * .76 if not holds[peer].caught else hall.TOSS_TIME
+		_toss_step(peer, hall.TOSS_TIME)
+		RemoteGrip.animate(body, 0., false, false)
 	holds.erase(peer)
 	if avatars.has(peer):
 		avatars[peer].grip.body = null
@@ -285,18 +348,20 @@ func _send_state() -> void:
 	var ints := PackedInt32Array()
 	var floats := PackedFloat32Array([clock])
 	# players: the host itself, then remote peers
-	var everyone := [[1, hall.player, hall.carried, hall.contacts]]
+	var everyone := [[1, hall.player, hall.carried, hall.contacts,
+		hall.toss / hall.TOSS_TIME if hall.carried else 0.0, int(hall.grip.toss_flip) + 2 * int(hall.caught)]]
 	for peer in avatars:
 		var hold: Dictionary = holds.get(peer, {})
-		everyone.append([peer, avatars[peer], hold.get("body"), hold.get("contacts", [Vector3.ZERO, Vector3.ZERO])])
+		everyone.append([peer, avatars[peer], hold.get("body"), hold.get("contacts", [Vector3.ZERO, Vector3.ZERO]),
+			hold.get("toss", 0.0) / hall.TOSS_TIME, int(hold.get("flip", false)) + 2 * int(hold.get("caught", false))])
 	ints.append(everyone.size())
 	for item in everyone:
 		var body: CharacterBody3D = item[1]
 		var held_body: Node = item[2]
-		ints.append_array([item[0], body.emotion, _net_id(held_body) if is_instance_valid(held_body) and held_body.get_parent() == hall.free_parts else -1])
+		ints.append_array([item[0], body.emotion, _net_id(held_body) if is_instance_valid(held_body) and held_body.get_parent() == hall.free_parts else -1, item[5]])
 		var p := body.global_position
 		var c: Array = item[3]
-		floats.append_array([p.x, p.y, p.z, body.rotation.y, body.look_x, c[0].x, c[0].y, c[0].z, c[1].x, c[1].y, c[1].z])
+		floats.append_array([p.x, p.y, p.z, body.rotation.y, body.look_x, c[0].x, c[0].y, c[0].z, c[1].x, c[1].y, c[1].z, item[4]])
 	var r := hall.rocket.global_position
 	var q := hall.rocket.global_basis.get_rotation_quaternion()
 	floats.append_array([1.0 if hall.rocket.visible else 0.0, r.x, r.y, r.z, q.x, q.y, q.z, q.w])
@@ -308,9 +373,9 @@ func _send_state() -> void:
 			listed.append(body)
 	ints.append_array([listed.size(), 1 if full else 0])
 	for body: RigidBody3D in listed:
-		ints.append(_net_id(body))
+		ints.append_array([_net_id(body), int(body.get_meta("flipped")) + 2 * int(body.get_meta("turn"))])
 		if full:
-			ints.append_array([kinds.find(String(body.get_meta("id"))), int(body.get_meta("flipped")) + 2 * int(body.get_meta("turn"))])
+			ints.append(kinds.find(String(body.get_meta("id"))))
 		var bp := body.global_position
 		var bq := body.global_basis.get_rotation_quaternion()
 		floats.append_array([bp.x, bp.y, bp.z, bq.x, bq.y, bq.z, bq.w])
@@ -341,10 +406,10 @@ func act(kind: String, args: Array) -> void:
 			if body.camera.global_position.distance_to(point) > hall.REACH + 2.0 + GRAB_SLACK:
 				return
 			_release(peer)
-			var side: Vector3 = part.global_basis.inverse() * body.camera.global_basis.x
-			holds[peer] = {"body": part, "contacts": [args[1] + side * .18, args[1] - side * .18],
+			var contacts: Array = hall.grip.surface_contacts(part, point, body.camera)
+			holds[peer] = {"body": part, "contacts": contacts, "centre": (contacts[0] + contacts[1]) * .5,
 				"distance": clampf(body.camera.global_position.distance_to(point), 1.15, hall.REACH + 3.0),
-				"yaw": part.rotation.y - body.rotation.y}
+				"yaw": part.rotation.y - body.rotation.y, "toss": 0.0, "flip": false, "caught": false, "pending": 0}
 			part.collision_mask = hall.FLOOR_LAYER | hall.FREE_LAYER | hall.ATTACHED_LAYER | hall.GANTRY_LAYER | hall.RAIL_LAYER | 8
 			body.grip.body = part
 			body.grip.contacts = holds[peer].contacts
@@ -355,15 +420,7 @@ func act(kind: String, args: Array) -> void:
 				holds[peer].distance = clampf(holds[peer].distance + .8 * signf(args[0]), 1.15, hall.REACH + 3.0)
 		"turn", "flip":
 			if holds.has(peer):
-				var part: RigidBody3D = holds[peer].body
-				if kind == "flip":
-					part.set_meta("flipped", not part.get_meta("flipped"))
-					part.get_child(0).rotation.x = PI if part.get_meta("flipped") else 0.0
-				else:
-					part.set_meta("turn", fposmod(part.get_meta("turn") + 1.0, 4.0))
-					part.rotation.y += PI / 2
-					holds[peer].yaw += PI / 2
-				full_timer = FULL_EVERY
+				_start_toss(peer, kind == "flip")
 		"detach":
 			var uid := int(args[0])
 			var index := hall.assembly.index_of(uid)
@@ -415,6 +472,7 @@ func state(ints: PackedInt32Array, floats: PackedFloat32Array) -> void:
 		var peer: int = ints[i]
 		var emotion: int = ints[i + 1]
 		var held_id: int = ints[i + 2]
+		var toss_flags: int = ints[i + 3]
 		i += P_INTS
 		var values := floats.slice(f, f + P_FLOATS)
 		f += P_FLOATS
@@ -430,7 +488,7 @@ func state(ints: PackedInt32Array, floats: PackedFloat32Array) -> void:
 		grip.contacts = [Vector3(values[5], values[6], values[7]), Vector3(values[8], values[9], values[10])]
 		if peer == Session.me():
 			holding = held_id
-		_push("p%d" % peer, [t, Vector3(values[0], values[1], values[2]), values[3], values[4]])
+		_push("p%d" % peer, [t, Vector3(values[0], values[1], values[2]), values[3], values[4], values[11], toss_flags])
 	for peer in avatars.keys():
 		if not seen.has(peer):
 			_drop_avatar(peer)
@@ -447,13 +505,12 @@ func state(ints: PackedInt32Array, floats: PackedFloat32Array) -> void:
 	var present := {}
 	for n in listed:
 		var id: int = ints[i]
-		i += 1
+		var flags: int = ints[i + 1]
+		i += 2
 		var kind := -1
-		var flags := 0
 		if full:
 			kind = ints[i]
-			flags = ints[i + 1]
-			i += 2
+			i += 1
 		present[id] = true
 		var body: RigidBody3D = parts.get(id)
 		if body == null and full and kind >= 0 and kind < kinds.size():
@@ -465,12 +522,7 @@ func state(ints: PackedInt32Array, floats: PackedFloat32Array) -> void:
 		if body == null:
 			f += 7
 			continue
-		if full:
-			var flipped := flags & 1 == 1
-			body.set_meta("flipped", flipped)
-			body.set_meta("turn", float(flags >> 1))
-			body.get_child(0).rotation.x = PI if flipped else 0.0
-		_push("f%d" % id, [t, Vector3(floats[f], floats[f + 1], floats[f + 2]), Quaternion(floats[f + 3], floats[f + 4], floats[f + 5], floats[f + 6]).normalized()])
+		_push("f%d" % id, [t, Vector3(floats[f], floats[f + 1], floats[f + 2]), Quaternion(floats[f + 3], floats[f + 4], floats[f + 5], floats[f + 6]).normalized(), flags])
 		f += 7
 	if full:
 		for id in parts.keys():
@@ -527,6 +579,11 @@ func _client_frame(delta: float) -> void:
 			var body: CharacterBody3D = hall.player if peer == Session.me() else avatars.get(peer)
 			if body == null:
 				continue
+			var grip: RemoteGrip = body.grip
+			var near: Array = a if w < .5 else b
+			grip.toss_t = lerpf(a[4], b[4], w) if a[4] > 0 and b[4] >= a[4] else near[4]
+			grip.toss_flip_now = near[5] & 1 == 1
+			grip.toss_caught = grip.toss_t >= .76
 			var pos: Vector3 = a[1].lerp(b[1], w)
 			body.velocity = (pos - body.position) / maxf(delta, .001)
 			body.position = pos
@@ -549,6 +606,21 @@ func _client_frame(delta: float) -> void:
 			var body: RigidBody3D = parts.get(int(key.substr(1)))
 			if body:
 				body.global_transform = Transform3D(Basis(a[2].slerp(b[2], w)), a[1].lerp(b[1], w))
+				var flags: int = (a if w < .5 else b)[3]
+				if body.get_meta("flipped") != (flags & 1 == 1) or int(body.get_meta("turn")) != flags >> 1:
+					body.set_meta("flipped", flags & 1 == 1)
+					body.set_meta("turn", float(flags >> 1))
+					RemoteGrip.animate(body, 0., false, false)
+	# Tossed parts follow their holder's toss; a finished toss lands the model.
+	var now_tossed := {}
+	for grip in _all_grips():
+		if grip.pulling() and grip.toss_t > 0:
+			RemoteGrip.animate(grip.body, grip.toss_t, grip.toss_flip_now, grip.toss_caught)
+			now_tossed[grip.body] = true
+	for part in tossed:
+		if is_instance_valid(part) and not now_tossed.has(part):
+			RemoteGrip.animate(part, 0., false, false)
+	tossed = now_tossed
 	if holding >= 0 and parts.has(holding):
 		var what: String = Workshop.CATALOG[parts[holding].get_meta("id")].title
 		var helpers := 0
@@ -556,6 +628,13 @@ func _client_frame(delta: float) -> void:
 			if avatars[peer].grip.body == parts[holding]:
 				helpers += 1
 		hall.target_label.text = "%s   %s   R turn / T flip / wheel distance" % [what, "carrying together" if helpers else "release to attach"]
+
+
+func _all_grips() -> Array:
+	var list := [my_grip]
+	for peer in avatars:
+		list.append(avatars[peer].grip)
+	return list
 
 
 func _send_input() -> void:
