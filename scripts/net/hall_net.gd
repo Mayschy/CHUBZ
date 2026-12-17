@@ -40,7 +40,9 @@ var have_layout: bool = false
 var my_grip: RemoteGrip
 var holding: int = -1
 var states_received: int = 0
-var tossed: Dictionary = {}       # client: parts animated by a toss last frame
+var tossed: Dictionary = {}
+var ready_peers: Dictionary = {}  # host: clients whose HallNet exists (else RPCs hit "Node not found")
+const MTU_SAFE := 1100            # bigger state packets go reliable (ENet fragments them)       # client: parts animated by a toss last frame
 var ghosting: bool = false        # client: this net node drives hall.ghost for the held part
 var snap: Dictionary = {}         # client: best_snap of the held part this frame
 var orders_sent: int = 0          # client: orders sent to the host (tests)
@@ -65,6 +67,7 @@ func _ready() -> void:
 		add_child(my_grip)
 		hall.player.grip = my_grip
 		hall.show_notice("Connected to %s's hangar" % Session.player_name(1), SetDressing.READY)
+		Session.send(rpc_id.bind(1, "hall_ready"))
 	_roster()
 
 
@@ -85,6 +88,9 @@ func _roster() -> void:
 		for peer in Session.players:
 			if peer != 1 and not avatars.has(peer):
 				_make_avatar(peer)
+		for peer in ready_peers.keys():
+			if not Session.players.has(peer):
+				ready_peers.erase(peer)
 		layout_text = ""            # everybody gets the current design again
 	for peer in tags:
 		tags[peer].text = Session.player_name(peer)
@@ -158,7 +164,7 @@ func _process(delta: float) -> void:
 			var text := Workshop.encode()
 			if text != layout_text:
 				layout_text = text
-				Session.send(rpc.bind("layout", text), text.length())
+				_to_ready("layout", [text], text.length())
 		state_timer += delta
 		full_timer += delta
 		if state_timer >= 1.0 / STATE_HZ:
@@ -383,7 +389,27 @@ func _send_state() -> void:
 		var bp := body.global_position
 		var bq := body.global_basis.get_rotation_quaternion()
 		floats.append_array([bp.x, bp.y, bp.z, bq.x, bq.y, bq.z, bq.w])
-	Session.send(rpc.bind("state", ints, floats), (ints.size() + floats.size()) * 4)
+	var size := (ints.size() + floats.size()) * 4
+	_to_ready("state_big" if size > MTU_SAFE else "state", [ints, floats], size)
+
+
+## Host: send only to clients whose hangar is loaded.
+func _to_ready(method: String, args: Array, size: int) -> void:
+	for peer in ready_peers:
+		Session.send(Callable(self, "rpc_id").bindv([peer, method] + args), size)
+
+
+@rpc("any_peer", "reliable")
+func hall_ready() -> void:
+	if not is_inside_tree() or not Session.is_host():
+		return
+	ready_peers[multiplayer.get_remote_sender_id()] = true
+	layout_text = ""
+
+
+@rpc("authority", "reliable")
+func state_big(ints: PackedInt32Array, floats: PackedFloat32Array) -> void:
+	state(ints, floats)
 
 
 @rpc("any_peer", "unreliable_ordered")
