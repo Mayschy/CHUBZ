@@ -28,12 +28,27 @@ var camera_target := Vector3.ZERO
 var throttle_command := 0.0
 var launched := false
 var boarding := preload("res://scripts/flight/boarding.gd").new()
+var ground := preload("res://scripts/flight/ground.gd").new()
+var relief := preload("res://scripts/flight/terrain_view.gd").new()
+var mission := preload("res://scripts/flight/mission_menu.gd").new()
+var badge := preload("res://scripts/flight/hatch_badge.gd").new()
+var airborne := false
+var landings := 0
+var splashes := []
+var recent_splashes := []
 
 
 func _ready() -> void:
 	SetDressing.sky(self, false)
 	site = get_child(0) as WorldEnvironment
-	SetDressing.box(self,Vector3(550,1,550),Vector3.DOWN*.5,Color("#6d824d"))
+	# The painted backdrop hills of the range model are replaced by real relief.
+	for node in site.structure.find_children("*","MeshInstance3D",true,false):
+		if String(node.name).get_slice("_",0) in ["Hills","Forest","Ridge","Summit"]:
+			node.hide()
+	ground.world = world
+	add_child(ground)
+	relief.world = world
+	add_child(relief)
 	rocket = RocketBody.new()
 	rocket.position.y = 0.02
 	rocket.freeze = true
@@ -50,9 +65,10 @@ func _ready() -> void:
 				break
 	add_child(rocket)
 	rocket.reset_physics_interpolation()
-	_surface(rocket)
+	ground.track([rocket])
 	rocket.shattered.connect(_crash.bind(rocket))
 	camera.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
+	camera.far = 220000
 	_setup_portrait()
 	add_child(camera)
 	var canvas := CanvasLayer.new()
@@ -69,7 +85,7 @@ func _ready() -> void:
 	ignition.disabled = rocket.fuel <= 0.0
 	if ignition.disabled:
 		crew.text = "Pip · Did we pack a tank?"
-	SetDressing.label(rows, "W / S  Pitch     A / D  Yaw\nQ / E  Roll      Shift / Ctrl  Throttle\nT  Stability assist    L  Lights\nRMB  Orbit   C  Mode   F  Focus\nHold F  Exit on pad    N  Legs", 21)
+	SetDressing.label(rows, "W / S  Pitch     A / D  Yaw\nQ / E  Roll      Shift / Ctrl  Throttle\nT  Stability assist    L  Lights\nRMB  Orbit   C  Mode   F  Focus\nHold F  Exit when stopped    N  Legs", 21)
 	SetDressing.button(rows, "Return to Workshop", Navigation.leave.bind(Navigation.HALL))
 	var map_layer := CanvasLayer.new()
 	map_layer.layer = 10
@@ -78,7 +94,12 @@ func _ready() -> void:
 	chart.hide()
 	map_layer.add_child(chart)
 	add_child(boarding)
+	mission.flight = self
+	add_child(mission)
+	badge.flight = self
+	add_child(badge)
 	_follow_camera(1.0)
+	relief.settle(camera.global_position)
 
 
 var chart := preload("res://scripts/flight/map.gd").new()
@@ -133,32 +154,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			Workshop.toggle_lights()
 
 
-var remote_patch: MeshInstance3D
-var patches := {}
-
-func _surface(body: RigidBody3D):
-	var h := world.altitude(body.position)
-	var patch: StaticBody3D = patches.get(body)
-	if h>220:
-		if patch:
-			patch.queue_free()
-			patches.erase(body)
-		return
-	if not patch:
-		patch = StaticBody3D.new()
-		var shape := CollisionShape3D.new()
-		shape.shape = BoxShape3D.new()
-		shape.shape.size = Vector3(300,30,300)
-		shape.position.y = -15
-		patch.add_child(shape)
-		add_child(patch)
-		patches[body] = patch
-	else:
-		var offset := body.position-patch.position
-		if offset.slide(patch.basis.y).length()<60: return
-	var normal := world.radial(body.position).normalized()
-	patch.transform = Transform3D(Basis(Quaternion(Vector3.UP,normal)),body.position-normal*h)
-
 func _physics_process(delta: float) -> void:
 	var step := world.shift(rocket.position)
 	if not step.is_zero_approx():
@@ -170,23 +165,35 @@ func _physics_process(delta: float) -> void:
 			if node is Node3D:
 				node.position -= step
 		camera_target -= step
-	for owner_body in patches.keys():
-		if not is_instance_valid(owner_body):
-			patches[owner_body].queue_free()
-			patches.erase(owner_body)
-	for body in [rocket]+detached:
-		if is_instance_valid(body): _surface(body)
+	var bodies := [rocket]+detached
 	for piece in debris:
 		if is_instance_valid(piece):
-			_surface(piece)
+			bodies.append(piece)
 			piece.apply_central_force(world.gravity(piece.position)*piece.mass)
-	if not launched or rocket.broken or finished:
+			_sink(piece)
+	ground.track(bodies,boarding.player if boarding.outside else null)
+	for body in [rocket]+detached:
+		if is_instance_valid(body) and body.splash>0:
+			splash(body.global_position,body.splash,body.stack.height)
+			body.splash = 0
+	if not launched or rocket.broken:
 		return
 	duration += delta
 	ceiling = maxf(ceiling,rocket.altitude())
 	peak = maxf(peak,rocket.linear_velocity.length())
-	if ceiling>1 and rocket.on_ground:
+	var clearance := ground.agl(rocket.position)
+	if not rocket.on_ground and clearance>1.0:
+		if not airborne:
+			airborne = true
+			rocket.touchdown = 0
+			portrait.landed = false
+			finished = false
+	if airborne and rocket.on_ground:
+		airborne = false
 		_finish(rocket.touchdown<=9 and rocket.basis.y.dot(rocket.up())>.78 and not rocket.recovery.damaged)
+	if boarding.outside:
+		rocket.throttle = 0
+		rocket.steering = Vector3.ZERO
 		return
 	throttle_command = clampf(throttle_command + delta * _axis(KEY_SHIFT, KEY_CTRL), 0.0, 1.0)
 	rocket.throttle = throttle_command
@@ -198,24 +205,11 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	_follow_camera(1.0 - exp(-10.0 * delta))
 	hud.update_panel(delta)
+	var eye := get_viewport().get_camera_3d()
+	relief.follow(eye.global_position if eye else camera.global_position)
 	if site and "sky_mat" in site:
 		var observer := world.radial(camera.position)/world.radius
 		var altitude := maxf(0,world.altitude(camera.position))
-		if not remote_patch:
-			remote_patch = MeshInstance3D.new()
-			remote_patch.mesh = PlaneMesh.new()
-			remote_patch.mesh.size = Vector2(2600,2600)
-			var ground := StandardMaterial3D.new()
-			ground.albedo_color = Color("#727f49")
-			site.finish_surface(ground)
-			ground.metallic = 0
-			remote_patch.material_override = ground
-			remote_patch.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
-			add_child(remote_patch)
-		remote_patch.visible = altitude<1200 and Vector3(world.origin).length()>2200
-		if remote_patch.visible:
-			remote_patch.transform = Transform3D(Basis(Quaternion(Vector3.UP,hud.up)),rocket.position-hud.up*hud.height)
-
 		var blend := smoothstep(0,world.top,altitude)
 		var air := exp(-altitude/4500)*(1-blend)
 		var light: Vector3 = site.sun.basis.z
@@ -226,7 +220,7 @@ func _process(delta: float) -> void:
 		site.sky_mat.set_shader_parameter("solar",light)
 		site.sky_mat.set_shader_parameter("space",blend)
 		site.environment.fog_sky_affect = .03*(1-blend)
-		site.environment.fog_density = .0024*air
+		site.environment.fog_density = .00034*air
 		site.environment.volumetric_fog_density = .00065*air
 		if not site.blend or not site.blend.is_running():
 			var preset: Array = site.TIMES[Navigation.time_index]
@@ -245,7 +239,7 @@ func _process(delta: float) -> void:
 			conditions.text += "\n"+recovery.warning
 	stage_info.text = "Stage %d / %d    Engines %d\n%s" % [stage,Workshop.stages,rocket.active_count(),remaining()]
 	if guided_design and (stage==0 or pilot.mode or (stage==2 and rocket.altitude()>world.top)): stage_info.text += "\nG   "+(pilot.mode if pilot.mode else "Guidance")+"     X   Cut"
-	ignition.disabled = boarding.outside or stage>=Workshop.stages or finished or rocket.broken
+	ignition.disabled = boarding.outside or stage>=Workshop.stages or rocket.broken
 	ignition.text = "Stage %d [Space]" % (stage+1) if stage<Workshop.stages else "Sequence complete"
 	portrait.stable = hud.orbit.get("pe",-1)>world.top
 	portrait.react(rocket,launched,delta)
@@ -253,7 +247,9 @@ func _process(delta: float) -> void:
 		crew.text = "Pip · Vehicle lost."
 		return
 	if launched:
-		if finished:
+		if rocket.wet>.02:
+			crew.text = "Pip · We float! Mostly."
+		elif finished and rocket.on_ground:
 			crew.text = "Pip · Back on solid ground." if success else "Pip · That was a rough one."
 		elif recovery.inflation > 0:
 			crew.text = "Pip · Nice and slow."
@@ -293,7 +289,7 @@ func _manual_stage():
 
 
 func _ignite() -> void:
-	if boarding.outside or rocket.broken or finished or stage>=Workshop.stages:
+	if boarding.outside or rocket.broken or stage>=Workshop.stages:
 		return
 	if not launched:
 		launched = true
@@ -390,19 +386,20 @@ func restore_contact(a,b) -> void:
 		b.remove_collision_exception_with(a)
 
 
+## Touchdown no longer ends the flight. It records the result, cuts the throttle
+## once and offers the optional mission menu. Pip can step out, walk around,
+## climb back in and take off again; every new touchdown updates the record.
 func _finish(ok: bool) -> void:
-	if finished:
-		return
 	chart.hide()
-	finished = true
+	landings += 1
 	success = ok
+	finished = true
 	portrait.landed = ok
+	pilot.mode = ""
 	throttle_command = 0
 	rocket.throttle = 0
 	rocket.steering = Vector3.ZERO
-	for row in rocket.stack.entries:
-		row.active = false
-	if ok:
+	if ok and rocket.wet<=0:
 		var dust := preload("res://scripts/flight/exhaust.gd").new()
 		add_child(dust)
 		dust.steam.global_position = rocket.global_position
@@ -410,13 +407,11 @@ func _finish(ok: bool) -> void:
 		dust.steam.explosiveness = .85
 		dust.steam.emitting = true
 		get_tree().create_timer(2,false).timeout.connect(dust.queue_free)
-	var summary := SetDressing.console(self,Vector2(700,300))
-	SetDressing.label(summary,"Mission Successful" if ok else "Mission Failed",37)
-	SetDressing.label(summary,"SAFE LANDING" if ok else "CRASH LANDING",25)
-	SetDressing.label(summary,"Peak altitude   %.1f m\nPeak speed   %.1f m/s\nFlight time   %.1f s\nCrew   %s" % [
-		ceiling,peak,duration,"Safe" if ok else "Rescue needed"],24)
-	SetDressing.button(summary,"Relaunch",get_tree().reload_current_scene)
-	SetDressing.button(summary,"Return to Workshop",_return_to_hangar)
+	mission.report("SPLASHDOWN" if ok and rocket.wet>0 else "SAFE LANDING" if ok else "HARD LANDING")
+
+
+func relaunch() -> void:
+	get_tree().reload_current_scene()
 
 
 func _return_to_hangar() -> void:
@@ -443,10 +438,10 @@ func _follow_camera(weight: float) -> void:
 	var desired := (maxf(8.7,rocket.stack.height*1.48)+rocket.recovery.inflation*15)*zoom
 	distance = maxf(rocket.stack.height*.55+1.4,lerpf(distance,desired,weight))
 	camera.position = camera_target+offset*distance
-	var clearance := .6-world.altitude(camera.position)
+	var clearance := .6-ground.clearance(camera.position)
 	if clearance>0:
 		var sideways := offset.slide(up).normalized()
-		var vertical := .6-world.altitude(camera_target)
+		var vertical := .6-ground.clearance(camera_target)
 		camera.position = camera_target+up*vertical+sideways*sqrt(maxf(0,distance*distance-vertical*vertical))
 	camera.look_at(camera_target,up)
 
@@ -485,10 +480,16 @@ func _setup_portrait() -> void:
 
 
 func _crash(body: RocketBody) -> void:
+	if not is_inside_tree():
+		return
 	if body==rocket:
-		_finish(false)
+		finished = true
+		success = false
+		portrait.landed = false
+		chart.hide()
 		ignition.disabled = true
 		throttle_command = 0
+		mission.report("VEHICLE LOST")
 	body.freeze = true
 	body.collision_layer = 0
 	body.collision_mask = 0
@@ -547,3 +548,104 @@ func _crash(body: RocketBody) -> void:
 	var fade := create_tween()
 	fade.tween_property(flash,"light_energy",0,.28)
 	fade.tween_callback(flash.queue_free)
+
+
+## Loose debris sinks slowly through lakes and throws a small splash on entry.
+func _sink(piece: RigidBody3D) -> void:
+	var height := world.altitude(piece.position)
+	var flooded := height<Terrain.SEA and ground.elevation_at(piece.position)<Terrain.SEA
+	var was: bool = piece.get_meta("wet",false)
+	if flooded:
+		var up := world.radial(piece.position).normalized()
+		if not was and -piece.linear_velocity.dot(up)>3:
+			splash(piece.global_position,-piece.linear_velocity.dot(up)*.6,1.2)
+		piece.apply_central_force(up*piece.mass*world.gravity(piece.position).length()*.72-piece.linear_velocity*piece.mass*1.6)
+	piece.set_meta("wet",flooded)
+
+
+## Spray, a foam ring and a slap on the water surface. Strength is the entry
+## speed in m/s, size the hull length; both only scale the effect.
+func splash(point: Vector3, strength: float, size := 4.0) -> void:
+	var up := world.radial(point).normalized()
+	var surface := point-up*(world.altitude(point)-Terrain.SEA-.05)
+	# Debris arriving together shares one splash.
+	var now := Time.get_ticks_msec()
+	for recent in recent_splashes:
+		if now-recent[0]<450 and recent[1].distance_to(surface)<6.0:
+			return
+	recent_splashes = recent_splashes.filter(func(r): return now-r[0]<450)
+	recent_splashes.append([now,surface])
+	var power := clampf(strength/14.0,.25,1.6)
+	var root := Node3D.new()
+	add_child(root)
+	root.global_transform = Transform3D(Basis(Quaternion(Vector3.UP,up)),surface)
+	var spray := GPUParticles3D.new()
+	spray.amount = int(40+60*power*(.5+.25*Navigation.options.particles))
+	spray.lifetime = 1.5+power*.5
+	spray.one_shot = true
+	spray.explosiveness = .9
+	spray.visibility_aabb = AABB(Vector3(-20,-2,-20),Vector3(40,30,40))
+	var motion := ParticleProcessMaterial.new()
+	motion.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
+	motion.emission_ring_axis = Vector3.UP
+	motion.emission_ring_radius = clampf(size*.22,.4,2.2)
+	motion.emission_ring_inner_radius = motion.emission_ring_radius*.6
+	motion.emission_ring_height = .1
+	motion.direction = Vector3.UP
+	motion.spread = 24
+	motion.initial_velocity_min = 2.5*power+1
+	motion.initial_velocity_max = 7.5*power+2
+	motion.gravity = Vector3.DOWN*9.8
+	motion.radial_accel_min = 1.2
+	motion.radial_accel_max = 3.4
+	motion.scale_min = .35
+	motion.scale_max = 1.1+power*.5
+	var fade := GradientTexture1D.new()
+	fade.gradient = Gradient.new()
+	fade.gradient.colors = PackedColorArray([Color("#f4fbffa8"),Color("#cfe6ee00")])
+	motion.color_ramp = fade
+	spray.process_material = motion
+	var drop := QuadMesh.new()
+	drop.size = Vector2(.38,.38)
+	var paint := StandardMaterial3D.new()
+	paint.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	paint.vertex_color_use_as_albedo = true
+	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var soft := GradientTexture2D.new()
+	soft.gradient = Gradient.new()
+	soft.gradient.colors = PackedColorArray([Color.WHITE,Color(1,1,1,0)])
+	soft.fill = GradientTexture2D.FILL_RADIAL
+	soft.fill_from = Vector2(.5,.5)
+	soft.fill_to = Vector2(.5,1)
+	paint.albedo_texture = soft
+	drop.material = paint
+	spray.draw_pass_1 = drop
+	spray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(spray)
+	spray.emitting = true
+	# Two foam rings run outward and fade.
+	for k in 2:
+		var ring := MeshInstance3D.new()
+		var torus := TorusMesh.new()
+		torus.inner_radius = .93
+		torus.outer_radius = 1.0
+		torus.rings = 36
+		torus.ring_segments = 4
+		ring.mesh = torus
+		var foam := StandardMaterial3D.new()
+		foam.albedo_color = Color(.93,.97,1,.5)
+		foam.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		foam.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		ring.material_override = foam
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var start := clampf(size*.25,.5,2.5)*(1+k*.5)
+		ring.scale = Vector3(start,.05,start)
+		root.add_child(ring)
+		var grow := create_tween().set_parallel()
+		var reach := start+(4+5*power)*(1.4-k*.4)
+		grow.tween_property(ring,"scale",Vector3(reach,.05,reach),2.4+k).set_delay(k*.25).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+		grow.tween_property(foam,"albedo_color:a",0.0,2.4+k).set_delay(k*.25)
+	Navigation.sound.splash(power)
+	splashes.append(now)
+	get_tree().create_timer(4.5,false).timeout.connect(root.queue_free)

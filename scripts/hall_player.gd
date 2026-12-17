@@ -118,8 +118,9 @@ func emote(index: int):
 func _process(dt: float):
 	mood_time = maxf(0,mood_time-dt)
 	if mood_time<=0: emotion = 0
-	var speed := Vector2(velocity.x,velocity.z).length()
-	var step := minf(1,speed/WALK) if is_on_floor() else minf(1,absf(velocity.y)*.5) if climbing else 0.0
+	var level := level_basis().transposed()*velocity
+	var speed := Vector2(level.x,level.z).length()
+	var step := minf(1,speed/WALK) if is_on_floor() else minf(1,absf(level.y)*.5) if climbing else 0.0
 	phase = fmod(phase+dt*(6+speed*1.12),TAU)
 	var hall := get_parent()
 	var pulling: bool = hall_mode and (hall.carried!=null or hall.towing)
@@ -234,7 +235,29 @@ func reachable_ladder() -> Node3D:
 	return null
 
 
+## Orientation of "level ground" for this body. Identity in the hall and on the
+## pad; on remote ground Pip lives in a frame squared to local gravity, so the
+## loose movement below is computed in that frame and converted for the solver.
+func level_basis() -> Basis:
+	var parent := get_parent() as Node3D
+	return parent.global_basis.orthonormalized() if parent else Basis()
+
+
+func slide(level: Basis) -> void:
+	velocity = level*velocity
+	up_direction = level.y
+	move_and_slide()
+	velocity = level.transposed()*velocity
+
+
 func _physics_process(delta: float) -> void:
+	var level := level_basis()
+	velocity = level.transposed()*velocity
+	_move(delta,level)
+	velocity = level*velocity
+
+
+func _move(delta: float, level: Basis) -> void:
 	var d := direction()
 	var unit := 1.0 if hall_mode else .5
 	ladder_cooldown = maxf(0,ladder_cooldown-delta)
@@ -242,14 +265,17 @@ func _physics_process(delta: float) -> void:
 	var rail := reachable_ladder() if climbing or d.y!=0 else null
 	if rail and absf(d.x)<.5 and not jump:
 		climbing = true
-		var outward := rail.global_basis.x.normalized()
-		velocity = -d.y*Vector3.UP*3.4*unit-outward*.6*unit
-		move_and_slide()
+		var outward := level.transposed()*rail.global_basis.x.normalized()
+		# Ease toward a comfortable distance from the rungs instead of pulling
+		# through them, so a free-hanging rope ladder holds Pip like a mounted one.
+		var gap: float = rail.to_local(global_position+global_basis.y*.86).x
+		velocity = -d.y*Vector3.UP*3.4*unit-outward*.6*unit*clampf((gap-.22)*5.0,-1.0,1.0)
+		slide(level)
 		return
 	if climbing:
 		climbing = false
 		ladder_cooldown = .28
-		if jump: velocity = global_basis.z*3.0+Vector3.UP*JUMP*unit
+		if jump: velocity = level.transposed()*global_basis.z*3.0+Vector3.UP*JUMP*unit
 	var run := active and Input.is_physical_key_pressed(KEY_SHIFT)
 	var wish := (transform.basis * Vector3(d.x,0,d.y)) * (RUN if run else WALK)
 	var flat := Vector2(velocity.x,velocity.z)
@@ -265,7 +291,7 @@ func _physics_process(delta: float) -> void:
 			velocity.y = JUMP*unit
 	else:
 		velocity.y = maxf(velocity.y - GRAVITY * unit * delta,-45.0)
-	move_and_slide()
+	slide(level)
 	# Never leave the building: if something goes wrong, go back to the spawn point.
 	if hall_mode and position.y < -3.0:
 		respawn()

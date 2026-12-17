@@ -37,6 +37,7 @@ var next_machine := 0
 var dispatch: AudioStreamPlayer
 var boot: AudioStreamPlayer
 var ignition: AudioStreamPlayer
+var slosh: AudioStreamPlayer
 var muted_driver := AudioServer.get_driver_name() == "Dummy"
 
 
@@ -50,12 +51,19 @@ func _ready():
 	machinery = [voice("valve",1.6),voice("press",1.2),voice("hoist",2.7),scrape]
 	boot = voice("step",.27)
 	ignition = voice("ignition",1.4)
+	slosh = voice("splash",1.5)
 	dispatch = AudioStreamPlayer.new()
 	dispatch.stream = machinery[0].stream
 	dispatch.pitch_scale = 1.33
 	add_child(dispatch)
 	voices[dispatch] = "valve"
 	level(dispatch,.21)
+
+
+func splash(power: float):
+	level(slosh,clampf(.18+.18*power,0,.5))
+	slosh.pitch_scale = clampf(1.25-.25*power,.8,1.3)*random.randf_range(.94,1.06)
+	if not muted_driver: slosh.play()
 
 
 func release_air():
@@ -130,6 +138,11 @@ func voice(kind: String, seconds: float) -> AudioStreamPlayer:
 			"scrape":
 				var friction := phase*433+sin(phase*4)*2+sin(phase*21)
 				amplitude = (.1*sin(friction)+.06*sin(friction*2.7)+mid)*sin(PI*t/seconds)
+			"splash":
+				# A hollow slap, then falling spray that thins out.
+				var slap := .62*sin(phase*(82-38*t))*exp(-11*t)
+				var spray := (1.3*(mid-low)+.5*(noise-mid))*exp(-3.2*t)*(.6+.4*sin(phase*7.3))
+				amplitude = (slap+spray+.35*air*exp(-1.6*t))*smoothstep(0,.006,t)
 			"step":
 				# Padded sole: cushioned heel, then a soft roll onto the toe.
 				var heel := (.49*sin(phase*(96-85*t))+.63*body)*exp(-22*t)
@@ -248,7 +261,7 @@ func _process(dt: float):
 	var paused := get_tree().paused
 	if hall and not paused:
 		workshop(scene,dt)
-	if flight and not paused and not scene.finished:
+	if flight and not paused and not scene.rocket.broken:
 		if scene.rocket.delivered_thrust>0:
 			power = clampf(scene.rocket.delivered_thrust/122000.,0,1)
 			if stage!=scene.stage:

@@ -1,5 +1,8 @@
 extends Node3D
-## A temporary service lift. No player or extra physics bodies survive ignition.
+## Crew access. On the pad a temporary service lift; anywhere else, once the
+## vehicle has come to rest on solid ground, Pip drops a rope ladder from the
+## hatch and can walk around, climb back in and fly on. No player or extra
+## physics bodies survive ignition.
 const HOLD := .65
 const DECK_LOW := .085
 const PLAYER = preload("res://scripts/hall_player.gd")
@@ -22,6 +25,14 @@ var high := 0.
 var hold := 0.
 var holding := false
 var hatch_local := Vector3.ZERO
+var remote := false           # outside away from the pad lift
+var frame: Node3D             # level frame under Pip on remote ground
+var rope: Node3D
+var rope_top := Vector3.ZERO
+var marker: Node3D
+var settle := 0.0             # seconds the vehicle has been at rest
+var flash := 0.0              # a refused exit attempt, for the badge
+const ROAM := 1500.0
 
 
 func _ready():
@@ -39,39 +50,76 @@ func _ready():
 	label.visible = false
 
 
+## Why Pip may or may not leave right now: [state, text]. state is "ok",
+## "wait" (will open by itself) or "locked".
+func exit_state() -> Array:
+	var rocket: RocketBody = flight.rocket
+	if rocket.broken:
+		return ["locked",""]
+	if not flight.launched:
+		return ["ok","EXIT   hold F"]
+	if rocket.wet>.02:
+		return ["locked","EXIT LOCKED   water outside"]
+	if rocket.delivered_thrust>0:
+		return ["locked","EXIT LOCKED   engines running"]
+	if not rocket.on_ground:
+		return ["locked","EXIT LOCKED   in flight"]
+	if settle<.6:
+		return ["wait","HOLD ON   still moving"]
+	return ["ok","EXIT   hold F"]
+
+
+func can_exit() -> bool:
+	return exit_state()[0]=="ok"
+
+
 func _input(event):
-	if not event is InputEventKey or event.echo or flight.launched or flight.finished:
+	if not event is InputEventKey or event.echo or flight.rocket.broken:
 		return
 	var code: int = event.physical_keycode if event.physical_keycode else event.keycode
 	if code == KEY_F:
 		if outside:
-			if event.pressed and near_hatch():
+			if event.pressed and near_hatch() and not flight.rocket.broken:
 				board()
 			get_viewport().set_input_as_handled()
 		elif not event.pressed or flight.chart.visible:
 			holding = false
 			hold = 0.
 			label.visible = false
-		else:
+		elif can_exit():
 			holding = true
+		elif flight.rocket.on_ground:
+			flash = 1.2
 	elif outside and event.pressed and code==KEY_N and near_vehicle():
 		flight.rocket.toggle_legs()
 		get_viewport().set_input_as_handled()
 
 
 func near_hatch() -> bool:
+	if remote:
+		var up: Vector3 = flight.world.radial(capsule).normalized()
+		var offset: Vector3 = player.global_position+up*.43-capsule
+		var reach: float = flight.rocket.stack.parts[flight.rocket.stack.parts.find(RocketStack.CAPSULE)].radius+1.15
+		return absf(offset.dot(up))<.9 and offset.slide(up).length()<reach
 	var torso := player.position + Vector3.UP*.43
 	return absf(torso.y-capsule.y)<.69 and Vector2(torso.x-capsule.x,torso.z-capsule.z).length() < 1.68
 
 
 func near_vehicle() -> bool:
-	var offset: Vector3 = player.position-flight.rocket.position
-	return Vector2(offset.x,offset.z).length()<4.5
+	var offset: Vector3 = player.global_position-flight.rocket.global_position
+	return offset.slide(flight.rocket.up()).length()<4.5
 
 
 func _physics_process(dt):
+	var rocket: RocketBody = flight.rocket
+	var resting: bool = rocket.on_ground and rocket.linear_velocity.length()<.35 and rocket.angular_velocity.length()<.25
+	settle = settle+dt if resting else 0.0
+	flash = maxf(0,flash-dt)
+	# F held through "still moving" starts the exit as soon as it is allowed.
+	if not holding and not outside and flight.launched and can_exit() and not flight.chart.visible and Input.is_physical_key_pressed(KEY_F):
+		holding = true
 	if holding:
-		if flight.launched or flight.chart.visible or not Input.is_physical_key_pressed(KEY_F):
+		if not can_exit() or flight.chart.visible or not Input.is_physical_key_pressed(KEY_F):
 			holding = false
 			hold = 0.
 			label.visible = false
@@ -81,8 +129,12 @@ func _physics_process(dt):
 			label.text = "Leaving capsule    %d%%" % mini(100,roundi(100*hold/HOLD))
 			if hold>=HOLD: disembark()
 	if not outside: return
-	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:
+	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED and not flight.mission.open:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_mark()
+	if remote:
+		_roam()
+		return
 	var here := rig.to_local(player.position)
 	var above := absf(here.z)<.72 and absf(here.x)<1.25
 	var riding := above and absf(here.y-deck_height)<.08 and player.velocity.y<=.01
@@ -116,7 +168,7 @@ func _physics_process(dt):
 
 
 func disembark():
-	if outside or flight.launched or flight.finished: return
+	if outside or (flight.launched and not can_exit()): return
 	holding = false
 	hold = 0.
 	var stack: RocketStack = flight.rocket.stack
@@ -124,26 +176,43 @@ func disembark():
 	if index<0: return
 	hatch_local = stack.positions[index]
 	capsule = flight.rocket.to_global(hatch_local)
-	high = maxf(DECK_LOW,capsule.y-.48)
-	deck_height = high
+	remote = flight.launched
 	outside = true
 	flight.pilot.mode = ""
 	for node in flight.get_children():
-		if node is CanvasLayer and node.visible:
+		if node is CanvasLayer and node.visible and not node.has_meta("keep_outside"):
 			node.hide()
 			layers.append(node)
-	build_lift(stack)
 	player = PLAYER.new()
 	player.hall_mode = false
 	player.scale = Vector3.ONE*.5
-	add_child(player)
+	if remote:
+		frame = Node3D.new()
+		add_child(frame)
+		hang_rope()
+		frame.add_child(player)
+		player.camera.far = 60000
+	else:
+		high = maxf(DECK_LOW,capsule.y-.48)
+		deck_height = high
+		build_lift(stack)
+		add_child(player)
 	player.platform_floor_layers = 0
 	place_player()
+	_build_marker()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	label.visible = true
 
 
 func place_player():
+	if remote:
+		player.position = Vector3(.4,.05,0)
+		player.velocity = Vector3.ZERO
+		player.rotation = Vector3(0,PI/2,0)
+		player.look_x = .32
+		player.head.rotation.x = player.look_x
+		player.reset_physics_interpolation()
+		return
 	player.position = rig.to_global(Vector3(-.84,deck_height+.015,0))
 	player.velocity = Vector3.ZERO
 	player.rotation.y = rig.rotation.y+PI/2
@@ -154,12 +223,18 @@ func place_player():
 
 func board():
 	outside = false
-	for node in [player,rig]:
-		remove_child(node)
-		node.queue_free()
+	for node in [player,rig,frame,marker]:
+		if node:
+			node.get_parent().remove_child(node)
+			node.queue_free()
 	player = null
 	rig = null
 	bridge = null
+	frame = null
+	rope = null
+	marker = null
+	remote = false
+	settle = 0.0
 	for layer in layers: layer.show()
 	layers.clear()
 	label.visible = false
@@ -242,3 +317,181 @@ func build_lift(stack: RocketStack):
 	sign.font_size = 64
 	sign.modulate = Color("#99ffe6")
 	lift.add_child(sign)
+
+
+# --- remote ground -------------------------------------------------------------
+
+## Hang a rope ladder from beside the hatch straight down to the ground, on the
+## first side whose drop is not blocked by the vehicle itself.
+func hang_rope() -> void:
+	var rocket: RocketBody = flight.rocket
+	var stack := rocket.stack
+	capsule = rocket.to_global(hatch_local)
+	var up: Vector3 = flight.world.radial(capsule).normalized()
+	var east := Vector3.FORWARD.cross(up).normalized()
+	if east.is_zero_approx(): east = Vector3.RIGHT
+	var widest := 0.0
+	for part in stack.parts:
+		widest = maxf(widest,part.radius)
+	var space := get_world_3d().direct_space_state
+	var side := east
+	var top := capsule
+	var foot := capsule
+	var best := INF
+	for k in 12:
+		var dir := east.rotated(up,k*TAU/12)
+		var reach: float = stack.parts[stack.parts.find(RocketStack.CAPSULE)].radius+.42
+		var candidate := capsule+dir*reach
+		var out := PhysicsRayQueryParameters3D.create(capsule,candidate+dir*.3)
+		out.collision_mask = 1
+		out.exclude = []
+		var drop := PhysicsRayQueryParameters3D.create(candidate+up*.2,candidate-up*(flight.ground.agl(candidate)+6))
+		drop.collision_mask = 1
+		var hit := space.intersect_ray(drop)
+		var blocked: bool = not hit.is_empty() and hit.collider==rocket
+		var through := space.intersect_ray(out)
+		if not through.is_empty() and through.collider==rocket and through.position.distance_to(capsule)>reach*.5:
+			blocked = true
+		# Prefer an unblocked side, then the one facing the camera.
+		var score := (100.0 if blocked else 0.0)-dir.dot((flight.camera.global_position-capsule).slide(up).normalized())
+		if score<best:
+			best = score
+			side = dir
+			top = candidate
+			foot = hit.position if not hit.is_empty() and hit.collider!=rocket else candidate-up*flight.ground.agl(candidate)
+	rope_top = top
+	var height := maxf(.4,(top-foot).dot(up))
+	frame.global_transform = Transform3D(Basis(side,up,side.cross(up)),foot)
+	if rope:
+		rope.queue_free()
+	rope = Node3D.new()
+	frame.add_child(rope)
+	var cord := StandardMaterial3D.new()
+	cord.albedo_color = Color("#c98a3c")
+	cord.roughness = .8
+	var rung := StandardMaterial3D.new()
+	rung.albedo_color = EDGE
+	for z in [-.17,.17]:
+		var line := MeshInstance3D.new()
+		var mesh := CylinderMesh.new()
+		mesh.top_radius = .014
+		mesh.bottom_radius = .014
+		mesh.height = height+.25
+		mesh.radial_segments = 5
+		mesh.material = cord
+		line.mesh = mesh
+		line.position = Vector3(0,(height+.25)*.5,z)
+		rope.add_child(line)
+	var steps := int(height/.3)
+	var bar := BoxMesh.new()
+	bar.size = Vector3(.034,.028,.36)
+	bar.material = rung
+	for i in range(1,steps+1):
+		var step := MeshInstance3D.new()
+		step.mesh = bar
+		step.position = Vector3(0,i*.3,0)
+		rope.add_child(step)
+	var hook := MeshInstance3D.new()
+	hook.mesh = BoxMesh.new()
+	hook.mesh.size = Vector3(.22,.08,.5)
+	hook.material_override = rung
+	hook.position = Vector3(-.08,height+.22,0)
+	rope.add_child(hook)
+	# Climbable sections, measured like the mounted L-3 ladder.
+	var y := .9
+	while y<height+1.2:
+		var hold_point := Node3D.new()
+		hold_point.position = Vector3(0,y,0)
+		hold_point.add_to_group("chubz_ladder")
+		rope.add_child(hold_point)
+		y += 1.4
+
+
+func _roam() -> void:
+	var rocket: RocketBody = flight.rocket
+	capsule = rocket.to_global(hatch_local)
+	if rocket.broken:
+		marker.visible = false
+		label.text = "The rocket is gone. Pip watched it from outside.\nWASD   Walk     Tab   Mission"
+		return
+	# The hull may settle or topple while Pip is out: re-hang the rope.
+	if capsule.distance_to(rope_top)>.9+rocket.stack.parts[rocket.stack.parts.find(RocketStack.CAPSULE)].radius:
+		var keep := player.global_transform
+		hang_rope()
+		player.global_transform = keep
+	var prompt := "F   Board capsule" if near_hatch() else "Climb the rope ladder to the hatch"
+	var away := player.global_position.distance_to(capsule)
+	if not near_hatch():
+		prompt += "     %.0f m" % away
+	if near_vehicle(): prompt += "     N   Legs"
+	label.text = prompt+"\nWASD   Walk     W / S   Climb     Space   Jump     Tab   Mission"
+	var sunk: bool = flight.ground.agl(player.global_position)< -4.0
+	if away>ROAM or sunk:
+		place_player()
+		label.text = "Pip found the way back to the rocket.\n"+label.text
+
+
+func _build_marker() -> void:
+	marker = Node3D.new()
+	marker.top_level = true
+	add_child(marker)
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = .27
+	torus.outer_radius = .33
+	torus.rings = 32
+	torus.ring_segments = 6
+	ring.mesh = torus
+	ring.rotation.x = PI/2
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.no_depth_test = true
+	glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glow.albedo_color = MINT
+	glow.render_priority = 2
+	ring.material_override = glow
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	marker.add_child(ring)
+	var key := Label3D.new()
+	key.text = "F"
+	key.font_size = 96
+	key.pixel_size = .0032
+	key.outline_size = 18
+	key.no_depth_test = true
+	key.render_priority = 3
+	key.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	marker.add_child(key)
+	var caption := Label3D.new()
+	caption.font_size = 52
+	caption.pixel_size = .0026
+	caption.outline_size = 14
+	caption.no_depth_test = true
+	caption.render_priority = 3
+	caption.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	caption.position.y = -.5
+	marker.add_child(caption)
+
+
+## The hatch ring: green and pulsing when F will board, pale with a distance
+## when Pip still has to get there. Drawn through the hull.
+func _mark() -> void:
+	if not marker or flight.rocket.broken:
+		return
+	var eye: Vector3 = player.camera.global_position
+	var ring: MeshInstance3D = marker.get_child(0)
+	var key: Label3D = marker.get_child(1)
+	var caption: Label3D = marker.get_child(2)
+	var ready := near_hatch()
+	var distance: float = eye.distance_to(capsule)
+	var scale_by := clampf(distance*.16,.55,7.0)
+	var pulse := 1.0+(.12*sin(Time.get_ticks_msec()*.008) if ready else 0.0)
+	var up: Vector3 = flight.world.radial(capsule).normalized()
+	var toward: Vector3 = (eye-capsule).normalized()
+	if absf(toward.dot(up))>.98: up = player.camera.global_basis.y
+	marker.global_transform = Transform3D(Basis.looking_at(-toward,up).scaled(Vector3.ONE*scale_by*pulse),capsule)
+	var tint := Color("#5dff9a") if ready else Color(MINT,.8)
+	ring.material_override.albedo_color = tint
+	key.modulate = tint
+	key.text = "F" if ready else ""
+	caption.modulate = tint
+	caption.text = "BOARD" if ready else "HATCH  %.0f m" % distance
