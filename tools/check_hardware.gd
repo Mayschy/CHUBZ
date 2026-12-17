@@ -90,5 +90,11 @@ func _run():
 	ship.freeze = false
 	await ticks(150)
 	verify(not ship.broken and ship.position.y>.45 and ship.on_ground,"Physical feet support the rocket")
+	current_scene._ignite()
+	await ticks(100)
+	verify(not ship.broken and ship.linear_velocity.y>1. and not ship.on_ground,"Liftoff from deployed legs")
+	ship.toggle_legs()
+	await ticks(95)
+	verify(ship.stack.hardware.legs[0].value==0. and not ship.broken,"Gear retracts in flight")
 	print("Failures: ",errors)
 	quit(int(errors>0))
