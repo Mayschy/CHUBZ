@@ -1100,6 +1100,8 @@ func _pose_tick(delta: float) -> void:
 		yaw = atan2(forward.x, forward.z)
 		look = player.get("look_x") if player.get("look_x") != null else 0.0
 		emotion = player.get("emotion") if player.get("emotion") != null else 0
+		var pack: Node = player.get("jetpack")   # v18 jetpack: flags ride above the emotion bits
+		if pack: emotion |= pack.net_flags() << 8
 	else:
 		planet = flight.world.planet(flight.rocket.global_position)
 	var stamp := now()
@@ -1131,6 +1133,8 @@ func pose_of(peer: int, stamp: float, planet: PackedFloat64Array, yaw: float, lo
 
 
 func _show_pose(peer: int, stamp: float, planet: PackedFloat64Array, yaw: float, look: float, emotion: int, out: bool) -> void:
+	var jet := emotion >> 8   # v18 jetpack: see _pose_tick
+	emotion &= 0xFF
 	if outside_of.get(peer, false) != out:
 		outside_of[peer] = out
 		_crew()
@@ -1140,6 +1144,9 @@ func _show_pose(peer: int, stamp: float, planet: PackedFloat64Array, yaw: float,
 		avatars.update(peer, planet, yaw, look, emotion, out, stamp)
 	else:
 		avatars.update(peer, planet, yaw, look, emotion, out)
+	var chubz: Node = avatars.body(peer) if avatars.has_method("body") else null   # v18 jetpack
+	if chubz and chubz.get("jetpack"):
+		chubz.jetpack.show_flags(jet if out else 0)
 
 
 # ---------------------------------------------------------------- test hooks
