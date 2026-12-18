@@ -11,6 +11,11 @@ static func dress(model: Node3D, row: Dictionary, rows: Array) -> void:
 		model.add_to_group("chubz_ladder")
 	if row.id in ["lamp","leg"]:
 		cabin_bracket(model,row,rows)
+	if row.id=="cargo":
+		# v18 cargo: doors, tractor beams and the crates in both cells.
+		var rig := preload("res://scripts/cargo/cargo_bay.gd").new()
+		rig.row = row
+		model.add_child(rig)
 	if row.id not in ["engine","heavy"]: return
 	var spec: RocketPart = preload("res://data/parts/engine.tres") if row.id=="engine" else preload("res://data/parts/heavy.tres")
 	var bell: Dictionary = spec.sockets(row)[0]
