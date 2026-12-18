@@ -1,8 +1,11 @@
 extends Node
 ## Breaks hulls into fragments and advances their gravity and buoyancy.
+## The fire, smoke, sparks and dust of a crash are in scripts/fx/debris_fx.gd.
 
 signal vehicle_lost
 signal splash_requested(point: Vector3, strength: float, size: float)
+
+const DebrisFx = preload("res://scripts/fx/debris_fx.gd")
 
 var flight: FlightSession
 
@@ -17,6 +20,11 @@ func shatter(body: RocketBody) -> void:
 	body.collision_mask = 0
 	body.hide()
 	var stack := body.stack
+	var up := flight.world.up(body.impact_point)
+	var wet := flight.world.altitude(body.impact_point)<Terrain.SEA+1.5 and flight.ground.elevation_at(body.impact_point)<Terrain.SEA
+	var spilled := 0.0
+	var capacity := 0.0
+	var pieces: Array[RigidBody3D] = []
 	for i in stack.parts.size():
 		var part := stack.parts[i]
 		var piece := RigidBody3D.new()
@@ -26,6 +34,8 @@ func shatter(body: RocketBody) -> void:
 		piece.gravity_scale = 0
 		var propellant: float = stack.entries[i].remaining if body.priority else part.propellant*body.fuel/maxf(1,stack.fuel_capacity)
 		piece.mass = part.dry_mass+propellant
+		spilled += propellant
+		capacity += part.propellant
 		var model := part.model.instantiate() as Node3D
 		model.basis = RocketPart.orientation(stack.entries[i])
 		piece.add_child(model)
@@ -49,27 +59,14 @@ func shatter(body: RocketBody) -> void:
 		piece.angular_velocity += direction.cross(Vector3.UP) * kick * .55
 		flight.debris.append(piece)
 		get_tree().create_timer(15,false).timeout.connect(piece.queue_free)
-	var source := preload("res://scripts/flight/exhaust.gd").new()
-	flight.add_child(source)
-	var burst := source.particles(true)
-	burst.reparent(flight)
-	source.queue_free()
+		pieces.append(piece)
 	if body!=flight.rocket:
 		flight.detached.erase(body)
 		body.queue_free()
-	burst.global_position = body.impact_point
-	burst.one_shot = true
-	burst.explosiveness = .94
-	burst.finished.connect(burst.queue_free)
-	burst.emitting = true
-	var flash := OmniLight3D.new()
-	flight.add_child(flash)
-	flash.position = body.impact_point + Vector3.UP
-	flash.light_color = Color("#ffb566")
-	flash.light_energy = 12
-	var fade := create_tween()
-	fade.tween_property(flash,"light_energy",0,.28)
-	fade.tween_callback(flash.queue_free)
+	var fire := clampf(.3+spilled/maxf(1.0,capacity),.3,1.3)
+	DebrisFx.impact(flight,body.impact_point,up,fire,body.impact_speed,wet)
+	for i in pieces.size():
+		DebrisFx.trail(pieces[i],up,fire,i,wet)
 
 
 ## Loose debris sinks slowly through lakes and throws a small splash on entry.
