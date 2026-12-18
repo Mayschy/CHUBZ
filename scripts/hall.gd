@@ -457,11 +457,13 @@ func _process(delta: float) -> void:
 		var hit: Dictionary = player.ray(FREE_LAYER | ATTACHED_LAYER | GANTRY_LAYER,REACH + 4.0)
 		if not hit.is_empty():
 			var uid := assembly.uid_from(hit)
+			# v19: LMB grabs within REACH + 2 (click, hall_net); RMB detaches within REACH + 4.
+			var grab := player.camera.global_position.distance_to(hit.position) <= REACH + 2.0
 			if uid >= 0 and assembly.index_of(uid) >= 0:
 				text = "%s   (hold RMB to detach)" % Workshop.part(Workshop.layout[assembly.index_of(uid)]).title
-			elif hit.collider == gantry:
+			elif hit.collider == gantry and grab:
 				text = "Mobile stair   (hold LMB to pull)"
-			elif hit.collider.has_meta("id"):
+			elif hit.collider.has_meta("id") and grab:
 				text = "%s   (hold LMB to grab)" % Workshop.CATALOG[hit.collider.get_meta("id")].title
 	if carried:
 		var what: String = Workshop.CATALOG[carried.get_meta("id")].title
