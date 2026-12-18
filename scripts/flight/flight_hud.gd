@@ -31,13 +31,13 @@ func setup() -> void:
 	# Crew chatter: a speech bubble above the pilot portrait.
 	flight.crew = _speech(canvas,Session.say("Harness snug."))
 	# Engines & fuel: staging readout and the big Stage button.
-	flight.stage_info = _label(hud.engines.content,Vector2(92,132),Vector2(298,70),"",18)
+	flight.stage_info = _label(hud.engines.content,Vector2(92,132),Vector2(298,66),"",16)
 	flight.ignition = SetDressing.button(_row(hud.engines.content,Vector2(92,200),Vector2(296,44)), "Stage 1 [Space]", stage_requested.emit)
 	flight.ignition.disabled = flight.rocket.fuel <= 0.0
 	if flight.ignition.disabled:
 		flight.crew.text = Session.say("Did we pack a tank?")
 	# Recovery & heat: parachute / hull status text.
-	flight.conditions = _label(hud.recovery.content,Vector2(18,140),Vector2(370,72),"",17)
+	flight.conditions = _label(hud.recovery.content,Vector2(18,140),Vector2(370,65),"",16)
 	# Controls: key caps and the way back to the workshop.
 	var keys := RichTextLabel.new()
 	keys.bbcode_enabled = true
@@ -165,7 +165,10 @@ func _setup_banner() -> void:
 	layer.add_child(banner)
 	banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	banner.offset_top = 28
+	banner.offset_left = 0
+	banner.offset_right = 0
+	banner.offset_top = 128
+	banner.offset_bottom = 128
 	banner_text = Label.new()
 	banner_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_text.add_theme_font_size_override("font_size",26)
@@ -185,13 +188,12 @@ func refresh(t: FlightSession.Telemetry, delta: float) -> void:
 	bubble.visible = flight.crew.text!=""
 	flight.hud.portraits = crew_panel.row_width()
 	_place_boarding_label()
-	flight.conditions.text = t.status
-	if t.heat>90 or t.has_shield:
-		flight.conditions.text += "\nTemperature %.0f °C   Heat load %.0f%%" % [t.heat,t.heat_load*100]
-		if t.has_shield:
-			flight.conditions.text += "\nAblator %.0f%%" % (t.shield_left*100)
-		if t.warning:
-			flight.conditions.text += "\n"+t.warning
+	# Temperature and remaining ablator are already on the gauge above.
+	var lines := PackedStringArray()
+	if t.status: lines.append(t.status)
+	if t.heat>90 or t.has_shield: lines.append("Heat load   %.0f%%" % (t.heat_load*100))
+	if t.warning and t.warning!=t.status: lines.append(t.warning)
+	flight.conditions.text = "\n".join(lines)
 	flight.stage_info.text = "Stage %d / %d    Engines %d\n%s" % [flight.stage,Workshop.stages,t.active_engines,flight.staging.remaining()]
 	if flight.guided_design and (flight.stage==0 or flight.pilot.mode or (flight.stage==2 and t.altitude_asl>t.air_top)): flight.stage_info.text += "\nG   "+(flight.pilot.mode if flight.pilot.mode else "Guidance")+"     X   Cut"
 	flight.ignition.disabled = t.outside or flight.stage>=Workshop.stages or t.broken

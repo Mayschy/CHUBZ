@@ -29,6 +29,10 @@ var density: float = 1.225
 var orbit: Dictionary = {}
 var center: Vector2 = Vector2.ZERO
 var load_g: float = 1.0
+var display_speed := 0.0
+var display_climb := 0.0
+var display_g := 1.0
+var previous_agl := false
 ## Vehicle state the telemetry snapshot does not carry; flight_hud fills it.
 var vehicle := {"legs": false, "legs_down": false, "lights": false, "engines": 0,
 	"stage": 0, "stages": 1, "guided": false, "mode": ""}
@@ -131,12 +135,19 @@ func _arrange() -> void:
 
 func update_panel(delta: float) -> void:
 	var b := telemetry
+	var first := clock==0.0
 	clock += delta
 	up = b.up
 	height = b.altitude_asl
 	orbit = b.orbit
 	var shown: float = b.altitude_agl if agl else height
-	altitude = lerpf(altitude,shown,1-exp(-25*delta))
+	# Filter the instruments only. Warnings must react to the raw snapshot.
+	var blend := 1.0 if first else 1.0-exp(-18.0*delta)
+	altitude = shown if first or previous_agl!=agl else lerpf(altitude,shown,1-exp(-25*delta))
+	previous_agl = agl
+	display_speed = lerpf(display_speed,b.velocity.length(),blend)
+	display_climb = lerpf(display_climb,b.velocity.dot(up),blend)
+	display_g = lerpf(display_g,b.load_g,blend)
 	density = RocketForces.air(height)
 	layer = RocketForces.layer(height)
 	load_g = b.load_g
@@ -149,7 +160,7 @@ func update_panel(delta: float) -> void:
 	ball.material.set_shader_parameter("frame",frame)
 	warning = _warning()
 	var fuel := b.fuel/maxf(1,b.capacity)
-	flight_data.summary = "%s   %.0f m/s" % [metric(maxf(0,altitude)),b.velocity.length()]
+	flight_data.summary = "%s   %.0f m/s" % [metric(maxf(0,altitude)),display_speed]
 	engines.summary = "%d%%  ·  %d/%d" % [fuel*100,mini(vehicle.stage+1,vehicle.stages),vehicle.stages]
 	recovery.summary = _chute_word()+("   %.0f °C" % b.heat if b.heat>90 else "")
 	controls.summary = ""
@@ -213,7 +224,7 @@ func _window(c: CanvasItem, rect: Rect2, caption := "", tag := "") -> void:
 
 
 ## Right-aligned segment number with a unit in small type.
-func _readout(c: CanvasItem, right: Vector2, text: String, h: float, unit := "", tint := LCD, cells := 0) -> void:
+func _readout(c: CanvasItem, right: Vector2, text: String, h: float, unit := "", tint := LCD, cells := 0, left := 0.0) -> void:
 	var x := right.x
 	if unit:
 		var face := SetDressing.font("bold")
@@ -225,7 +236,8 @@ func _readout(c: CanvasItem, right: Vector2, text: String, h: float, unit := "",
 		var count := 0
 		for ch in text: if ch!="." and ch!=":": count += 1
 		w += maxf(0,cells-count)*h*(Segments.RATIO+Segments.GAP)
-	Segments.draw(c,Vector2(x-w,right.y),text,h,tint,cells)
+	var scale_factor := minf(1.0,(x-left-5)/maxf(1,w))
+	Segments.draw(c,Vector2(x-w*scale_factor,right.y+h*(1-scale_factor)*.5),text,h*scale_factor,tint,cells)
 
 
 func _text(c: CanvasItem, at: Vector2, s: String, px := 17, tint := SetDressing.TEXT, face := "bold") -> void:
@@ -289,7 +301,7 @@ func _draw() -> void:
 		draw_style_box(_tile_box(),rect)
 		var fill := tint if on else Color("#2a383d")
 		draw_texture_rect(SetDressing.texture("tile"),rect,false,fill if on else Color("#3a4a50"))
-		draw_string(SetDressing.font("caps"),rect.position+Vector2(0,24),t[0],HORIZONTAL_ALIGNMENT_CENTER,tw,14,Color("#1b1206") if on else Color("#8ea3a7"))
+		draw_string(SetDressing.font("bold" if t[0].length()>7 else "caps"),rect.position+Vector2(0,23),t[0],HORIZONTAL_ALIGNMENT_CENTER,tw,14,Color("#1b1206") if on else Color("#8ea3a7"))
 		x += tw+gap
 	if warning:
 		var face := SetDressing.font("caps")
@@ -343,36 +355,38 @@ func _annunciators(b: Telemetry) -> Array:
 
 func _paint_flight(c: Control) -> void:
 	if not telemetry: return
-	var b := telemetry
-	var v := b.velocity
 	var w := c.size.x
 	var top := Rect2(16,6,w-32,92)
 	_window(c,top,("AGL" if agl else "ASL")+"  ALTITUDE",layer.to_upper())
 	var km := absf(altitude)>=10000
 	var shown := maxf(0,altitude)
-	_readout(c,Vector2(top.end.x-14,top.position.y+32),"%.2f"%(shown*.001) if km else "%.0f"%shown,46,"km" if km else "m",LCD,6)
+	_readout(c,Vector2(top.end.x-14,top.position.y+32),"%.2f"%(shown*.001) if km else "%.0f"%shown,46,"km" if km else "m",LCD,6,top.position.x+34)
 	for i in 7:
 		var h := top.position.y+32+i*7+fposmod(altitude,10)*.7
 		c.draw_line(Vector2(top.position.x+14,h),Vector2(top.position.x+(28 if i%2==0 else 22),h),Color(ICE,.7),2)
 	var half := (w-40)*.5
 	var speed := Rect2(16,106,half,78)
 	_window(c,speed,"SPEED",("SRF" if surface else "ORB"))
-	_readout(c,Vector2(speed.end.x-12,speed.position.y+32),"%.1f"%v.length(),32,"m/s",LCD_TEAL)
+	_readout(c,Vector2(speed.end.x-12,speed.position.y+32),"%.1f"%display_speed,32,"m/s",LCD_TEAL,0,speed.position.x+8)
 	var vs := Rect2(24+half,106,half,78)
-	var climb := v.dot(up)
+	var climb := display_climb
 	_window(c,vs,"VERT SPEED")
-	_readout(c,Vector2(vs.end.x-12,vs.position.y+32),"%.1f"%absf(climb),32,"m/s",LCD_TEAL)
+	_readout(c,Vector2(vs.end.x-12,vs.position.y+32),"%.1f"%absf(climb),32,"m/s",LCD_TEAL,0,vs.position.x+34)
 	var arrow := vs.position+Vector2(22,50)
 	var tint := SetDressing.LAMP_GREEN if climb>.5 else SetDressing.LAMP_AMBER if climb<-.5 else Color("#4c5f63")
-	var tri := PackedVector2Array([Vector2(-8,6),Vector2(8,6),Vector2(0,-8)]) if climb>=0 else PackedVector2Array([Vector2(-8,-6),Vector2(8,-6),Vector2(0,8)])
+	var tri := PackedVector2Array([Vector2(-8,6),Vector2(8,6),Vector2(0,-8)]) if climb>=-.5 else PackedVector2Array([Vector2(-8,-6),Vector2(8,-6),Vector2(0,8)])
 	for i in tri.size(): tri[i] += arrow
 	c.draw_colored_polygon(tri,tint)
-	_text(c,Vector2(20,212),"Ap",16,Color(ICE,.9),"caps")
-	_text(c,Vector2(52,212),str(orbit.get("Ap","N/A")),18,LCD)
-	_text(c,Vector2(214,212),"Pe",16,Color(ICE,.9),"caps")
-	_text(c,Vector2(246,212),str(orbit.get("Pe","N/A")),18,LCD)
-	_text(c,Vector2(20,234),"AIR",14,Color(ICE,.7),"caps")
-	_text(c,Vector2(58,234),"%.4f kg/m³"%density,15,Color(SetDressing.TEXT,.8))
+	for key in ["Ap","Pe"]:
+		var x := 22 if key=="Ap" else 216
+		_text(c,Vector2(x,209),key,15,ICE,"caps")
+		var value := str(orbit.get(key,"N/A")).replace("    ","  ")
+		var face := SetDressing.font("bold")
+		var px := 16
+		while px>12 and face.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x>147: px -= 1
+		c.draw_string(face,Vector2(x+30,209),value,HORIZONTAL_ALIGNMENT_LEFT,147,px,LCD)
+	_text(c,Vector2(22,230),"AIR",14,Color(ICE,.7),"caps")
+	_text(c,Vector2(62,230),"%.4f kg/m³"%density,15,Color(SetDressing.TEXT,.8))
 
 
 # --------------------------------------------------------------- F2 engines & fuel
@@ -434,7 +448,7 @@ func _paint_recovery(c: Control) -> void:
 	var heat := Rect2(16,68,c.size.x-32,66)
 	_window(c,heat,"HULL TEMP","ABLATOR %d%%" % (b.shield_left*100) if b.has_shield else "")
 	_readout(c,Vector2(heat.end.x-12,heat.position.y+26),"%d"%roundi(b.heat),30,"°C",LCD,4)
-	var bar := Rect2(heat.position.x+14,heat.end.y-22,heat.size.x*.5,10)
+	var bar := Rect2(heat.position.x+14,heat.end.y-22,heat.size.x*.45,10)
 	c.draw_rect(bar,Color("#0d2025"))
 	var load := clampf(b.heat_load,0,1)
 	var steps := 18
@@ -452,43 +466,56 @@ func _paint_attitude(c: Control) -> void:
 	var hp := _heading()
 	var cols := [18.0,c.size.x-156]
 	var readouts := [["HDG","%03d"%hp[0],"°"],["PIT",("-" if hp[1]<0 else "")+"%02d"%absi(hp[1]),"°"],
-		["THR","%d"%roundi(telemetry.throttle*100),"%"],["G","%.1f"%load_g,""]]
+		["THR","%d"%roundi(telemetry.throttle*100),"%"],["G","%.1f"%display_g,""]]
 	for i in 2:
 		var top := Rect2(cols[i],4,138,48)
 		_window(c,top,readouts[i][0])
-		_readout(c,Vector2(top.end.x-10,top.position.y+12),readouts[i][1],26,readouts[i][2],LCD)
+		_readout(c,Vector2(top.end.x-10,top.position.y+12),readouts[i][1],26,readouts[i][2],LCD,0,top.position.x+54)
 		var low := Rect2(cols[i],214,138,48)
 		_window(c,low,readouts[i+2][0])
-		_readout(c,Vector2(low.end.x-10,low.position.y+12),readouts[i+2][1],26,readouts[i+2][2],LCD_TEAL)
+		_readout(c,Vector2(low.end.x-10,low.position.y+12),readouts[i+2][1],26,readouts[i+2][2],LCD_TEAL,0,low.position.x+54)
 	_dial(c,Vector2(87,134),56,telemetry.throttle*100,100,2)
-	_dial(c,Vector2(c.size.x-87,134),56,load_g,8,4,5)
+	_dial(c,Vector2(c.size.x-87,134),56,display_g,8,4,5)
+
+
+func _place_mark(point: Vector2, occupied: Array[Vector2]) -> bool:
+	for other in occupied:
+		if point.distance_squared_to(other)<22*22: return false
+	occupied.append(point)
+	return true
 
 
 func markers(c: Control) -> void:
 	if not telemetry: return
 	var bezel := 133.0
 	c.draw_texture_rect(SetDressing.texture("bezel"),Rect2(center-Vector2.ONE*bezel,Vector2.ONE*bezel*2),false)
-	for i in 4:
-		var p := frame.transposed()*Vector3.FORWARD.rotated(Vector3.DOWN,i*PI/2)
-		if p.z>=-.03:
-			c.draw_string(SetDressing.font("bold"),center+Vector2(p.x,-p.y)*92+Vector2(-7,6),"NESW"[i],0,-1,18)
-	for lat in [-60,-30,30,60]:
-		var angle := deg_to_rad(lat)
-		for i in 4:
-			var p := frame.transposed()*Vector3(0,sin(angle),-cos(angle)).rotated(Vector3.UP,i*PI/2)
-			if p.z>.42:
-				c.draw_string(ThemeDB.fallback_font,center+Vector2(p.x,-p.y)*99+Vector2(-9,5),str(lat),0,-1,13)
 	var b := telemetry
 	var v := b.velocity
 	var axes := [up,v.normalized(),up.cross(v).normalized()]
-	for i in 3:
+	# Keep guidance symbols ahead of cardinal letters and latitude marks.
+	var occupied: Array[Vector2] = []
+	for i in [1,0,2]:
 		if i>0 and (v.length()<.5 or (i==2 and up.cross(v).length()<.5)):
 			continue
 		var d: Vector3 = marker_direction(axes[i])
 		var point := center+Vector2(d.x,d.z)*100*signf(d.y if d.y!=0 else 1)
+		if not _place_mark(point,occupied): continue
 		var tint: Color = [ICE,Color.GREEN_YELLOW,Color.PLUM][i]
 		c.draw_arc(point,9,0,TAU,32,tint,2,true)
+		if point.distance_to(center)<14: continue
 		c.draw_string(ThemeDB.fallback_font,point+Vector2(-5,5),["R","P","N"][i] if d.y>=0 else ["r","×","n"][i],0,-1,14,tint)
+	for i in 4:
+		var p := frame.transposed()*Vector3.FORWARD.rotated(Vector3.DOWN,i*PI/2)
+		var pos := center+Vector2(p.x,-p.y)*92
+		if p.z>=-.03 and _place_mark(pos,occupied):
+			c.draw_string(SetDressing.font("bold"),pos+Vector2(-7,6),"NESW"[i],0,-1,18)
+	for lat in [-60,-30,30,60]:
+		var angle := deg_to_rad(lat)
+		for i in 4:
+			var p := frame.transposed()*Vector3(0,sin(angle),-cos(angle)).rotated(Vector3.UP,i*PI/2)
+			var pos := center+Vector2(p.x,-p.y)*99
+			if p.z>.42 and p.z<.98 and _place_mark(pos,occupied):
+				c.draw_string(ThemeDB.fallback_font,pos+Vector2(-9,5),str(lat),0,-1,13)
 	var wing := PackedVector2Array([center+Vector2(-40,0),center+Vector2(-13,0),center+Vector2(0,10),center+Vector2(13,0),center+Vector2(40,0)])
 	var shade := PackedVector2Array()
 	for p in wing: shade.append(p+Vector2(0,2))
