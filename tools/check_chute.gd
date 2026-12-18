@@ -1,6 +1,6 @@
 extends SceneTree
 ## v0.0.12+ parachute release: any touchdown (pad, hill, lake) cuts a used chute,
-## the canopy falls away and is freed, and a cut chute never opens again.
+## the canopy falls away and is freed, and a cut chute needs EVA repacking.
 ## Run: godot --headless --path . --fixed-fps 60 --script res://tools/check_chute.gd
 
 const Landing := preload("res://tools/check_landing.gd")
@@ -75,7 +75,35 @@ func chute_drop(label: String, spot: Array, floor_h: float, water := false) -> v
 	check(r.canopy==null,"%s: released canopy disappears" % label)
 	r.arm()
 	check(r.chute_state=="Cut","%s: cut chute cannot be re-armed" % label)
-	if water: return
+	var feet: Vector3 = b.to_global(r.outlet) - b.up() * 1.25
+	if water:
+		check(not f.boarding.nearby_chute(feet), "Floating rocket cannot be repacked")
+		return
+	if label == "Pad":
+		var eva = f.boarding
+		check(eva.nearby_chute(feet) == b and not eva.nearby_chute(feet + Vector3.RIGHT * 10), "Repack requires proximity")
+		eva._repack_tick(4.0, b, true)
+		eva._repack_tick(0.1, b, false)
+		eva._repack_tick(4.9, b, true)
+		check(r.chute_state == "Cut", "Releasing R resets progress")
+		eva._repack_tick(0.1, b, true)
+		check(r.chute_state == "Armed", "Five seconds repacks and arms")
+		# Simulate a fresh spent pack and a remote peer's stream of poses.
+		r.chute_state = "Cut"
+		var host = load("res://scripts/net/flight_net.gd").new()
+		host.flight = f
+		b.set_meta("net_id", 1)
+		host._repack_pose(7, feet, 100.0, 1)
+		check(r.chute_state == "Cut", "Single packet cannot bypass host timer")
+		for i in 102:
+			host.clock += 0.05
+			host._repack_pose(7, feet, (i + 1) * 0.05, 1)
+		check(r.chute_state == "Armed", "Host accepts five seconds of nearby EVA poses")
+		host.free()
+		helper.teleport.call(f, spot, floor_h + 120, 15.0)
+		await ticks(60)
+		check(r.inflation > 0 and r.canopy != null, "Repacked chute opens on next descent")
+		return
 	# Hop back up and fall: the spent chute must stay inactive.
 	helper.teleport.call(f,spot,floor_h+120,15.0)
 	await ticks(2)

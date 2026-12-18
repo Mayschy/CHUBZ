@@ -47,8 +47,7 @@ func arm() -> void:
 		chute_state = "Armed"
 
 
-## Any touchdown (pad, terrain, water) releases a used parachute. "Cut" is
-## final: arm() only works from "Packed", so the spent chute never opens again.
+## Any touchdown releases a used parachute. Only EVA repacking resets it.
 func cut() -> void:
 	if chute_state not in ["Deploying", "Deployed", "Damaged"]:
 		return
@@ -58,6 +57,14 @@ func cut() -> void:
 	braking = Vector3.ZERO
 	# May run inside _integrate_forces: only flag the drop, _process animates it.
 	cut_time = 0
+
+
+func repack() -> void:
+	if chute_state == "Cut":
+		# The original Arm stage has already been consumed.
+		chute_state = "Packed"
+		arm()
+		status = "PARACHUTE ARMED"
 
 
 func step(body: RocketBody, state: PhysicsDirectBodyState3D) -> void:
@@ -83,7 +90,7 @@ func step(body: RocketBody, state: PhysicsDirectBodyState3D) -> void:
 			&"capsule": capsule = i
 	if chute >= 0:
 		outlet = stack.positions[chute] + Vector3.UP * stack.parts[chute].height * .5
-		_recover(state, density, q)
+		_recover(state, density, q, body.on_ground)
 	else:
 		status = ""
 		inflation = 0
@@ -92,10 +99,10 @@ func step(body: RocketBody, state: PhysicsDirectBodyState3D) -> void:
 	_heat_step(stack, velocity.length(), density, shield, capsule, state.step)
 
 
-func _recover(state: PhysicsDirectBodyState3D, density: float, q: float) -> void:
+func _recover(state: PhysicsDirectBodyState3D, density: float, q: float, grounded: bool) -> void:
 	var velocity := state.linear_velocity
 	var safe := density > .05 and q <= LIMIT_PA and velocity.length() <= 110
-	if chute_state == "Armed" and safe and velocity.dot(vertical) < -1:
+	if chute_state == "Armed" and not grounded and safe and velocity.dot(vertical) < -1:
 		chute_state = "Deploying"
 	if chute_state in ["Deploying", "Deployed"]:
 		if q > LIMIT_PA * 1.5 or heat > 600:

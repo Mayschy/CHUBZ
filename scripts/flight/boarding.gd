@@ -7,6 +7,8 @@ const MAX_EXIT_SPEED := .35
 const MAX_EXIT_SPIN := .25
 const SETTLE_TIME := .6
 const HOLD := .65
+const REPACK_SECONDS := 5.0
+const REPACK_REACH := 3.0
 const DECK_LOW := .085
 const PLAYER = preload("res://scripts/hall_player.gd")
 const Seats = preload("res://scripts/flight/seats.gd")
@@ -40,6 +42,8 @@ var deck_height: float = 0.
 var high: float = 0.
 var hold: float = 0.
 var holding: bool = false
+var repack_time := 0.0
+var repack_target: RocketBody
 var hatch_local: Vector3 = Vector3.ZERO
 var remote: bool = false           # outside away from the pad lift
 var frame: Node3D             # level frame under Chubz on remote ground
@@ -240,6 +244,44 @@ func near_vehicle() -> bool:
 	return offset.slide(rocket.up()).length()<4.5
 
 
+func nearby_chute(feet: Vector3) -> RocketBody:
+	var nearest: RocketBody
+	var reach := REPACK_REACH
+	for body: RocketBody in all_bodies():
+		if not is_instance_valid(body) or body.broken or not body.on_ground or body.wet > 0:
+			continue
+		if body.recovery.chute_state != "Cut" or body.linear_velocity.length() > MAX_EXIT_SPEED or body.angular_velocity.length() > MAX_EXIT_SPIN:
+			continue
+		var hands := body.to_local(feet + body.up() * 1.25)
+		for i in body.stack.parts.size():
+			if body.stack.parts[i].id == &"chute":
+				var distance := hands.distance_to(body.stack.positions[i])
+				if distance < reach:
+					nearest = body
+					reach = distance
+	return nearest
+
+
+func _repack_tick(dt: float, target: RocketBody, held: bool) -> String:
+	if target != repack_target or not held or not target:
+		repack_time = 0.0
+	repack_target = target
+	if not target:
+		return ""
+	if not held:
+		return "Hold R   Repack chute (5 s)"
+	repack_time += dt
+	if repack_time + 0.00001 >= REPACK_SECONDS:
+		if net and Session.is_client():
+			return "Repacking chute…"
+		target.recovery.repack()
+		repack_time = 0.0
+		notice = "Parachute repacked and armed"
+		notice_time = 2.5
+		return notice
+	return "Repacking chute   %d%%" % int(100 * repack_time / REPACK_SECONDS)
+
+
 func _physics_process(dt: float) -> void:
 	var body := seat_body()
 	var resting: bool = body.on_ground and body.linear_velocity.length()<MAX_EXIT_SPEED and body.angular_velocity.length()<MAX_EXIT_SPIN
@@ -266,7 +308,8 @@ func _physics_process(dt: float) -> void:
 		_shared_lift(dt)
 	if not outside:
 		if seat==Seats.PASSENGER and not holding:
-			label.visible = not body.broken
+			var flight := get_parent() as FlightSession
+			label.visible = not body.broken and (not flight or not flight.cockpit.active or not notice.is_empty())
 			label.text = notice if notice else PASSENGER_HINT
 		elif notice and not holding:
 			label.visible = true
@@ -275,8 +318,12 @@ func _physics_process(dt: float) -> void:
 	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED and not mission.open:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_mark()
+	var target_chute := nearby_chute(player.global_position) if not mission.open and not chart.visible and not player.swimming else null
+	var repack_hint := _repack_tick(dt, target_chute, Input.is_physical_key_pressed(KEY_R))
 	if remote:
 		_roam()
+		if repack_hint:
+			label.text = repack_hint + "\n" + label.text
 		return
 	var here := rig.to_local(player.position)
 	var above := absf(here.z)<.72 and absf(here.x)<1.25
@@ -310,6 +357,8 @@ func _physics_process(dt: float) -> void:
 		prompt += "     Q   Call lift near mast"
 	if near_vehicle(): prompt += "     N   Legs"
 	label.text = prompt+"\nWASD   Walk     W / S   Climb ladder     Space   Jump"
+	if repack_hint:
+		label.text = repack_hint + "\n" + label.text
 	if player.position.y < -2 or player.position.distance_to(capsule)>maxf(56,high+20):
 		place_player()
 
@@ -504,6 +553,8 @@ func enter_seat(uid: int, kind: String) -> void:
 		seat_changed.emit()
 		return
 	outside = false
+	repack_time = 0.0
+	repack_target = null
 	for node in [player,null if shared_lift else rig,frame,marker]:
 		if node:
 			node.get_parent().remove_child(node)

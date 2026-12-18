@@ -1054,6 +1054,29 @@ func _apply_split(old_id: int, cuts: Array, made: Array, t: float) -> void:
 
 # ---------------------------------------------------------------- outside poses
 
+var repacking: Dictionary = {}
+
+
+## A client can request work only through successive nearby outside poses.
+## The host measures time independently and broadcasts the normal chute state.
+func _repack_pose(peer: int, feet: Vector3, elapsed: float, id: int) -> void:
+	if elapsed <= 0 or not is_finite(elapsed) or my_seat_of(peer) != -999:
+		repacking.erase(peer)
+		return
+	var body := flight.boarding.nearby_chute(feet)
+	if not body or body.get_meta("net_id") != id:
+		repacking.erase(peer)
+		return
+	var previous: Dictionary = repacking.get(peer, {})
+	if previous.is_empty() or previous.id != id or clock - previous.last > 0.4 or elapsed < previous.elapsed:
+		previous = {"id": id, "start": clock}
+	previous.last = clock
+	previous.elapsed = elapsed
+	repacking[peer] = previous
+	if minf(elapsed, clock - previous.start) >= flight.boarding.REPACK_SECONDS:
+		body.recovery.repack()
+		repacking.erase(peer)
+
 
 func _pose_tick(delta: float) -> void:
 	var b := flight.boarding
@@ -1080,12 +1103,15 @@ func _pose_tick(delta: float) -> void:
 	if Session.is_host():
 		_relay(1, stamp, planet, yaw, look, emotion, out)
 	else:
-		Session.send(rpc_id.bind(1, "pose", stamp, planet, yaw, look, emotion, out), 56)
+		var target := b.repack_target
+		var id: int = target.get_meta("net_id") if is_instance_valid(target) else -1
+		Session.send(rpc_id.bind(1, "pose", stamp, planet, yaw, look, emotion, out, b.repack_time, id), 68)
 
 
 @rpc("any_peer", "unreliable_ordered")
-func pose(stamp: float, planet: PackedFloat64Array, yaw: float, look: float, emotion: int, out: bool) -> void:
+func pose(stamp: float, planet: PackedFloat64Array, yaw: float, look: float, emotion: int, out: bool, elapsed: float, target_id: int) -> void:
 	if _sender() and planet.size() == 3:
+		_repack_pose(_sender(), flight.world.local(planet), elapsed if out else 0.0, target_id)
 		_relay(_sender(), stamp, planet, yaw, look, emotion, out)
 
 
