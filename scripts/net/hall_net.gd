@@ -415,11 +415,7 @@ func state_big(ints: PackedInt32Array, floats: PackedFloat32Array) -> void:
 	state(ints, floats)
 
 
-@rpc("any_peer", "unreliable_ordered")
-func input(dir: Vector2, run: bool, jump: bool, yaw: float, look: float, lift: float) -> void:
-	if not is_inside_tree():
-		return
-	var peer := multiplayer.get_remote_sender_id()
+func receive_input(peer: int, dir: Vector2, run: bool, jump: bool, yaw: float, look: float, lift: float) -> void:
 	if not Session.is_host() or not inputs.has(peer):
 		return
 	inputs[peer] = {"dir": dir.limit_length(1.0), "run": run, "jump": jump, "yaw": yaw,
@@ -767,7 +763,7 @@ func _send_input() -> void:
 	var lift := 0.0
 	if free:
 		lift = float(Input.is_physical_key_pressed(KEY_E)) - float(Input.is_physical_key_pressed(KEY_Q))
-	Session.send(rpc_id.bind(1, "input", dir, run, jump, player.rotation.y, player.look_x, lift), 40)
+	Session.send(Session.rpc_id.bind(1, "hall_input", dir, run, jump, player.rotation.y, player.look_x, lift), 40)
 
 
 ## Client input that the host must decide. Returns true when consumed.

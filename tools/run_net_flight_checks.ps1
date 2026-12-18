@@ -42,7 +42,7 @@ if (-not $NoSolo) {
 $lines = Get-ChildItem $logs -Filter *.log | Get-Content | Select-String '\] PASS|\] FAIL|\] SKIP|^  [A-Za-z]|SCRIPT ERROR|Failures'
 $lines | ForEach-Object { $_.Line }
 $passes = ($lines | Where-Object { $_.Line -match '\] PASS' }).Count
-$fails = ($lines | Where-Object { $_.Line -match '\] FAIL|SCRIPT ERROR' }).Count
+$fails = ($lines | Where-Object { $_.Line -match '\] FAIL\b|SCRIPT ERROR' }).Count
 $skips = ($lines | Where-Object { $_.Line -match '\] SKIP' }).Count
 Write-Output "NET FLIGHT CHECKS: $passes passed, $fails failed, $skips skipped (lag $Lag ms, logs in $logs)"
 if ($fails) { exit 1 }

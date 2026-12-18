@@ -9,7 +9,7 @@ signal status_changed(text: String)
 enum Mode {SOLO, HOST, CLIENT}
 
 const NetCode := preload("res://scripts/net/net_code.gd")
-const GAME_VERSION := "0.0.15"
+const GAME_VERSION := "0.0.16"
 const PROTOCOL := 2                   # 2: online flight (v0.0.14)
 const PORT := 7777
 const MAX_PLAYERS := 3
@@ -139,6 +139,37 @@ func player_color(peer: int) -> Color:
 	return players[peer].color if players.has(peer) else Color.WHITE
 
 
+# Input packets can still be in flight when the host unloads HallNet.
+# Receive them on the persistent session and discard them outside the hall.
+@rpc("any_peer", "unreliable_ordered")
+func hall_input(dir: Vector2, run: bool, jump: bool, yaw: float, look: float, lift: float) -> void:
+	if not is_host(): return
+	var scene := get_tree().current_scene
+	var hall := scene.get_node_or_null("HallNet") if scene else null
+	if hall:
+		hall.receive_input(multiplayer.get_remote_sender_id(),dir,run,jump,yaw,look,lift)
+
+
+func _flight_receiver() -> Node:
+	var scene := get_tree().current_scene
+	return scene.get_node_or_null("FlightNet") if scene and is_host() else null
+
+
+@rpc("any_peer", "unreliable_ordered")
+func pilot_input(throttle: float, steering: Vector3) -> void:
+	var receiver := _flight_receiver()
+	if receiver:
+		receiver.receive_steering(multiplayer.get_remote_sender_id(), throttle, steering)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func crew_pose(stamp: float, planet: PackedFloat64Array, yaw: float, look: float,
+		emotion: int, out: bool, elapsed: float, target_id: int) -> void:
+	var receiver := _flight_receiver()
+	if receiver and planet.size()==3:
+		receiver.receive_pose(multiplayer.get_remote_sender_id(), stamp, planet, yaw, look, emotion, out, elapsed, target_id)
+
+
 ## Sends through the --net-lag queue. `call` is an rpc Callable with bound arguments.
 func send(call: Callable, size := 0) -> void:
 	bytes_out += size
@@ -153,6 +184,8 @@ func _process(delta: float) -> void:
 	while not _outbox.is_empty() and _outbox[0][0] <= now:
 		var item: Array = _outbox.pop_front()
 		if online() and item[1].is_valid():
+			var target: Object = item[1].get_object()
+			if target is Node and not target.is_inside_tree(): continue
 			item[1].call()
 	if _connect_deadline >= 0:
 		_connect_deadline -= delta

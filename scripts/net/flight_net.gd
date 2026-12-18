@@ -494,9 +494,7 @@ func act(kind: String, args: Array) -> void:
 			flight.throttle_command = 0
 
 
-@rpc("any_peer", "unreliable_ordered")
-func steer(throttle: float, steering: Vector3) -> void:
-	var peer := _sender()
+func receive_steering(peer: int, throttle: float, steering: Vector3) -> void:
 	if peer == 0:
 		return
 	inputs[peer] = {"throttle": clampf(throttle, -1, 1), "time": now(),
@@ -512,7 +510,7 @@ func _send_input() -> void:
 	else:
 		throttle = flight._axis(KEY_SHIFT, KEY_CTRL)
 		steering = Vector3(flight._axis(KEY_W, KEY_S), flight._axis(KEY_Q, KEY_E), flight._axis(KEY_A, KEY_D))
-	Session.send(rpc_id.bind(1, "steer", throttle, steering), 24)
+	Session.send(Session.rpc_id.bind(1, "pilot_input", throttle, steering), 24)
 
 
 # ---------------------------------------------------------------- shared pad lift
@@ -687,6 +685,9 @@ func _send_state() -> void:
 		var r := body.recovery
 		var bits := int(body.gear_down) | int(body.on_ground) << 1 | int(body.broken) << 2 | int(body.stabilization) << 3
 		bits |= int(body.wet > RocketBody.FLOATING_FRACTION) << 4 | int(r.has_shield) << 5
+		# Two signed gimbal commands in the unused upper bytes (zero at rest).
+		bits |= (roundi(clampf(body.steering.x,-1,1)*127) & 255) << 8
+		bits |= (roundi(clampf(body.steering.z,-1,1)*127) & 255) << 16
 		var powers := []
 		for i in body.engines:
 			powers.append(float(body.stack.entries[i].get("power", 0.0)))
@@ -941,6 +942,8 @@ func _apply_body(id: int, body: RocketBody, data: Dictionary) -> void:
 	body.set_meta("net_gear", body.gear_down)
 	body.on_ground = flags & 2 != 0
 	body.stabilization = flags & 8 != 0
+	body.steering.x = wrapi(flags >> 8,-128,128)/127.0
+	body.steering.z = wrapi(flags >> 16,-128,128)/127.0
 	body.wet = 1.0 if flags & 16 else 0.0
 	body.delivered_thrust = data.thrust
 	body.fuel = data.fuel
@@ -1105,14 +1108,13 @@ func _pose_tick(delta: float) -> void:
 	else:
 		var target := b.repack_target
 		var id: int = target.get_meta("net_id") if is_instance_valid(target) else -1
-		Session.send(rpc_id.bind(1, "pose", stamp, planet, yaw, look, emotion, out, b.repack_time, id), 68)
+		Session.send(Session.rpc_id.bind(1, "crew_pose", stamp, planet, yaw, look, emotion, out, b.repack_time, id), 68)
 
 
-@rpc("any_peer", "unreliable_ordered")
-func pose(stamp: float, planet: PackedFloat64Array, yaw: float, look: float, emotion: int, out: bool, elapsed: float, target_id: int) -> void:
-	if _sender() and planet.size() == 3:
-		_repack_pose(_sender(), flight.world.local(planet), elapsed if out else 0.0, target_id)
-		_relay(_sender(), stamp, planet, yaw, look, emotion, out)
+func receive_pose(peer: int, stamp: float, planet: PackedFloat64Array, yaw: float, look: float,
+		emotion: int, out: bool, elapsed: float, target_id: int) -> void:
+	_repack_pose(peer, flight.world.local(planet), elapsed if out else 0.0, target_id)
+	_relay(peer, stamp, planet, yaw, look, emotion, out)
 
 
 func _relay(peer: int, stamp: float, planet: PackedFloat64Array, yaw: float, look: float, emotion: int, out: bool) -> void:
