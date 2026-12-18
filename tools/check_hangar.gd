@@ -134,6 +134,7 @@ func run() -> void:
 	await owner_complaint()
 	await crate_in_the_way()
 	await bookkeeping()
+	await crate_under_rocket()
 	await stair_checks()
 	print("Failures: ", failures)
 	quit(1 if failures else 0)
@@ -360,6 +361,37 @@ func _crate_on_stair() -> void:
 	check(crate.global_position.y > 0 and crate.global_position.y < g.height + crate.half() * 2 + .3, "and back down (y %.2f, deck %.1f)" % [crate.global_position.y, g.height])
 
 
+# ---------------------------------------------------------------- crane and crates
+
+
+## A crate left under the rocket: lowering the crane stops on it instead of
+## pressing it into the floor; once it is gone the crane goes down again.
+func crate_under_rocket() -> void:
+	await enter_hall(cargo_rocket(["L", "L"]))
+	hall.refresh()
+	check(not hall.launch.disabled and hall.info.text.contains("%.0f kg" % _wet()), "Launch ready with a loaded bay, console mass counts the crates (%s)" % hall.info.text.get_slice("\n", 1))
+	var crate: CargoCrate = null
+	for id in yard.crates:
+		crate = yard.crates[id]
+	crate.global_position = Vector3(hall.rocket.global_position.x, crate.half() + .05, hall.rocket.global_position.z)
+	crate.linear_velocity = Vector3.ZERO
+	await ticks(20)
+	var floor_hook: float = maxf(hall.crane.needed_hook() - 1.14, hall.SLING - hall.rig.lowest_y() + .06)
+	hall.crane_input = -1.0
+	await ticks(240)
+	hall.crane_input = 0.0
+	await ticks(30)
+	check(hall.hook_y > floor_hook + .5, "Crane stops on the crate (hook %.2f, floor limit %.2f)" % [hall.hook_y, floor_hook])
+	check(crate.global_position.y > crate.half() - .08, "The crate is not pressed into the floor (y %.2f, half %.2f)" % [crate.global_position.y, crate.half()])
+	check(hall.notice.text.contains("sits on something"), "The player is told why (%s)" % hall.notice.text)
+	crate.global_position += Vector3(8, 0, 6)
+	await ticks(10)
+	hall.crane_input = -1.0
+	await ticks(240)
+	hall.crane_input = 0.0
+	check(absf(hall.hook_y - floor_hook) < .05, "Crate gone: the crane goes down to its floor limit (%.2f)" % hall.hook_y)
+
+
 # ---------------------------------------------------------------- the tall stair
 
 
@@ -409,6 +441,11 @@ func stair_checks() -> void:
 	await ticks(40)
 	check(top, "Chubz walks up the %.0f m stair on foot" % g.height)
 	check(player.is_on_floor() and player.global_position.y > g.height - .3 and g.over_deck(player.global_position + Vector3(0, .1, 0)), "and stands on the deck (y %.2f)" % player.global_position.y)
+	# Under the slid-out flight Chubz is not on the stair: Q / E do nothing there.
+	player.global_position = g.to_global(Vector3(g.FOOT - 3.0, 0, 0)) + Vector3(0, .05, 0)
+	player.velocity = Vector3.ZERO
+	await ticks(10)
+	check(player.global_position.y < .3 and not hall.on_gantry(), "Standing under the slid-out stair is not standing on it")
 	# Towing the long stair still works, with the foot slid out.
 	player.global_position = g.to_global(Vector3(g.FOOT - 2.5, 0, 0)) + Vector3(0, .1, 0)
 	player.velocity = Vector3.ZERO
