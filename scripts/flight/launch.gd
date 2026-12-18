@@ -65,6 +65,8 @@ var pilot := preload("res://scripts/flight/guidance.gd").new()
 var orbit_camera: bool = false
 ## Online flight (scripts/net/flight_net.gd); null in Solo.
 var net: Node = null
+## v18 cargo: crates on the pad and the planet, G-01 doors and beams.
+var cargo: Node = null
 var angles: Vector2 = Vector2(.51,.21)
 var aim: Vector2 = Vector2(.51,.21)
 var zoom: float = 1.0
@@ -125,6 +127,9 @@ func _ready() -> void:
 	_sample_mission()
 	badge.telemetry = telemetry
 	add_child(badge)
+	cargo = preload("res://scripts/cargo/cargo_yard.gd").new()
+	cargo.flight = self
+	add_child(cargo)
 	_follow_camera(1.0)
 	relief.settle(camera.global_position)
 	if Session.online():
@@ -202,7 +207,7 @@ func _physics_process(delta: float) -> void:
 		camera_target -= step
 	var bodies := [rocket]+detached
 	crash_fx.track(bodies)
-	ground.track(bodies,boarding.player if boarding.outside else null)
+	ground.track(bodies+cargo.loose(),boarding.player if boarding.outside else null)
 	for body in [rocket]+detached:
 		if is_instance_valid(body) and body.splash>0:
 			splash(body.global_position,body.splash,body.stack.height)

@@ -60,6 +60,7 @@ func shatter(body: RocketBody) -> void:
 		flight.debris.append(piece)
 		get_tree().create_timer(15,false).timeout.connect(piece.queue_free)
 		pieces.append(piece)
+		_spill_cargo(body,i,kick)
 	if body!=flight.rocket:
 		flight.detached.erase(body)
 		body.queue_free()
@@ -67,6 +68,34 @@ func shatter(body: RocketBody) -> void:
 	DebrisFx.impact(flight,body.impact_point,up,fire,body.impact_speed,wet)
 	for i in pieces.size():
 		DebrisFx.trail(pieces[i],up,fire,i,wet)
+
+
+## v18 cargo: crates of a broken G-01 bay tumble out with the wreck (debris, not cargo).
+func _spill_cargo(body: RocketBody, index: int, kick: float) -> void:
+	var cells := Cargo.contents(body.stack.entries[index])
+	for slot in Cargo.SLOTS:
+		var kind: String = cells[slot]
+		if kind == "":
+			continue
+		var crate := RigidBody3D.new()
+		crate.gravity_scale = 0
+		crate.mass = Cargo.MASS[kind]
+		crate.add_child(Cargo.crate_model(kind))
+		var box := BoxShape3D.new()
+		box.size = Vector3.ONE*Cargo.SIZE[kind]
+		var collision := CollisionShape3D.new()
+		collision.shape = box
+		crate.add_child(collision)
+		var local: Vector3 = body.stack.positions[index]+RocketPart.orientation(body.stack.entries[index])*CargoBay.SLOT_DEFAULT[slot]
+		crate.transform = body.transform.translated_local(local)
+		var out := body.basis*(RocketPart.orientation(body.stack.entries[index])*Vector3.BACK)
+		crate.linear_velocity = body.incoming+body.incoming_spin.cross(body.basis*(local-body.center_of_mass))+out*kick*1.3+Vector3(randf_range(-1,1),randf_range(0,1.5),randf_range(-1,1))
+		crate.angular_velocity = Vector3(randf_range(-4,4),randf_range(-4,4),randf_range(-4,4))
+		crate.continuous_cd = true
+		flight.add_child(crate)
+		crate.reset_physics_interpolation()
+		flight.debris.append(crate)
+		get_tree().create_timer(15,false).timeout.connect(crate.queue_free)
 
 
 ## Loose debris sinks slowly through lakes and throws a small splash on entry.

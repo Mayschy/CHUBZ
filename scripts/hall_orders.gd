@@ -4,7 +4,7 @@ const DESK := Vector3(-10,0,15)
 const DROP := Vector3(-15,0,15)
 const SHEET := preload("res://assets/order_sheet.png")
 const ITEMS := ["capsule","chute","shield","lamp","adapter",
-	"tank","wide","engine","heavy","ring","wide_ring","brace","ejector","fin","wing","ladder","leg","passenger","booster","fairing"]
+	"tank","wide","engine","heavy","ring","wide_ring","brace","ejector","fin","wing","ladder","leg","passenger","cargo","booster","fairing"]
 signal notice_requested(text: String, tint: Color)
 signal close_requested
 
@@ -239,7 +239,7 @@ func build_catalog() -> void:
 	SetDressing.label(header,"Parts counter",40).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	SetDressing.button(header,"   Close   [ Esc ]   ",close_requested.emit)
 	var grid := GridContainer.new()
-	grid.columns = 5
+	grid.columns = 5 if ITEMS.size() <= 20 else 6
 	grid.add_theme_constant_override("h_separation",15)
 	grid.add_theme_constant_override("v_separation",15)
 	rows.add_child(grid)

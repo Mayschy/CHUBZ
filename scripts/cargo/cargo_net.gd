@@ -1,0 +1,251 @@
+extends Node
+## v18 cargo online (hall and pad/planet). Host-authoritative like hall_net.gd
+## and flight_net.gd, on its own node and RPCs, so the older protocol is untouched.
+##
+## Clients ask (cargo_ask: take / drop / load / unload) and the host's yard
+## decides. The host sends 15 Hz state to clients whose CargoNet said hello:
+## every crate (id, kind, carrier, pose) and every loaded bay row (uid, cells).
+## Poses are hall coordinates in the hangar and planet float64 coordinates in
+## flight (world.gd), so each machine's floating origin may differ. A crate in
+## someone's hands is drawn in front of that Chubz on every machine; beam moves
+## (cargo_beam) are reliable one-shots for the animation.
+
+const STATE_HZ := 15.0
+const MTU_SAFE := 1100
+const FORGET := 1.0                   # client: a crate the beam took is not re-created from an older state
+
+var yard: Node
+var ready_peers: Dictionary = {}      # host: clients whose CargoNet exists
+var timer: float = 0.0
+var states: int = 0                   # client: states received (tests)
+var asked: Array = []                 # client: requests sent (tests)
+var refusals: Array = []              # client: host refusals (tests)
+var beams: int = 0                    # client: beam events applied (tests)
+var gone: Dictionary = {}             # client: crate id -> msec it was taken by the beam
+
+
+func _ready() -> void:
+	name = "CargoNet"
+	Session.roster_changed.connect(_roster)
+	if Session.is_client() and _live():
+		Session.send(rpc_id.bind(1, "cargo_hello"), 8)
+
+
+## The host is in this scene (a client must not send into a closed one).
+func _live() -> bool:
+	if not Session.online():
+		return false
+	return Session.host_scene == (Session.HALL if yard.hall else Session.PAD)
+
+
+func _roster() -> void:
+	for peer in ready_peers.keys():
+		if not Session.players.has(peer):
+			ready_peers.erase(peer)
+
+
+func _sender() -> int:
+	if not is_inside_tree() or not Session.is_host():
+		return 0
+	var peer := multiplayer.get_remote_sender_id()
+	return peer if Session.players.has(peer) else 0
+
+
+# ---------------------------------------------------------------- client -> host
+
+
+func ask(kind: String, args: Array) -> void:
+	if not _live():
+		return
+	asked.append(kind)
+	Session.send(rpc_id.bind(1, "cargo_ask", kind, args), 48)
+
+
+@rpc("any_peer", "reliable")
+func cargo_hello() -> void:
+	var peer := _sender()
+	if peer == 0:
+		return
+	ready_peers[peer] = true
+	_send_state()
+
+
+@rpc("any_peer", "reliable")
+func cargo_ask(kind: String, args: Array) -> void:
+	var peer := _sender()
+	if peer == 0 or not _valid(kind, args):
+		return
+	yard.run(peer, kind, args)
+
+
+func _valid(kind: String, args: Array) -> bool:
+	match kind:
+		"take":
+			return args.size() == 1 and (args[0] is int or args[0] is float)
+		"load", "unload":
+			return args.size() == 2 and (args[0] is int or args[0] is float) and (args[1] is int or args[1] is float)
+		"drop":
+			if args.size() != 3 or not args[0] is Array or not args[1] is Vector3:
+				return false
+			var pose: Array = args[0]
+			return pose.size() == 2 and pose[0] is PackedFloat64Array and pose[0].size() == 3 and pose[1] is Quaternion
+	return false
+
+
+# ---------------------------------------------------------------- host -> clients
+
+
+func tell(peer: int, text: String) -> void:
+	if Session.is_host() and ready_peers.has(peer):
+		Session.send(rpc_id.bind(peer, "cargo_notice", text), text.length() + 8)
+
+
+func beam(uid: int, slot: int, inward: bool, from: Vector3, id: int) -> void:
+	if not Session.is_host():
+		return
+	var point: PackedFloat64Array = yard.pack_point(from)
+	for peer in ready_peers:
+		Session.send(rpc_id.bind(peer, "cargo_beam", uid, slot, inward, point, id), 48)
+	# The new state right away, so the hand-over and the cells change together.
+	_send_state()
+
+
+func _process(delta: float) -> void:
+	if not Session.is_host() or ready_peers.is_empty():
+		return
+	timer += delta
+	if timer >= 1.0 / STATE_HZ:
+		timer = fmod(timer, 1.0 / STATE_HZ)
+		_send_state()
+
+
+## Rows that may hold crates: the hangar design, or every stage in flight.
+func _rows() -> Array:
+	if yard.hall:
+		return Workshop.layout
+	var list := []
+	for body in [yard.flight.rocket] + yard.flight.detached:
+		if is_instance_valid(body) and body.stack:
+			list.append_array(body.stack.entries)
+	return list
+
+
+func _send_state() -> void:
+	var ints := PackedInt32Array([yard.crates.size()])
+	var coords := PackedFloat64Array()
+	for id in yard.crates:
+		var crate: CargoCrate = yard.crates[id]
+		ints.append_array([id, Cargo.code(crate.kind), crate.carrier])
+		var pose: Array = yard._pack(crate.global_transform)
+		var q: Quaternion = pose[1]
+		coords.append_array(pose[0])
+		coords.append_array([q.x, q.y, q.z, q.w])
+	var loaded := []
+	for row in _rows():
+		if row.get("id", "") == Cargo.BAY_ID and Cargo.contents(row) != ["", ""]:
+			loaded.append(row)
+	ints.append(loaded.size())
+	for row in loaded:
+		var cells := Cargo.contents(row)
+		ints.append_array([int(row.uid), Cargo.code(cells[0]), Cargo.code(cells[1])])
+	var size := (ints.size() * 4 + coords.size() * 8)
+	var method := "cargo_state_big" if size > MTU_SAFE else "cargo_state"
+	for peer in ready_peers:
+		Session.send(rpc_id.bind(peer, method, ints, coords), size)
+
+
+@rpc("authority", "reliable")
+func cargo_state_big(ints: PackedInt32Array, coords: PackedFloat64Array) -> void:
+	cargo_state(ints, coords)
+
+
+@rpc("authority", "unreliable_ordered")
+func cargo_state(ints: PackedInt32Array, coords: PackedFloat64Array) -> void:
+	if not is_inside_tree() or not Session.is_client() or ints.is_empty():
+		return
+	states += 1
+	var now := Time.get_ticks_msec()
+	for id in gone.keys():
+		if now - gone[id] > FORGET * 1000:
+			gone.erase(id)
+	var n := ints[0]
+	var i := 1
+	var present := {}
+	for c in n:
+		var id := ints[i]
+		var kind: String = Cargo.KINDS[clampi(ints[i + 1], 1, 2)]
+		var carrier := ints[i + 2]
+		i += 3
+		var base := c * 7
+		var pose := [PackedFloat64Array([coords[base], coords[base + 1], coords[base + 2]]),
+			Quaternion(coords[base + 3], coords[base + 4], coords[base + 5], coords[base + 6])]
+		var at: Transform3D = yard._unpack(pose)
+		present[id] = true
+		if gone.has(id):
+			continue
+		var crate: CargoCrate = yard.crates.get(id)
+		if crate == null:
+			crate = yard.spawn(kind, at, id)
+			crate.goal = at
+			crate.has_goal = true
+		if crate.carrier != carrier:
+			if carrier == 0:
+				crate.release(at)
+			else:
+				crate.hold(carrier)
+				if yard.pending_arrivals.has(id):
+					var info: Array = yard.pending_arrivals[id]
+					yard.pending_arrivals.erase(id)
+					crate.arrive = CargoBay.TRANSFER
+					crate.arrive_from = info[0]
+					var bay: CargoBay = yard.bay_by_uid(info[1])
+					if bay:
+						bay.push_out(info[2], crate)
+		crate.goal = at
+		crate.has_goal = true
+	for id in yard.crates.keys():
+		if not present.has(id):
+			yard.remove(yard.crates[id])
+	var m := ints[i]
+	i += 1
+	var cells := {}
+	for c in m:
+		cells[ints[i]] = [Cargo.KINDS[clampi(ints[i + 1], 0, 2)], Cargo.KINDS[clampi(ints[i + 2], 0, 2)]]
+		i += 3
+	for row in _rows():
+		if row.get("id", "") != Cargo.BAY_ID:
+			continue
+		var want: Array = cells.get(int(row.uid), ["", ""])
+		if Cargo.contents(row) == want:
+			continue
+		var bay: CargoBay = yard.bay_by_uid(int(row.uid))
+		if bay and (bay.busy(0) or bay.busy(1)):
+			continue          # a beam animation is running: the next state settles it
+		for slot in Cargo.SLOTS:
+			Cargo.set_slot(row, slot, want[slot])
+		if bay and yard.flight:
+			var body := yard.vehicle_of(bay) as RocketBody
+			if body:
+				body.stack.refresh_cargo()
+
+
+@rpc("authority", "reliable")
+func cargo_beam(uid: int, slot: int, inward: bool, from: PackedFloat64Array, id: int) -> void:
+	if not is_inside_tree() or not Session.is_client() or from.size() != 3:
+		return
+	beams += 1
+	if inward:
+		for crate_id in yard.crates.keys():
+			var crate: CargoCrate = yard.crates[crate_id]
+			if crate.carrier != 0 and crate.global_position.distance_to(yard.unpack_point(from)) < 3.0 * yard.k:
+				gone[crate_id] = Time.get_ticks_msec()
+				break
+	yard.show_beam(uid, clampi(slot, 0, Cargo.SLOTS - 1), inward, yard.unpack_point(from), id)
+
+
+@rpc("authority", "reliable")
+func cargo_notice(text: String) -> void:
+	if not is_inside_tree() or not Session.is_client():
+		return
+	refusals.append(text)
+	yard.say(text)
