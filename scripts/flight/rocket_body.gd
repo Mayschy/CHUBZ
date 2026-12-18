@@ -41,7 +41,8 @@ var touchdown: float = 0.0
 var controlled: bool = true
 var stack: RocketStack
 var has_chute := false
-var booster_area := 0.0
+const Aerodynamics = preload("res://scripts/flight/aerodynamics.gd")
+var aero: Aerodynamics
 var priority: bool = false
 var fuel: float = 0.0
 var throttle: float = 0.0
@@ -72,12 +73,7 @@ func configure(design: RocketStack) -> void:
 	max_contacts_reported = 8
 	stack = design
 	has_chute = stack.entries.any(func(row): return row.id=="chute")
-	# Exposed forward ends have more drag than streamlined boosters.
-	for row in stack.entries:
-		if row.id!="booster": continue
-		var capped := stack.entries.any(func(other):
-			return other.id=="fairing" and other.pos.distance_to(row.pos+Vector3.UP*2.75)<.001)
-		booster_area += .12 if capped else .42
+	aero = Aerodynamics.new(stack)
 	gear_down = stack.entries.any(func(row): return row.get("deployed",false))
 	priority = stack.entries.any(func(row): return row.get("bottom_first",false) or row.id=="booster")
 	fuel = stack.fuel_capacity
@@ -170,23 +166,12 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		if row.get("flipped",false): force = -force
 		axial_thrust += force
 		state.apply_force(state.transform.basis.y*force,state.transform.basis*stack.positions[i])
-	var area := .75
-	var fins := 0.0
-	for part in stack.parts:
-		if part.id=="shield" and engines.is_empty():
-			area = lerpf(area,PI*part.radius*part.radius,smoothstep(.35,.95,recovery.wake.y))
-		if part.id in ["wide","heavy","adapter"]:
-			area = 1.65
-		if part.id in ["wing","fin"]:
-			fins += .34 if part.id=="wing" else .13
-	var drag := RocketForces.drag(state.linear_velocity,height,area+booster_area+fins*.2)
+	var axes := state.transform.basis
+	var drag := axes*aero.solve(axes.transposed()*state.linear_velocity,
+		axes.transposed()*state.angular_velocity,center_of_mass,RocketForces.air(height),mass)
 	state.apply_central_force(drag)
-	proper_g = (drag+state.transform.basis.y*axial_thrust+recovery.braking).length()/mass/RocketForces.STANDARD_GRAVITY
-	if fins>0:
-		var axis := state.transform.basis.y
-		var airflow := state.linear_velocity.normalized()
-		var q := RocketForces.drag(state.linear_velocity,height,fins).length()
-		state.apply_torque((axis.cross(airflow)*axis.dot(airflow)-state.angular_velocity*.3)*q)
+	state.apply_torque(axes*aero.torque)
+	proper_g = (drag+axes.y*axial_thrust+recovery.braking).length()/mass/RocketForces.STANDARD_GRAVITY
 	state.apply_torque(state.transform.basis * steering * mass * 2.5)
 	if controlled and stabilization:
 		state.apply_torque(-state.angular_velocity * mass * 1.8)

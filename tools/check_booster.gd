@@ -25,7 +25,7 @@ func run() -> void:
 	body.freeze = true
 	body.configure(RocketStack.from_rows([booster,cone,liquid],w.CATALOG))
 	root.add_child(body)
-	check(body.booster_area<.2,"Capped drag")
+	check(body.aero.frontal<1.0,"Capped drag")
 	liquid.active = true
 	body.throttle = 1
 	body._burn(1)
@@ -40,7 +40,7 @@ func run() -> void:
 	body.freeze = true
 	body.configure(RocketStack.from_rows([booster],w.CATALOG))
 	root.add_child(body)
-	check(body.fuel==remaining and body.booster_area>.2,"Separation preserves remaining grain")
+	check(body.fuel==remaining and body.aero.frontal>.9,"Separation preserves remaining grain")
 	body._burn(30)
 	body._burn(1)
 	check(body.fuel==0 and booster.power==0 and body.active_count()==0,"Burnout")
