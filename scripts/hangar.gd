@@ -93,6 +93,8 @@ func rebuild() -> void:
 		body.position = entry.pos
 		body.basis = RocketPart.orientation(entry)
 		var model := part.model.instantiate()
+		if entry.id in ["lamp","leg"]:
+			preload("res://scripts/parts/hardware.gd").cabin_bracket(model,entry,Workshop.layout)
 		body.add_child(model)
 		SetDressing.lights(model,part.id)
 		var shape := CylinderShape3D.new()

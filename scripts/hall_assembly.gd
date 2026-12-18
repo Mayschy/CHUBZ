@@ -441,7 +441,7 @@ func hold_step(delta: float) -> void:
 
 func toggle_legs() -> void:
 	if hall.rig.legs.is_empty():
-		notice_requested.emit("Attach landing legs to a tank first",Color.WHITE)
+		notice_requested.emit("Attach landing legs to a side rail first",Color.WHITE)
 		return
 	var down := not bool(hall.rig.legs[0].row.get("deployed",false))
 	for leg in hall.rig.legs: leg.row.deployed = down

@@ -82,7 +82,7 @@ func run() -> void:
 	var sockets: Array = pod.sockets(entry)
 	var rails := sockets.filter(func(s): return s.kind == "mount")
 	check(sockets.any(func(s): return s.name == "top" and s.size == "Small") and sockets.any(func(s): return s.name == "bottom" and s.size == "Small"),"Small couplings top and bottom")
-	check(rails.size() == 24 and rails.all(func(s): return s.accepts == ["rung"]),"Rails take ladders only, like the capsule")
+	check(rails.size() == 24 and rails.all(func(s): return s.accepts == ["rung","utility"]),"Pod rails take ladders, lights and legs only")
 
 	# engine + tank + pod + capsule: valid, one pilot and one passenger seat.
 	workshop.stages = 1
@@ -160,5 +160,16 @@ func run() -> void:
 	check(workshop.layout.size() == 4 and workshop.valid(),"Capsule, pod, tank, engine valid in the hall")
 	seats = stack_script.seat_rows(workshop.layout)
 	check(seats.size() == 2 and seats[1].uid == workshop.layout[1].uid,"Hall rocket has a passenger seat")
+	for cabin in workshop.layout.slice(0,2):
+		for id in ["lamp","leg"]:
+			var body = hall.spawn_part(id,Vector3(-9,0,11))
+			var side := Vector3.RIGHT if id=="lamp" else Vector3.LEFT
+			var center: Vector3 = cabin.pos+side*(workshop.part(cabin).radius+workshop.CATALOG[id].radius)
+			hall.begin_carry(body)
+			body.global_position = hall.rocket.to_global((center-cap.pos)*hall.K)
+			hall.end_carry()
+			await settle(2)
+			check(workshop.layout.back().id==id and workshop.layout.back().pos.distance_to(center)<.001,"%s snaps to %s" % [id,cabin.id])
+	check(hall.rig.legs.size()==2 and workshop.decode(workshop.encode()) and workshop.valid(),"Cabin gear survives JSON round trip")
 	print("Failures: ",failures)
 	quit(1 if failures else 0)

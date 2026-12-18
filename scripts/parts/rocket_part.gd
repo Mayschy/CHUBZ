@@ -39,7 +39,7 @@ static func orientation(entry: Dictionary) -> Basis:
 	return yaw * Basis(Vector3.RIGHT,PI) if entry.get("flipped",false) else yaw
 
 
-# A tank mount is a vertical rail. Use the same projection for snapping
+# A mount is a vertical rail. Use the same projection for snapping
 # and graph reconstruction after loading or separating stages.
 static func align(fixed: Dictionary, moving: Dictionary, desired: Vector3) -> Vector3:
 	var pos: Vector3 = fixed.pos-moving.pos
@@ -63,12 +63,15 @@ func sockets(entry: Dictionary) -> Array:
 			result.append(port(entry,"top",up,height/2,kind,diameter(not reversed),
 				["base","bell"] if kind == "release" else ["base"]))
 	if solid or id in ["wide","tank","capsule","passenger"]:
+		var fittings := ["rung","utility"] if id in ["capsule","passenger"] else ["foot","clamp","rung","utility"]
 		for n in RAIL_COUNT:
 			result.append(port(entry,str(n),Vector3.RIGHT.rotated(Vector3.UP,n*TAU/RAIL_COUNT),
-				radius,"mount","Rail",["rung"] if id in ["capsule","passenger"] else ["foot","clamp","rung"]))
+				radius,"mount","Rail",fittings))
 			result.back().span = height*.5-.045
 	if radial:
-		result.append(port(entry,"inner",Vector3.LEFT,radius,"rung" if id=="ladder" else "foot","Rail",["mount"]))
+		var fitting := "rung" if id=="ladder" else "foot"
+		if id in ["lamp","leg"]: fitting = "utility"
+		result.append(port(entry,"inner",Vector3.LEFT,radius,fitting,"Rail",["mount"]))
 		if id in ["brace","ejector"]:
 			result.append(port(entry,"outer",Vector3.RIGHT,radius,"clamp","Rail",["mount"]))
 	if entry.get("flipped",false) and (thrust or id=="chute"):

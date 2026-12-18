@@ -9,6 +9,8 @@ var legs: Array = []
 static func dress(model: Node3D, row: Dictionary, rows: Array) -> void:
 	if row.id=="ladder":
 		model.add_to_group("chubz_ladder")
+	if row.id in ["lamp","leg"]:
+		cabin_bracket(model,row,rows)
 	if row.id not in ["engine","heavy"]: return
 	var spec: RocketPart = preload("res://data/parts/engine.tres") if row.id=="engine" else preload("res://data/parts/heavy.tres")
 	var bell: Dictionary = spec.sockets(row)[0]
@@ -21,6 +23,21 @@ static func dress(model: Node3D, row: Dictionary, rows: Array) -> void:
 			cover.name = "Interstage"
 			model.add_child(cover)
 			return
+
+
+# Rails follow the full collision radius. Bridge the gap to the tapered shell.
+static func cabin_bracket(model: Node3D, row: Dictionary, rows: Array) -> void:
+	var spec: RocketPart = preload("res://data/parts/leg.tres") if row.id=="leg" else preload("res://data/parts/lamp.tres")
+	var contact: Vector3 = row.pos - RocketPart.orientation(row).x*spec.radius
+	for other in rows:
+		if other.id not in ["capsule","passenger"]: continue
+		var cabin: RocketPart = preload("res://data/parts/capsule.tres") if other.id=="capsule" else preload("res://data/parts/passenger.tres")
+		var p := RocketPart.orientation(other).inverse() * (contact - Vector3(other.pos))
+		if absf(p.y)>cabin.height*.5 or absf(Vector2(p.x,p.z).length()-cabin.radius)>.001: continue
+		var hull := .63 if other.id=="passenger" else clampf(.69-(p.y+.495)*.3125,.325,.69)
+		var depth := cabin.radius-hull+.025
+		SetDressing.box(model,Vector3(depth,.14,.15),Vector3(-spec.radius-depth*.5+.005,0,0),Color("#495766"))
+		return
 
 
 func install(body: RigidBody3D, model: Node3D, frame: Transform3D, scale_factor: float, row: Dictionary) -> void:
