@@ -2,17 +2,23 @@ extends RigidBody3D
 ## Mobile boarding stair on wheels ("trap"). Chubz can tow it (LMB on it),
 ## walk up the stair and change the deck height (Q / E while standing on it).
 ## Local +x points from the stair foot to the deck.
+## v19: the deck rises to 18 m. Above ~11 m the lower flight slides out
+## (telescopes) so the stair never gets steeper than ~44 degrees and Chubz
+## (floor_max_angle 52) keeps walking up; the tow bar stays at FOOT.
 
-const FOOT := -7.25
+const FOOT := -7.25               # chassis front and tow bar; the stair foot up to ~11 m
 const DECK_START := 4.25
 const DECK_END := 7.25
 const WIDTH := 3.0
 const MIN_H := 2.0
-const MAX_H := 11.0
+const MAX_H := 18.0
+const MAX_RISE := .96             # tan(44 deg): steepest stair, rise per metre of run
 const LAYER := 32
 
 var site: Node
 var height: float = 4.0
+## Local x of the stair foot on the floor for the current height (<= FOOT).
+var foot_x: float = FOOT
 var ramp := CollisionShape3D.new()
 var deck := CollisionShape3D.new()
 var front := CollisionShape3D.new()
@@ -24,6 +30,8 @@ var steps := MultiMeshInstance3D.new()
 var rail_meshes: Array[MeshInstance3D] = []
 var deck_mesh := MeshInstance3D.new()
 var posts: Array[MeshInstance3D] = []
+var foot_plate: MeshInstance3D
+var outriggers: Array[MeshInstance3D] = []
 var uprights: Array = []
 var midrails: Array = []
 var amber := StandardMaterial3D.new()
@@ -167,7 +175,7 @@ func _ready() -> void:
 	var multi := MultiMesh.new()
 	multi.transform_format = MultiMesh.TRANSFORM_3D
 	multi.mesh = step_mesh
-	multi.instance_count = 80
+	multi.instance_count = 120
 	steps.multimesh = multi
 	add_child(steps)
 	deck_mesh.mesh = BoxMesh.new()
@@ -192,6 +200,13 @@ func _ready() -> void:
 	sign.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	sign.position = Vector3(FOOT + .5,1.6,WIDTH / 2 + .4)
 	add_child(sign)
+	# v19 telescoping lower flight: a foot plate on the floor and two struts from
+	# the chassis front up to the stair, shown only while the foot is slid out.
+	foot_plate = add_box(Vector3.ZERO,Vector3(.7,.14,WIDTH + .2),navy)
+	for side in [-1,1]:
+		var strut := add_box(Vector3.ZERO,Vector3(.12,1.0,.12),steel)
+		strut.set_meta("side",side)
+		outriggers.append(strut)
 	set_height(height)
 
 
@@ -216,9 +231,24 @@ static func slab(shape: CollisionShape3D,a: Vector3,b: Vector3,width: float,thic
 	shape.transform = Transform3D(Basis(dir,up,side),(a + b) / 2 - up * thick / 2)
 
 
+## Local x of the stair foot for a deck height: FOOT, or further out when the
+## stair would get steeper than MAX_RISE.
+static func foot_for(deck: float) -> float:
+	return minf(FOOT,DECK_START - (deck - .07) / MAX_RISE)
+
+
+## Steepness of the stair (degrees) at the current height.
+func slope_deg() -> float:
+	return rad_to_deg(atan2(height - .07,DECK_START - foot_x))
+
+
 func set_height(value: float) -> void:
+	var before := height
 	height = clampf(value,MIN_H,MAX_H)
-	var foot := Vector3(FOOT,.07,0)
+	foot_x = foot_for(height)
+	if height != before and is_inside_tree():
+		wake_riders()
+	var foot := Vector3(foot_x,.07,0)
 	var top := Vector3(DECK_START,height,0)
 	slab(ramp,foot,top,WIDTH,.06)
 	slab(deck,top,Vector3(DECK_END,height,0),WIDTH,.3)
@@ -248,7 +278,7 @@ func set_height(value: float) -> void:
 	var run := top - foot
 	for k in uprights.size():
 		var j := k%10
-		var x := lerpf(FOOT,DECK_START,j/7.0) if j<=7 else DECK_START+(j-7)*1.4
+		var x := lerpf(foot_x,DECK_START,j/7.0) if j<=7 else DECK_START+(j-7)*1.4
 		var y := lerpf(.07,height,minf(1,j/7.0))
 		uprights[k].position = Vector3(x,y+.55,-1.5 if k<10 else 1.5)
 	var count := maxi(30,ceili(height/.2))
@@ -266,6 +296,40 @@ func set_height(value: float) -> void:
 			(post.mesh as CylinderMesh).height = maxf(height - .9,.1)
 			post.position = Vector3(x,.65 + (height - .9) / 2,z)
 			i += 1
+	var slid := foot_x < FOOT - .05
+	foot_plate.visible = slid
+	foot_plate.position = Vector3(foot_x + .35,.07,0)
+	for strut in outriggers:
+		# From the chassis front up to the underside of the stair at that x.
+		var x := FOOT + .3
+		var top_y := .07 + (x - foot_x) * (height - .07) / (DECK_START - foot_x) - .2
+		strut.visible = slid and top_y > .7
+		strut.scale = Vector3(1,maxf(top_y - .6,.05),1)
+		strut.position = Vector3(x,.6 + (top_y - .6) / 2,float(strut.get_meta("side")) * (WIDTH / 2 - .15))
+
+
+## v19: crates and parts asleep on the stair would hover when the deck goes
+## down (moving a body's shapes does not wake what rests on them).
+func wake_riders() -> void:
+	var space := get_world_3d().direct_space_state
+	var query := PhysicsShapeQueryParameters3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(DECK_END - foot_x + .6,height + 2.5,WIDTH + .6)
+	query.shape = box
+	query.transform = global_transform * Transform3D(Basis(),Vector3((foot_x + DECK_END) / 2,(height + 2.5) / 2,0))
+	query.collision_mask = 4 | 256       # free parts (hall FREE_LAYER) and crates (Cargo.CRATE_LAYER)
+	query.exclude = [get_rid()]
+	for hit in space.intersect_shape(query,32):
+		var body = hit.collider
+		if body is RigidBody3D and not body.freeze:
+			body.sleeping = false
+
+
+## Height of the walking surface (stair or deck) above local x.
+func surface_y(x: float) -> float:
+	if x >= DECK_START:
+		return height
+	return lerpf(.07,height,clampf((x - foot_x) / (DECK_START - foot_x),0.0,1.0))
 
 
 ## True when a point (global) is above the deck footprint.
@@ -276,4 +340,6 @@ func over_deck(point: Vector3) -> bool:
 
 func carries(point: Vector3) -> bool:
 	var local := to_local(point)
-	return local.x > FOOT - .5 and local.x < DECK_END + .3 and absf(local.z) < WIDTH / 2 + .4 and local.y > .02
+	# v19: on the treads, not underneath the slid-out stair.
+	return local.x > foot_x - .5 and local.x < DECK_END + .3 and absf(local.z) < WIDTH / 2 + .4 and local.y > .02 \
+		and local.y > surface_y(local.x) - .6
