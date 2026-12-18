@@ -19,6 +19,9 @@ func _ready() -> void:
 	view.size = Vector2i(832,650)
 	view.disable_3d = false
 	view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	# The reflection re-renders the hall: no shadow maps of its own (they doubled
+	# every light's shadow pass), and it is cheap to look at from afar.
+	view.positional_shadow_atlas_size = 0
 	add_child(view)
 	view.add_child(eye)
 	eye.cull_mask = 0xFFFFF & ~MIRROR_LAYER
@@ -56,15 +59,22 @@ func _ready() -> void:
 	lamp.light_color = Color("#ffecd7")
 	add_child(lamp)
 
+var tick: int = 0
+
+
 func _process(_dt: float) -> void:
 	var offset := to_local(player.camera.global_position)
-	var visible_now: bool = offset.z>.05 and offset.length()<20
+	var visible_now: bool = offset.z>.05 and offset.length()<14
 	if visible_now and offset.length()>3:
 		visible_now = player.camera.is_position_in_frustum(global_position)
 	if not visible_now:
 		view.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		return
-	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	# Close up: full size every frame. Further away: half size, every other frame.
+	var near := offset.length()<8
+	view.size = Vector2i(832,650) if near else Vector2i(416,325)
+	tick += 1
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if near or tick%2==0 else SubViewport.UPDATE_DISABLED
 	eye.global_position = to_global(Vector3(offset.x,offset.y,-offset.z))
 	eye.rotation.y = PI
-	eye.set_frustum(HEIGHT,Vector2(offset.x,-offset.y),offset.z+.02,160)
+	eye.set_frustum(HEIGHT,Vector2(offset.x,-offset.y),offset.z+.02,45)

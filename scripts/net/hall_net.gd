@@ -117,7 +117,10 @@ func _make_avatar(peer: int) -> CharacterBody3D:
 	for mesh in body.suit.find_children("*","MeshInstance3D",true,false):
 		mesh.layers = 1
 	body.respawn()
-	body.position.x += 2.0 * (avatars.size() + 1)
+	# Guests stand left of the host. On the right (x > 0) the hangar mirror
+	# (hall_mirror.gd, x = 6) is in view from the spawn heading and renders
+	# the whole hangar a second time every frame (~4x draw calls, v0.0.15 bench).
+	body.position.x -= 2.0 * (avatars.size() + 1)
 	var tag := Label3D.new()
 	tag.text = Session.player_name(peer)
 	tag.modulate = Session.player_color(peer)

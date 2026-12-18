@@ -41,6 +41,7 @@ var refused: int = 0                   # host: players turned away (version, ful
 var _outbox: Array = []                # [due_ms, Callable] for --net-lag
 var _hello_deadline: Dictionary = {}   # host: peer -> msec
 var _connect_deadline: float = -1.0
+var _left_scene: bool = false          # host: clients got host_leaving and wait for enter()
 var _name_check := RegEx.create_from_string("^[\\p{L}\\p{N} _-]+$")
 
 
@@ -336,7 +337,12 @@ func enter(scene: String) -> void:
 	var path := current.scene_file_path if current else ""
 	var wait := current.get_node_or_null("FlightWait") if current else null
 	if scene == HALL:
+		var net := current.get_node_or_null("HallNet") if current else null
 		if path != Navigation.HALL:
+			Navigation.go(Navigation.HALL)
+		elif net and net.process_mode == Node.PROCESS_MODE_DISABLED:
+			# The host reloaded its hangar: ours is stopped (host_leaving) and its
+			# net ids belong to the old one. Load a fresh hangar like the host did.
 			Navigation.go(Navigation.HALL)
 		elif wait:
 			wait.queue_free()
@@ -355,6 +361,7 @@ func enter(scene: String) -> void:
 ## stop sending to the closing scene's network node meanwhile.
 func _host_leaving() -> void:
 	if is_host():
+		_left_scene = true
 		host_leaving.rpc()
 		# Send it now: the next scene loads before the network is polled again.
 		if multiplayer.multiplayer_peer:
@@ -411,6 +418,8 @@ func _scene_changed() -> void:
 	if not online() or not current:
 		return
 	var path := current.scene_file_path
+	var left := _left_scene
+	_left_scene = false
 	if is_host() and path != Navigation.MENU:
 		current.tree_exiting.connect(_host_leaving, CONNECT_ONE_SHOT)
 	if path == Navigation.MENU:
@@ -420,7 +429,8 @@ func _scene_changed() -> void:
 		host_scene = PAD
 		flight_layout.rpc(Workshop.encode())
 		enter.rpc(PAD)
-	elif is_host() and path == Navigation.HALL and host_scene != HALL:
+	elif is_host() and path == Navigation.HALL and (host_scene != HALL or left):
+		# Also hall -> hall (bench.gd reloads the hangar): clients got host_leaving.
 		host_scene = HALL
 		enter.rpc(HALL)
 	elif is_client():
