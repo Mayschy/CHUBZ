@@ -8,7 +8,7 @@ signal toggled(open: bool)
 
 const HEADER := 44.0
 const LIP := 7.0
-const SPEED := 4.2               # openness per second
+const SPEED := 3.5               # openness per second
 static var memory := {}          # id -> bool
 
 var id: String
@@ -61,7 +61,7 @@ func _ready() -> void:
 
 
 func height() -> float:
-	return HEADER+(body_size.y+LIP)*openness
+	return size.y
 
 
 func set_open(value: bool) -> void:
@@ -93,7 +93,7 @@ func _process(delta: float) -> void:
 
 
 func _layout() -> void:
-	var eased := ease(openness,-1.8)       # in-out: the shutter accelerates then settles
+	var eased := smoothstep(0.0,1.0,openness)       # in-out: the shutter accelerates then settles
 	var h := body_size.y*eased
 	body.size = Vector2(body_size.x,h)
 	content.position.y = h-body_size.y      # slides up under the header
@@ -139,11 +139,15 @@ func _draw() -> void:
 	if openness<.98 and summary!="":
 		var alpha := clampf(1.0-openness*2.5,0,1)
 		if alpha>0:
-			var tw := face.get_string_size(summary,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+18
+			var px := 16
 			var left := 30+SetDressing.font("caps").get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+14
-			var box := Rect2(maxf(left,chip.position.x-tw-10),10,tw,26)
+			var room := chip.position.x-left-10
+			while px>12 and face.get_string_size(summary,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x+18>room:
+				px -= 1
+			var tw := minf(room,face.get_string_size(summary,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x+18)
+			var box := Rect2(chip.position.x-tw-10,10,tw,26)
 			draw_style_box(SetDressing.drawn("recess"),box)
-			draw_string(face,box.position+Vector2(9,19),summary,HORIZONTAL_ALIGNMENT_LEFT,-1,16,Color(SetDressing.LAMP_AMBER,alpha))
+			draw_string(face,box.position+Vector2(9,13+px*.35),summary,HORIZONTAL_ALIGNMENT_LEFT,tw-16,px,Color(SetDressing.LAMP_AMBER,alpha))
 	# shutter lip under the body
 	if openness>0:
 		var y := size.y-LIP-5

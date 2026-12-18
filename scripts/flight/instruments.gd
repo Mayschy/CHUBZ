@@ -68,6 +68,8 @@ func _ready() -> void:
 	overlay.size = attitude.body_size
 	attitude.content.add_child(overlay)
 	overlay.draw.connect(markers.bind(overlay))
+	for m in modules:
+		m.resized.connect(_arrange)
 	center = Vector2(300,134)
 	ball.position = center-ball.size/2
 	_arrange()
@@ -148,9 +150,9 @@ func update_panel(delta: float) -> void:
 	warning = _warning()
 	var fuel := b.fuel/maxf(1,b.capacity)
 	flight_data.summary = "%s   %.0f m/s" % [metric(maxf(0,altitude)),b.velocity.length()]
-	engines.summary = "FUEL %d%%   STG %d/%d" % [fuel*100,mini(vehicle.stage+1,vehicle.stages),vehicle.stages]
+	engines.summary = "%d%%  ·  %d/%d" % [fuel*100,mini(vehicle.stage+1,vehicle.stages),vehicle.stages]
 	recovery.summary = _chute_word()+("   %.0f °C" % b.heat if b.heat>90 else "")
-	controls.summary = "KEYS"
+	controls.summary = ""
 	attitude.summary = "HDG %03d°  PIT %+d°" % _heading()
 	_arrange()
 	for m in modules:
@@ -398,11 +400,11 @@ func _paint_engines(c: Control) -> void:
 	# engines: one lamp per engine, lit while it burns
 	SetDressing.engrave(c,Vector2(x0,110),"ENGINES",14,ICE)
 	var count: int = maxi(1,vehicle.engines)
-	var shown := mini(count,6)
+	var shown := mini(count,5 if count<=5 else 4)
 	for i in shown:
-		SetDressing.draw_lamp(c,Vector2(x0+92+i*24,105),8,SetDressing.LAMP_GREEN,b.active_engines>i and b.thrust>0)
+		SetDressing.draw_lamp(c,Vector2(x0+86+i*18,105),7,SetDressing.LAMP_GREEN,b.active_engines>i and b.thrust>0)
 	if count>shown:
-		_text(c,Vector2(x0+92+shown*24-6,111),"+%d"%(count-shown),14,ICE)
+		_text(c,Vector2(x0+86+shown*18-6,111),"+%d"%(count-shown),14,ICE)
 	SetDressing.draw_lamp(c,Vector2(c.size.x-30,105),8,SetDressing.LAMP_GREEN,b.stabilization)
 	SetDressing.engrave(c,Vector2(c.size.x-112,110),"SAS  T",14,ICE,HORIZONTAL_ALIGNMENT_RIGHT,66)
 	c.draw_line(Vector2(x0,124),Vector2(c.size.x-16,124),Color(0,0,0,.35),1)
