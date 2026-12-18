@@ -337,11 +337,11 @@ func dust() -> void:
 
 
 func relaunch() -> void:
-	get_tree().reload_current_scene()
+	Navigation.go(Navigation.PAD)   # v18: behind the loading screen (was reload_current_scene)
 
 
 func _return_to_hangar() -> void:
-	get_tree().change_scene_to_file(Navigation.HALL)
+	Navigation.go(Navigation.HALL)
 
 
 func _follow_camera(weight: float) -> void:

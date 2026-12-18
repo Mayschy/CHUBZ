@@ -338,7 +338,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _launch() -> void:
 	if Workshop.valid() and not dragging:
-		get_tree().change_scene_to_file("res://scenes/launch.tscn")
+		Navigation.go(Navigation.PAD)
 
 
 func build_markers() -> void:

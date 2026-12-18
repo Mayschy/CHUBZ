@@ -7,6 +7,9 @@ const MENU := "res://scenes/menu.tscn"
 const PAD := "res://scenes/launch.tscn"
 const HANGAR := "res://scenes/hangar.tscn"
 const HALL := "res://scenes/hall.tscn"
+const BOOT := "res://scenes/boot.tscn"
+const MIN_SHOW := 1.2       # s: the loading reel stays at least this long, so it never just blinks
+const SETTLE_FRAMES := 3   # frames the new scene runs (and draws) under the overlay before the fade
 const TIMES := ["Dawn", "Day", "Sunset", "Night"]
 const RESOLUTIONS := [Vector2i(1280,720), Vector2i(1600,900), Vector2i(1920,1080), Vector2i(2560,1440), Vector2i(3840,2160)]
 const LIMITS := [0,30,60,90,120,144,165,240]
@@ -33,12 +36,20 @@ var starter: Array = []
 var choices: Dictionary = {}
 var preset_picker: OptionButton
 var sound := preload("res://scripts/audio.gd").new()
+## Loading overlay (scripts/ui/loading_screen.gd) and the scene change it covers.
+var screen: LoadingScreen
+var loading_path: String = ""   # scene being loaded in the background (newest go() wins)
+var _next: String = ""          # go() while the new scene settles: load this one right after
+var _phase: String = ""         # "" | "load" | "settle" | "reveal"
+var _generation: int = 0
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 90
 	starter = Workshop.snapshot()
+	screen = LoadingScreen.new()
+	add_child(screen)
 	if "--bench" in OS.get_cmdline_user_args() or "--bench-client" in OS.get_cmdline_user_args():
 		add_child(preload("res://scripts/bench.gd").new())
 	if "--visual-test" in OS.get_cmdline_user_args():
@@ -126,7 +137,8 @@ func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo or event.keycode != KEY_ESCAPE:
 		return
 	var scene := get_tree().current_scene
-	if not scene:
+	if loading() or not scene or scene.scene_file_path == BOOT:
+		get_viewport().set_input_as_handled()   # no pause menu over a loading screen
 		return
 	get_viewport().set_input_as_handled()
 	if page == "pause":
@@ -159,7 +171,125 @@ func go(path: String) -> void:
 	if path.is_empty():
 		get_tree().quit()
 	else:
+		open(path)
+
+
+## Scene change behind the loading screen. Safe to call again while loading:
+## the newest target wins, nothing is changed twice.
+func open(path: String, instant := false) -> void:
+	if not _async():
+		# Headless checks keep the old blocking change: their frame counts stay valid.
 		get_tree().change_scene_to_file(path)
+		return
+	match _phase:
+		"load":
+			loading_path = path
+		"settle":
+			_next = path
+		_:
+			_transition(path, instant)
+
+
+## True while a scene loads or settles under the overlay.
+func loading() -> bool:
+	return _phase == "load" or _phase == "settle"
+
+
+static func kind_of(path: String) -> StringName:
+	match path:
+		HALL, HANGAR: return &"hangar"
+		PAD: return &"launch"
+	return &"boot"
+
+
+func _async() -> bool:
+	return DisplayServer.get_name() != "headless" or OS.get_environment("CHUBZ_ASYNC_LOAD") == "1"
+
+
+## Threaded load with the reel on screen, then change_scene_to_packed, then a few
+## frames of the new scene (heavy _ready work, first draws) still covered, then fade out.
+func _transition(path: String, instant: bool) -> void:
+	_generation += 1
+	var generation := _generation
+	var tree := get_tree()
+	var headless := DisplayServer.get_name() == "headless"
+	var cut := instant or headless   # instant cover (game start: the splash is already black)
+	var min_ms := 0 if headless else int(MIN_SHOW * 1000)
+	var shown_at := Time.get_ticks_msec()
+	loading_path = path
+	_next = ""
+	while true:
+		_phase = "load"
+		screen.cover(kind_of(loading_path), cut)
+		cut = headless
+		var packed: PackedScene = null
+		var have := ""          # path `packed` came from
+		var requested := ""     # path of the running threaded load
+		var failed := false
+		while true:
+			# Solo: the old scene stands still under the overlay. Online never pauses.
+			if not Session.online():
+				tree.paused = true
+			if have != loading_path:
+				if requested == "":
+					requested = loading_path
+					packed = null
+					have = ""
+					if screen.kind != kind_of(requested):
+						screen.cover(kind_of(requested), true)
+					if ResourceLoader.load_threaded_request(requested) != OK:
+						failed = true
+						break
+				var progress := []
+				var status := ResourceLoader.load_threaded_get_status(requested, progress)
+				if status == ResourceLoader.THREAD_LOAD_LOADED:
+					var resource := ResourceLoader.load_threaded_get(requested) as PackedScene
+					if requested == loading_path:
+						packed = resource
+						have = requested
+						failed = packed == null
+						if failed:
+							break
+					requested = ""   # a retarget drops the finished scene and loads the new one
+					continue
+				elif status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+					if requested == loading_path and not progress.is_empty():
+						screen.set_progress(.9 * float(progress[0]))
+				elif requested != loading_path:
+					requested = ""   # an abandoned target failed: just load the new one
+					continue
+				else:
+					failed = true
+					break
+			elif Time.get_ticks_msec() - shown_at >= min_ms and screen.covered():
+				break
+			await tree.process_frame
+		if not failed:
+			_phase = "settle"
+			screen.set_progress(.95)
+			tree.paused = false
+			failed = tree.change_scene_to_packed(packed) != OK
+		if failed:
+			push_error("CHUBZ: could not load %s" % loading_path)
+			tree.paused = false
+			break
+		await tree.scene_changed
+		for i in SETTLE_FRAMES:
+			await tree.process_frame
+		if not headless:
+			await RenderingServer.frame_post_draw
+		screen.set_progress(1)
+		if _next == "":
+			break
+		loading_path = _next   # go() came while the new scene was settling
+		_next = ""
+	_phase = "reveal"
+	loading_path = ""
+	screen.reveal(headless)
+	while screen.active() and generation == _generation:
+		await tree.process_frame
+	if generation == _generation:
+		_phase = ""
 
 
 func leave(path: String) -> void:
