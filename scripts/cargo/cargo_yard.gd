@@ -39,6 +39,8 @@ var r_down: float = -1.0              # local: msec R went down near a bay
 const TAP := 350                      # R shorter than this toggles the doors
 ## Test hooks: forced_focus replaces the aim-based focus; actions counts what ran.
 var actions: Array = []
+## Test hook: hall tests normally skip the look-at-the-bay test; true keeps it.
+var real_aim: bool = false
 
 
 func _ready() -> void:
@@ -436,14 +438,28 @@ func _find_focus(player: CharacterBody3D) -> Dictionary:
 	if aimed:
 		return {"action": "take", "crate": aimed}
 	var bay := _bay_near(chest, false)
-	if not bay.is_empty() and _looking_at(player, bay.bay):
+	if not bay.is_empty() and _looking_at(player, bay.bay) and not _part_in_view(player, bay.bay):
 		return {"action": "unload", "bay": bay.bay, "slot": bay.slot}
 	return {}
 
 
+## v19: hangar, a free part between the eye and the bay: LMB is for the part.
+func _part_in_view(player: CharacterBody3D, bay: CargoBay) -> bool:
+	if not hall:
+		return false
+	var hit: Dictionary = player.ray(hall.FREE_LAYER | hall.GANTRY_LAYER, hall.REACH + 2.0)
+	if hit.is_empty() or not (hit.collider == hall.gantry or hit.collider.get_parent() == hall.free_parts):
+		return false
+	var eye: Vector3 = player.camera.global_position
+	var gap := INF
+	for i in Cargo.SLOTS:
+		gap = minf(gap, eye.distance_to(bay.mouth_global(i)))
+	return eye.distance_to(hit.position) < gap
+
+
 ## v19: the camera points at the bay's open front (within ~22 degrees of a cell).
 func _looking_at(player: CharacterBody3D, bay: CargoBay) -> bool:
-	if hall_tests():
+	if hall_tests() and not real_aim:
 		return true
 	var eye: Camera3D = player.camera
 	var ahead := -eye.global_basis.z
@@ -499,7 +515,8 @@ func _aimed_crate(player: CharacterBody3D) -> CargoCrate:
 	var reach := Cargo.PICK_REACH * k
 	var mask := Cargo.CRATE_LAYER | 1
 	if hall:
-		mask |= hall.ATTACHED_LAYER | hall.GANTRY_LAYER
+		# v19: free parts block the view too, so a crate behind a part is not grabbed.
+		mask |= hall.ATTACHED_LAYER | hall.GANTRY_LAYER | hall.FREE_LAYER
 	var hit: Dictionary = player.ray(mask, reach)
 	if hit.is_empty() or not hit.collider is CargoCrate:
 		return null
@@ -539,10 +556,15 @@ func _input(event: InputEvent) -> void:
 		elif r_down >= 0.0:
 			var tap := Time.get_ticks_msec() - r_down < TAP
 			r_down = -1.0
-			if tap and door_target:
+			if tap and is_instance_valid(door_target):
 				request("doors", [door_target.uid()])
 		return
 	if focus.is_empty():
+		return
+	if focus.has("bay") and not is_instance_valid(focus.bay):
+		# v19: the rocket was rebuilt after the last _process (attach / detach):
+		# the focused bay node is gone. Using it would crash.
+		focus = {}
 		return
 	var button: bool = event is InputEventMouseButton and event.pressed
 	var key: bool = event is InputEventKey and event.pressed and not event.echo and (
@@ -561,7 +583,7 @@ func _input(event: InputEvent) -> void:
 ## Runs the focused action (LMB / E), or throws the carried crate (RMB).
 func act(throw: bool) -> void:
 	var f := focus
-	if f.is_empty():
+	if f.is_empty() or (f.has("bay") and not is_instance_valid(f.bay)):
 		return
 	var me := Session.me()
 	if throw:
