@@ -86,7 +86,10 @@ func enable() -> bool:
 	exterior = model
 	interior = _scene(MODELS[kind]).instantiate()
 	interior.name = "CockpitInterior"
-	interior.transform = model.transform
+	# Both the camera and its centimetre-scale instruments must sample the
+	# same interpolated rocket pose, including when a physics tick rebases it.
+	interior.top_level = true
+	interior.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	body.add_child(interior)
 	interior.reset_physics_interpolation()
 	for mesh in interior.find_children("*","GeometryInstance3D",true,false):
@@ -211,9 +214,10 @@ func _process(delta: float) -> void:
 
 
 func _place() -> void:
-	if not is_instance_valid(body) or not is_instance_valid(interior):
+	if not is_instance_valid(body) or not is_instance_valid(interior) or not is_instance_valid(exterior):
 		return
-	var frame: Transform3D = body.get_global_transform_interpolated()*interior.transform
+	var frame: Transform3D = body.get_global_transform_interpolated()*exterior.transform
+	interior.global_transform = frame
 	var heading := Basis(Vector3.UP,look.x)
 	var eye: Vector3 = EYES[kind]+heading*Vector3(0,0,LEAN[kind]*clampf(absf(look.x)/1.2,0,1))
 	var view := Basis(Vector3.UP,PI+look.x)*Basis(Vector3.RIGHT,look.y)
@@ -224,4 +228,4 @@ func _place() -> void:
 func local_eye() -> Vector3:
 	if not is_instance_valid(body) or not is_instance_valid(interior):
 		return Vector3.INF
-	return (body.global_transform*interior.transform).affine_inverse()*camera.global_position
+	return interior.global_transform.affine_inverse()*camera.global_position

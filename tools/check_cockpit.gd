@@ -152,6 +152,12 @@ func run():
 	await key(KEY_W,false)
 	await key(KEY_SHIFT,false)
 	check(view.active,"View stays on in flight")
+	var local_eye: Vector3 = view.local_eye()
+	var drift := 0.0
+	for frame in 12:
+		await process_frame
+		drift = maxf(drift,local_eye.distance_to(view.local_eye()))
+	check(drift<.001,"Camera stays registered to the cabin in flight (%.6f m)" % drift)
 	print("Failures: ",failures)
 	quit(failures)
 
