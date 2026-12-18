@@ -284,16 +284,25 @@ func _doors() -> void:
 
 ## Hangar stock: crates that went missing (a bay detached or dismantled, a crate
 ## left on the planet) come back on the stack, so the hangar always has 2 S + 2 L.
+## v19: and extra ones go (a loaded design was loaded, or the layout swapped):
+## loose crates nobody holds leave, those nearest the stack first.
 func restock() -> void:
 	if not hall:
 		return
-	var have := {"S": 0, "L": 0}
-	for id in crates:
-		have[crates[id].kind] += 1
-	for row in Workshop.layout:
-		for kind in Cargo.contents(row):
-			if kind != "":
-				have[kind] += 1
+	var have := _stock_count()
+	for kind in ["L", "S"]:
+		var spare: int = have[kind] - STOCK[kind]
+		if spare <= 0:
+			continue
+		var idle := []
+		for id in crates:
+			var crate: CargoCrate = crates[id]
+			if crate.kind == kind and crate.carrier == 0 and crate.arrive <= 0.0:
+				idle.append(crate)
+		idle.sort_custom(func(a, b): return a.global_position.distance_to(STACK) < b.global_position.distance_to(STACK))
+		for i in mini(spare, idle.size()):
+			remove(idle[i])
+			have[kind] -= 1
 	var n := 0
 	for kind in ["L", "S"]:
 		for i in STOCK[kind] - have[kind]:
@@ -303,15 +312,30 @@ func restock() -> void:
 			n += 1
 
 
+## Crates of the hangar by kind: loose, carried and loaded in a bay of the layout.
+func _stock_count() -> Dictionary:
+	var have := {"S": 0, "L": 0}
+	for id in crates:
+		have[crates[id].kind] += 1
+	for row in Workshop.layout:
+		for kind in Cargo.contents(row):
+			if kind != "":
+				have[kind] += 1
+	return have
+
+
 ## First stack in the hangar: two L on the pallet, two S on top of them.
+## v19: crates already loaded in the rocket's bays (back from the pad) are part
+## of the stock, so only the rest are stacked.
 func stock_hangar() -> void:
 	var size_l: float = Cargo.SIZE.L * k
 	var size_s: float = Cargo.SIZE.S * k
 	var deck := .3
-	for i in 2:
+	var have := _stock_count()
+	for i: int in int(STOCK.L - have.L):
 		var x := (i - .5) * (size_l + .08)
 		spawn("L", Transform3D(Basis(Vector3.UP, (i - .5) * .12), STACK + Vector3(x, deck + size_l * .5 + .01, 0)))
-	for i in 2:
+	for i: int in int(STOCK.S - have.S):
 		var x := (i - .5) * (size_l + .08)
 		spawn("S", Transform3D(Basis(Vector3.UP, (.5 - i) * .3), STACK + Vector3(x, deck + size_l + size_s * .5 + .03, 0)))
 
