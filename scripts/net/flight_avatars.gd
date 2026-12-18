@@ -7,6 +7,7 @@ extends Node
 
 const Avatar := preload("res://scripts/hall_player.gd")
 const World := preload("res://scripts/flight/world.gd")
+const Jetpack := preload("res://scripts/flight/jetpack.gd")   # v18 jetpack
 const DELAY := .1                 # same as hall_net
 const HISTORY := 24
 const SCALE := .5                 # outside Chubz are half size (boarding.gd)
@@ -97,6 +98,7 @@ func _make(peer: int) -> Dictionary:
 	if keep and is_instance_valid(keep): keep.current = true
 	for mesh in chubz.suit.find_children("*","MeshInstance3D",true,false):
 		mesh.layers = 1
+	Jetpack.attach(chubz,false)   # v18 jetpack: flame and sound from the owner's pose flags
 	var tag := Label3D.new()
 	tag.text = Session.player_name(peer)
 	tag.modulate = Session.player_color(peer)

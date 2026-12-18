@@ -591,6 +591,17 @@ func host_run() -> void:
 		else:
 			var off := dist64(f.world.planet(body.global_position), sa.get("player")) if body else INF
 			check(off < AVATAR_M, "Host sees Alfa's Chubz where Alfa stands (%.2f m off, walked from the hatch)" % off)
+			# v18 jetpack: Alfa holds Space, the host sees the flame on Alfa's Chubz.
+			var pack: Node = body.get("jetpack") if body else null
+			if pack == null:
+				skip("Host sees Alfa's jetpack flame", "no jetpack on the avatar")
+			else:
+				await ask(a, "hold", [KEY_SPACE, 1.2])
+				var lit := await until(func(): return pack.remote_flags & 1 and pack.cones[0].visible, 2.0)
+				check(lit, "Host sees Alfa's jetpack flame (flags %d)" % pack.remote_flags)
+				var out := await until(func(): return pack.remote_flags & 1 == 0, 3.0)
+				check(out, "Alfa's jetpack flame goes out after Space is released")
+				await seconds(1.5)
 
 	# ---- 5b. pilot seat change
 	if not has_api(f.boarding, "hatches") or not has_api(f.boarding, "enter_seat"):

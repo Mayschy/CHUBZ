@@ -117,7 +117,7 @@ func voice(kind: String, seconds: float) -> AudioStreamPlayer:
 	sample.format = AudioStreamWAV.FORMAT_16_BITS
 	var frames := int(seconds*RATE)
 	var overlap := 0
-	if kind in ["hum","roar"]:
+	if kind in ["hum","roar","jet"]:
 		sample.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		sample.loop_end = frames
 		overlap = int(RATE*.22)
@@ -176,6 +176,22 @@ func voice(kind: String, seconds: float) -> AudioStreamPlayer:
 				var slap := .62*sin(phase*(82-38*t))*exp(-11*t)
 				var spray := (1.3*(mid-low)+.5*(noise-mid))*exp(-3.2*t)*(.6+.4*sin(phase*7.3))
 				amplitude = (slap+spray+.35*air*exp(-1.6*t))*smoothstep(0,.006,t)
+			"jet":
+				# v18 jetpack: hissing gas over a small throaty rumble.
+				var rumble := 4.2*(body-sub)*(.9+.1*sin(phase*7.3))
+				amplitude = .62*(noise-mid)+.9*(mid-low)+rumble+.2*sin(phase*(88+6*sin(phase*2.1)))
+			"sneeze":
+				# v18 jetpack: "pff ... pff ... PTCHOO" from an empty pack.
+				for puff in [0.0,.16]:
+					if t>=puff:
+						amplitude += (.9*(mid-low)+.25*sin(TAU*(t-puff)*(260+500*(t-puff))))*exp(-30*(t-puff))*smoothstep(0,.006,t-puff)
+				var blow := t-.36
+				if blow>=0:
+					amplitude += (.95*sin(TAU*blow*(150-90*blow))*exp(-9*blow)+1.6*(mid-low)*exp(-6*blow)
+						+.16*sin(TAU*blow*(1250-700*blow))*exp(-5*blow))*smoothstep(0,.004,blow)
+			"puff":
+				# v18 jetpack: one dry cough of the nozzles.
+				amplitude = (1.1*(mid-low)+.3*sin(phase*(210-260*t)))*exp(-24*t)*smoothstep(0,.004,t)
 			"step":
 				# Padded sole: cushioned heel, then a soft roll onto the toe.
 				var heel := (.49*sin(phase*(96-85*t))+.63*body)*exp(-22*t)
@@ -190,7 +206,7 @@ func voice(kind: String, seconds: float) -> AudioStreamPlayer:
 			# Equal-power blend into the material immediately before loop start.
 			var angle := PI*.5*(i-frames)/overlap
 			amplitude = amplitude*cos(angle)+preroll[i-frames]*sin(angle)
-		if kind in ["roar","ignition","hum","press"]:
+		if kind in ["roar","ignition","hum","press","jet","sneeze"]:
 			amplitude = tanh(amplitude)
 		pcm.encode_s16((i-overlap)*2,int(clampf(amplitude,-1,1)*32767))
 	sample.data = pcm
@@ -200,6 +216,21 @@ func voice(kind: String, seconds: float) -> AudioStreamPlayer:
 	voices[player] = kind
 	level(player,0)
 	return player
+
+
+## v18 jetpack: thrust loop ("jet"), "sneeze" and "puff" samples for the
+## positional players of scripts/flight/jetpack.gd. Synthesized on first use.
+var jet_samples: Dictionary = {}
+
+
+func jet_sample(kind: String) -> AudioStream:
+	if not jet_samples.has(kind):
+		var player := voice(kind,{"jet": 2.0,"sneeze": 1.15,"puff": .3}[kind])
+		jet_samples[kind] = player.stream
+		voices.erase(player)
+		gains.erase(player)
+		player.queue_free()
+	return jet_samples[kind]
 
 
 func level(player: AudioStreamPlayer, gain: float) -> void:
