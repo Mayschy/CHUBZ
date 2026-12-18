@@ -3,7 +3,7 @@ extends SceneTree
 ## the canopy falls away and is freed, and a cut chute needs EVA repacking.
 ## Run: godot --headless --path . --fixed-fps 60 --script res://tools/check_chute.gd
 
-const Landing := preload("res://tools/check_landing.gd")
+const Landing := preload("check_landing.gd")
 const R := Terrain.RADIUS
 
 var failures := 0

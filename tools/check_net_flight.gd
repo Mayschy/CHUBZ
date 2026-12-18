@@ -16,7 +16,7 @@ extends SceneTree
 ## An API that has not landed yet prints "[role] SKIP ..." instead of crashing.
 ## Never name autoloads or class_names here (compiles game scripts before autoloads exist).
 
-const Probe := preload("res://tools/net_probe.gd")
+const Probe := preload("net_probe.gd")
 const FLIGHT_NET := "res://scripts/net/flight_net.gd"
 const MATCH_M := 1.0         # client copy vs host trajectory, metres
 const AVATAR_M := .5

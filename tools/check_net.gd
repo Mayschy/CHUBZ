@@ -7,7 +7,7 @@ extends SceneTree
 ##   ... --role oldver --name Delta --net-version 0.0.1
 ## Optional --net-lag <ms> on every process; the host then also measures jitter.
 
-const Probe := preload("res://tools/net_probe.gd")
+const Probe := preload("net_probe.gd")
 
 var failures := 0
 var role := ""

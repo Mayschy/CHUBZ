@@ -4,7 +4,7 @@ extends SceneTree
 ## hard crashes that must still shatter the hull.
 ## Run: godot --headless --path . --fixed-fps 60 --script res://tools/check_touchdown.gd
 
-const Landing := preload("res://tools/check_landing.gd")
+const Landing := preload("check_landing.gd")
 const R := Terrain.RADIUS
 
 var failures := 0

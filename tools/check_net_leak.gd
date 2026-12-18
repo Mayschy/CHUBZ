@@ -7,7 +7,7 @@ extends SceneTree
 ##   godot --headless --path . --script res://tools/check_net_leak.gd -- --role client --name Alfa --port 7995
 ## (start the host first, the client ~3 s later; or tools/run_net_leak.sh)
 
-const Probe := preload("res://tools/net_probe.gd")
+const Probe := preload("net_probe.gd")
 
 var failures := 0
 var role := ""
