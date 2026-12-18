@@ -135,6 +135,7 @@ func run() -> void:
 	await crate_in_the_way()
 	await bookkeeping()
 	await crate_under_rocket()
+	await dismantle_tall()
 	await stair_checks()
 	print("Failures: ", failures)
 	quit(1 if failures else 0)
@@ -390,6 +391,31 @@ func crate_under_rocket() -> void:
 	await ticks(240)
 	hall.crane_input = 0.0
 	check(absf(hall.hook_y - floor_hook) < .05, "Crate gone: the crane goes down to its floor limit (%.2f)" % hall.hook_y)
+
+
+## Dismantle all on the 37 m Orbiter: every part lands on the floor in reach
+## (they used to stand as an axis-locked tower as tall as the rocket).
+func dismantle_tall() -> void:
+	await enter_hall([])
+	workshop.decode(FileAccess.get_file_as_string("res://data/orbiter.json"))
+	hall.rebuild(true)
+	await ticks(60)
+	var count: int = workshop.layout.size()
+	var before: int = hall.free_count()
+	hall.console_panel.dismantle_all()
+	await ticks(240)
+	var high := []
+	var apart := true
+	var mine: Array = hall.free_parts.get_children().slice(before)
+	for body in mine:
+		var part: RocketPart = workshop.CATALOG[body.get_meta("id")]
+		if body.global_position.y > part.height * hall.K / 2 + .4:
+			high.append("%s %.1f" % [body.get_meta("id"), body.global_position.y])
+	check(mine.size() == count and high.is_empty(), "Dismantled Orbiter: all %d parts on the floor (%s)" % [mine.size(), ", ".join(high)])
+	var reach := true
+	for body in mine:
+		reach = reach and absf(body.global_position.x) < hall.INNER and absf(body.global_position.z) < hall.INNER
+	check(reach, "and inside the hall")
 
 
 # ---------------------------------------------------------------- the tall stair

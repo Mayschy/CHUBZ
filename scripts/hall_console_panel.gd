@@ -108,15 +108,52 @@ func _launch() -> void:
 
 func dismantle_all() -> void:
 	var cap := hall.assembly.capsule()
+	var centre := Vector3.ZERO
+	if not cap.is_empty():
+		centre = hall.rocket.global_position * Vector3(1,0,1)
+	# v19: every part on the floor around the crane. They used to spawn where they
+	# hung: the axis-locked parts stood as a tower as tall as the rocket (37 m for
+	# the Orbiter), out of reach even from the stair.
+	var placed := []
 	for row in Workshop.layout:
-		var world := hall.rocket.global_transform * hall.assembly.local_of(row) if not cap.is_empty() else Vector3.ZERO
-		var body := hall.assembly.spawn_part(String(row.id),Vector3(world.x + randf_range(-1,1),0,world.z + randf_range(-1,1)))
-		body.global_position = Vector3(clampf(world.x,-30,30),maxf(world.y,1.0) + .5,clampf(world.z,-30,30))
+		var part := Workshop.part(row)
+		var spot := floor_spot(part.radius * hall.K,part.height * hall.K,placed,centre)
+		placed.append([spot,part.radius * hall.K])
+		var body := hall.assembly.spawn_part(String(row.id),spot)
+		body.global_position = spot + Vector3(0,part.height * hall.K / 2 + .05,0)
 	Workshop.layout = []
 	Workshop.stages = 1
 	hall.selected = -1
 	hall.assembly.rebuild()
 	hall.status.text = "Everything is back on the floor"
+
+
+## A free patch of floor for a part (radius, height in world metres) on a spiral
+## around `centre`: clear of the hall's solids, the stair, loose parts and crates.
+func floor_spot(radius: float,height: float,placed: Array,centre: Vector3) -> Vector3:
+	var space := hall.get_world_3d().direct_space_state
+	var query := PhysicsShapeQueryParameters3D.new()
+	var shape := CylinderShape3D.new()
+	shape.radius = radius + .2
+	shape.height = height
+	query.shape = shape
+	query.collision_mask = hall.FLOOR_LAYER | hall.FREE_LAYER | hall.GANTRY_LAYER | hall.RAIL_LAYER
+	for i in 600:
+		var r := 1.7 * sqrt(float(i))
+		var spot := centre + Vector3(cos(i * 2.39996) * r,0,sin(i * 2.39996) * r)
+		if absf(spot.x) > hall.INNER - radius - .5 or absf(spot.z) > hall.INNER - radius - .5:
+			continue
+		var free := true
+		for other in placed:
+			if Vector2(spot.x - other[0].x,spot.z - other[0].z).length() < radius + other[1] + .4:
+				free = false
+				break
+		if not free:
+			continue
+		query.transform = Transform3D(Basis(),spot + Vector3(0,height / 2 + .1,0))
+		if space.intersect_shape(query,1).is_empty():
+			return spot
+	return centre + Vector3(randf_range(-6,6),0,randf_range(-6,6))
 
 
 func save_design(path := "") -> void:
