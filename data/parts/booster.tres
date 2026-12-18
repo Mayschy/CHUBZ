@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="RocketPart" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/parts/rocket_part.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/models/booster.glb" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = &"booster"
+title = "S-04 Solid Booster"
+model = ExtResource("2")
+height = 4.3
+radius = 0.66
+dry_mass = 325
+propellant = 420
+thrust = 42000
+specific_impulse = 215
+solid = true

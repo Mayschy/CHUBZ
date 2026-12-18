@@ -5,7 +5,7 @@ func _initialize():
 
 func build():
 	var viewport := SubViewport.new()
-	viewport.size = Vector2i(1920,600)
+	viewport.size = Vector2i(1920,800)
 	viewport.transparent_bg = true
 	viewport.own_world_3d = true
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -13,7 +13,7 @@ func build():
 	root.add_child(viewport)
 	var camera := Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 6.0
+	camera.size = 8.0
 	camera.position.z = 8.0
 	camera.environment = Environment.new()
 	camera.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -39,7 +39,7 @@ func build():
 			bounds = bounds.merge(aabb) if bounds.has_volume() else aabb
 		var scale_factor := minf(2.84/bounds.size.x,1.88/bounds.size.y)
 		model.scale *= scale_factor
-		model.position = Vector3((i%6-2.5)*3.2,(1-floori(i/6.))*2.,0)-bounds.get_center()*scale_factor
+		model.position = Vector3((i%6-2.5)*3.2,(1.5-floori(i/6.))*2.,0)-bounds.get_center()*scale_factor
 	for i in 12:
 		await process_frame
 	await RenderingServer.frame_post_draw

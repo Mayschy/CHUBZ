@@ -4,7 +4,7 @@ const DESK := Vector3(-10,0,15)
 const DROP := Vector3(-15,0,15)
 const SHEET := preload("res://assets/order_sheet.png")
 const ITEMS := ["capsule","chute","shield","lamp","adapter",
-	"tank","wide","engine","heavy","ring","wide_ring","brace","ejector","fin","wing","ladder","leg","passenger"]
+	"tank","wide","engine","heavy","ring","wide_ring","brace","ejector","fin","wing","ladder","leg","passenger","booster","fairing"]
 signal notice_requested(text: String, tint: Color)
 signal close_requested
 
@@ -204,7 +204,7 @@ func blocked() -> bool:
 func deliver(id: String) -> void:
 	Navigation.sound.release_air()
 	var body: RigidBody3D = hall.spawn_part(id,DROP)
-	body.position.y += 5.2
+	body.position.y += minf(5.2,10.0-Workshop.CATALOG[id].height*hall.K)
 	body.reset_physics_interpolation()
 	body.linear_velocity = Vector3(0,-6,.62)
 	body.angular_velocity = Vector3(0,.68,0)
@@ -239,7 +239,7 @@ func build_catalog() -> void:
 	SetDressing.label(header,"Parts counter",40).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	SetDressing.button(header,"   Close   [ Esc ]   ",close_requested.emit)
 	var grid := GridContainer.new()
-	grid.columns = 6
+	grid.columns = 5
 	grid.add_theme_constant_override("h_separation",15)
 	grid.add_theme_constant_override("v_separation",15)
 	rows.add_child(grid)
@@ -248,7 +248,7 @@ func build_catalog() -> void:
 	for id in ITEMS:
 		var part: RocketPart = Workshop.CATALOG[id]
 		var card := Button.new()
-		card.custom_minimum_size = Vector2(260,226)
+		card.custom_minimum_size = Vector2(260,193)
 		card.add_theme_stylebox_override("normal",surface("#173543","#2c4b57"))
 		card.add_theme_stylebox_override("hover",surface("#235260","#78e6d6"))
 		card.add_theme_stylebox_override("pressed",surface("#127e79","#a7ffeb"))
@@ -262,12 +262,12 @@ func build_catalog() -> void:
 		card.expand_icon = true
 		card.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		card.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		card.add_theme_constant_override("icon_max_width",216)
+		card.add_theme_constant_override("icon_max_width",186)
 		var caption := Label.new()
 		caption.text = part.title
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		caption.add_theme_font_size_override("font_size",22)
-		caption.position = Vector2(0,149)
+		caption.position = Vector2(0,126)
 		caption.size.x = 260
 		card.add_child(caption)
 		var mass := Label.new()
@@ -275,7 +275,7 @@ func build_catalog() -> void:
 		mass.add_theme_font_size_override("font_size",18)
 		mass.modulate = Color("#97d4d7")
 		mass.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		mass.position = Vector2(0,184)
+		mass.position = Vector2(0,157)
 		mass.size.x = 260
 		card.add_child(mass)
 	status = Label.new()

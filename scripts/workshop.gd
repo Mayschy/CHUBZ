@@ -4,6 +4,8 @@ extends Node
 signal lighting(enabled: bool)
 
 const CATALOG = {
+	"booster":preload("res://data/parts/booster.tres"),
+	"fairing":preload("res://data/parts/fairing.tres"),
 	"ladder":preload("res://data/parts/ladder.tres"),
 	"leg":preload("res://data/parts/leg.tres"),
 	"lamp":preload("res://data/parts/lamp.tres"),
@@ -136,12 +138,16 @@ func valid() -> bool:
 	var cabins := 0
 	var engines := 0
 	var tanks := 0
+	var solid_start := false
 	for i in layout.size():
 		var entry: Dictionary = layout[i]
 		var spec := part(entry)
 		cabins += int(entry.id=="capsule")
 		engines += int(spec.thrust>0 and entry.stage==0 and entry.limit>0)
-		tanks += int(spec.propellant>0)
+		tanks += int(spec.propellant>0 and not spec.solid)
+		if spec.solid:
+			if entry.limit!=100 or entry.stop!=-1: return false
+			if entry.stage==0: solid_start = true
 		if entry.stage>=stages or entry.stop>=stages:
 			return false
 		if entry.stop >= 0 and entry.stop <= entry.stage:
@@ -149,7 +155,7 @@ func valid() -> bool:
 		for j in i:
 			if overlap(entry,layout[j]):
 				return false
-	return cabins==1 and engines>0 and tanks>0 and groups(layout).size()==1
+	return cabins==1 and engines>0 and (solid_start or tanks>0) and groups(layout).size()==1
 
 
 func overlap(a: Dictionary,b: Dictionary) -> bool:

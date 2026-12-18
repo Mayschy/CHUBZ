@@ -68,12 +68,14 @@ func demo(orbiter := false) -> void:
 func properties() -> void:
 	var row: Dictionary = Workshop.layout[editor.selected] if editor.selected>=0 else {}
 	var spec: RocketPart = Workshop.part(row) if row else null
-	limiter.visible = spec != null and spec.thrust>0
+	limiter.visible = spec != null and spec.thrust>0 and not spec.solid
 	stop.visible = limiter.visible
 	props.text = "Select a part to inspect" if not spec else "%s   /   %d kg dry\n%s" % [
 		spec.title,spec.dry_mass,"Side rail" if row.id in ["lamp","fin","wing","brace","ejector"] else spec.diameter(false)+" to "+spec.diameter(true)]
 	if row and row.id in ["lamp","fin","wing","brace","ejector"]:
 		props.text += "\nSymmetry   2 / 3 / 4"
+	if spec and spec.solid:
+		props.text += "\n42 kN   /   Solid fuel   /   Fixed thrust"
 	if limiter.visible:
 		limiter.set_value_no_signal(row.limit)
 		props.text += "\n%.1f kN   %.2f kg/s   Isp %d s\nThrust Limiter    %d%%" % [

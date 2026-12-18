@@ -11,6 +11,7 @@ const RAIL_COUNT := 24
 @export var radius: float
 @export var dry_mass: float
 @export var propellant: float
+@export var solid := false
 @export var thrust: float
 @export var specific_impulse: float
 
@@ -57,11 +58,11 @@ func sockets(entry: Dictionary) -> Array:
 		var bottom := "bell" if thrust else "base"
 		result.append(port(entry,"bottom",-up,height/2,bottom,diameter(reversed),
 			["release"] if thrust else ["top","release"]))
-		if id != "chute":
+		if id not in ["chute","fairing"]:
 			var kind := "release" if id in ["ring","wide_ring"] else "top"
 			result.append(port(entry,"top",up,height/2,kind,diameter(not reversed),
 				["base","bell"] if kind == "release" else ["base"]))
-	if id in ["wide","tank","capsule","passenger"]:
+	if solid or id in ["wide","tank","capsule","passenger"]:
 		for n in RAIL_COUNT:
 			result.append(port(entry,str(n),Vector3.RIGHT.rotated(Vector3.UP,n*TAU/RAIL_COUNT),
 				radius,"mount","Rail",["rung"] if id in ["capsule","passenger"] else ["foot","clamp","rung"]))
@@ -71,7 +72,7 @@ func sockets(entry: Dictionary) -> Array:
 		if id in ["brace","ejector"]:
 			result.append(port(entry,"outer",Vector3.RIGHT,radius,"clamp","Rail",["mount"]))
 	if entry.get("flipped",false) and (thrust or id=="chute"):
-		var coupling: Dictionary = result.back()
+		var coupling: Dictionary = result[1] if solid else result.back()
 		coupling.kind = "base" if thrust else "top"
 		coupling.accepts = ["top","release"] if thrust else ["base"]
 	return result

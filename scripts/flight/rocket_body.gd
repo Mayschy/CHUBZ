@@ -40,6 +40,8 @@ var on_ground: bool = false
 var touchdown: float = 0.0
 var controlled: bool = true
 var stack: RocketStack
+var has_chute := false
+var booster_area := 0.0
 var priority: bool = false
 var fuel: float = 0.0
 var throttle: float = 0.0
@@ -69,8 +71,15 @@ func configure(design: RocketStack) -> void:
 	gravity_scale = 0
 	max_contacts_reported = 8
 	stack = design
+	has_chute = stack.entries.any(func(row): return row.id=="chute")
+	# Exposed forward ends have more drag than streamlined boosters.
+	for row in stack.entries:
+		if row.id!="booster": continue
+		var capped := stack.entries.any(func(other):
+			return other.id=="fairing" and other.pos.distance_to(row.pos+Vector3.UP*2.75)<.001)
+		booster_area += .12 if capped else .42
 	gear_down = stack.entries.any(func(row): return row.get("deployed",false))
-	priority = stack.entries.any(func(row): return row.get("bottom_first",false))
+	priority = stack.entries.any(func(row): return row.get("bottom_first",false) or row.id=="booster")
 	fuel = stack.fuel_capacity
 	if priority:
 		fuel = 0
@@ -86,9 +95,10 @@ func configure(design: RocketStack) -> void:
 		if part.thrust<=0:
 			continue
 		var plume := preload("res://scripts/flight/exhaust.gd").new()
-		plume.basis = RocketPart.orientation(stack.entries[i])
-		plume.position = stack.positions[i] - plume.basis.y*part.height/2
-		plume.scale = Vector3.ONE * (1.5 if part.id=="heavy" else 1.0)
+		for node in get_children():
+			if node.get_meta("part_uid",-1) == stack.entries[i].uid:
+				plume.mount(node,part)
+				break
 		add_child(plume)
 		engines[i] = plume
 	center_of_mass_mode = CENTER_OF_MASS_MODE_CUSTOM
@@ -150,26 +160,11 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		impact_point = state.transform.origin
 		shattered.emit.call_deferred()
 		return
-	var demand := 0.0
-	for i in engines:
-		var spec := stack.parts[i]
-		var row: Dictionary = stack.entries[i]
-		row.power = throttle*row.limit/100.0 if row.get("active",false) else 0.0
-		demand += spec.thrust*row.power*state.step/(spec.specific_impulse*RocketForces.STANDARD_GRAVITY)
-	var supply := minf(1.0,fuel/demand) if demand>0 else 0.0
-	if priority:
-		var draw := demand
-		for row in stack.entries:
-			var amount := minf(draw,row.remaining)
-			row.remaining -= amount
-			draw -= amount
-			if draw<=0: break
-	fuel = maxf(0,fuel-demand)
-	delivered_thrust = 0.0
+	_burn(state.step)
 	var axial_thrust := 0.0
+	delivered_thrust = 0.0
 	for i in engines:
 		var row: Dictionary = stack.entries[i]
-		row.power *= supply
 		var force: float = stack.parts[i].thrust*row.power
 		delivered_thrust += force
 		if row.get("flipped",false): force = -force
@@ -184,7 +179,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			area = 1.65
 		if part.id in ["wing","fin"]:
 			fins += .34 if part.id=="wing" else .13
-	var drag := RocketForces.drag(state.linear_velocity,height,area+fins*.2)
+	var drag := RocketForces.drag(state.linear_velocity,height,area+booster_area+fins*.2)
 	state.apply_central_force(drag)
 	proper_g = (drag+state.transform.basis.y*axial_thrust+recovery.braking).length()/mass/RocketForces.STANDARD_GRAVITY
 	if fins>0:
@@ -297,10 +292,50 @@ func _process(delta: float) -> void:
 		engines[i].drive(0.0 if broken else stack.entries[i].get("power",0.0),delta)
 
 
+# Solid grains burn independently, including after stage separation.
+func _burn(dt: float) -> void:
+	var demand := 0.0
+	var reserved := 0.0
+	for i in engines:
+		var spec := stack.parts[i]
+		var row: Dictionary = stack.entries[i]
+		var full := spec.thrust*dt/(spec.specific_impulse*RocketForces.STANDARD_GRAVITY)
+		if spec.solid:
+			var used := minf(full,row.remaining) if row.get("active",false) else 0.0
+			row.power = used/full
+			row.remaining -= used
+			reserved += row.remaining
+		else:
+			row.power = throttle*row.limit/100.0 if row.get("active",false) else 0.0
+			demand += full*row.power
+	var draw := minf(demand,fuel)
+	if priority:
+		draw = demand
+		var liquid := 0.0
+		for row in stack.entries:
+			if row.id=="booster": continue
+			var amount := minf(draw,row.remaining)
+			row.remaining -= amount
+			draw -= amount
+			liquid += row.remaining
+		fuel = reserved+liquid
+		draw = demand-draw
+	else:
+		fuel -= draw
+	if draw<demand:
+		for i in engines:
+			if not stack.parts[i].solid:
+				stack.entries[i].power *= draw/demand
+
+
 func active_count() -> int:
+	var liquid := fuel
+	for i in engines:
+		if stack.parts[i].solid: liquid -= stack.entries[i].remaining
 	var count := 0
 	for i in engines:
-		if fuel>0 and stack.entries[i].get("active",false) and stack.entries[i].limit>0:
+		if stack.entries[i].get("active",false) and stack.entries[i].limit>0 and (
+				stack.entries[i].remaining>0 if stack.parts[i].solid else liquid>0):
 			count += 1
 	return count
 
@@ -329,7 +364,7 @@ func write_telemetry(t: Telemetry, flying: bool) -> void:
 	t.warning = recovery.warning
 	t.on_ground = on_ground
 	t.afloat = wet>FLOATING_FRACTION
-	t.chute_state = recovery.chute_state
+	t.chute_state = recovery.chute_state if has_chute else ""
 	t.status = recovery.status
 	t.heat = recovery.heat
 	t.heat_load = recovery.heat_load

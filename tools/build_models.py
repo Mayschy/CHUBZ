@@ -61,7 +61,13 @@ def surface_maps(name, kind, size):
     v,u = np.indices((size,size)) * math.tau / size
     grain = rng.normal(0, .35, u.shape)
     stain = np.sin(u*3+np.sin(2*v))*np.sin(5*v+np.cos(7*u))
-    if kind == "weave":
+    if kind == "quilt":
+        # Bias-cut padded fabric with a depressed seam and a row of stitches.
+        a,b = (u+v)*2, (u-v)*2
+        puff = np.abs(np.sin(a)*np.sin(b))
+        stitches = np.exp(-110*(puff-.075)**2) * np.cos(28*u)
+        height = 1.8*np.sqrt(puff)-1.6*np.exp(-22*puff)+.36*stitches+.14*grain
+    elif kind == "weave":
         warp = np.cos(u*48)*np.cos(v*24)
         weft = np.sin(v*48)*np.sin(u*24)
         height = np.maximum(warp,weft) + grain*.14
@@ -77,7 +83,7 @@ def surface_maps(name, kind, size):
             height[(y+np.floor(line*rng.uniform(-.35,.35)).astype(int))%size,
                    (x+line)%size] -= .69*np.sin(math.pi*line/run)
     dx,dy = (np.roll(height,1,k)-np.roll(height,-1,k) for k in (1,0))
-    strength = {"weave":.23, "ceramic":.19, "machined":.135}[kind]
+    strength = {"quilt":.48,"weave":.23, "ceramic":.19, "machined":.135}[kind]
     normal = np.stack((dx*strength,dy*strength,np.ones_like(u)),axis=-1)
     normal /= np.linalg.norm(normal,axis=2,keepdims=True)
     return bake(name+" normal",normal*.5+.5), height, stain
@@ -154,7 +160,31 @@ def export(name, build):
         group.objects.link(obj)
         obj.select_set(True)
     # Batch static geometry for the runtime while keeping the original modifiers editable.
-    if name != "pip":
+    if name in ("engine", "heavy"):
+        # Keep the entire cooled skirt rigid around the injector pivot.
+        moving = ("Bell", "Ceramic lining", "Cooling rib", "Inner liner", "Injector",
+                  "Nozzle stiffener", "Nozzle lip", "Thrust skirt", "Ceramic layer",
+                  "Regenerative channel", "Thermal lining", "Exit reinforcement", "Distributor")
+        batches = []
+        for is_bell in (False, True):
+            bpy.ops.object.select_all(action="DESELECT")
+            for obj in objects:
+                obj.select_set(obj.name.startswith(moving) == is_bell)
+            bpy.ops.object.duplicate()
+            bpy.context.view_layer.objects.active = min(bpy.context.selected_objects, key=lambda obj: obj.name)
+            bpy.ops.object.convert(target="MESH")
+            bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+            bpy.ops.object.join()
+            batch = bpy.context.object
+            batch.name = name + ("_gimbal" if is_bell else "_mount")
+            if is_bell:
+                bpy.context.scene.cursor.location = (0, 0, .1)
+                bpy.ops.object.origin_set(type="ORIGIN_CURSOR")
+                bpy.context.scene.cursor.location = (0, 0, 0)
+            batches.append(batch)
+        for batch in batches:
+            batch.select_set(True)
+    elif name != "pip":
         bpy.ops.object.duplicate()
         bpy.context.view_layer.objects.active = min(bpy.context.selected_objects, key=lambda obj: obj.name)
         bpy.ops.object.convert(target="MESH")
@@ -358,6 +388,42 @@ def tank():
     tube("Tank marking", .48, .648, .648, .16, teal)
     for x in (-.2, .2):
         tube("Feed line", 0, .027, .027, 1.54, copper, x, -.624)
+
+def booster():
+    tube("Solid grain casing", .20, .628, .628, 3.74, enamel)
+    for z in (-1.47, -.44, .68, 1.8):
+        tube("Field joint", z, .644, .644, .115, graphite)
+        for side in (-1, 1):
+            ring("Retainer", z+side*.053, .643, .012, edge)
+    for z in (-1.23, 1.56):
+        tube("Identification band", z, .633, .633, .25, orange)
+    for i in range(12):
+        a = i*math.tau/12
+        x,y = math.sin(a), -math.cos(a)
+        tube("Lock bolt", -1.68, .033, .033, .11, steel, x*.56, y*.56)
+        if i%3 == 0:
+            rail = panel("Igniter conduit", (x*.627,y*.627,.16),(.088,.064,3.54),metal,.012)
+            rail.rotation_euler.z = a
+    tube("Top coupling",2.08,.658,.658,.14,metal)
+    ring("Gasket",2.1,.652,.018,graphite)
+    tube("Aft closure",-1.74,.286,.56,.27,graphite)
+    profile = [(-2.15,.36),(-2.06,.342),(-1.96,.29),(-1.85,.19),(-1.8,.17)]
+    shell("Fixed nozzle",profile,steel)
+    shell("Liner",[(z,r-.04) for z,r in reversed(profile)],ceramic)
+    ring("Exit lip",-2.13,.34,.02,copper)
+    ring("Collar",-1.84,.257,.027,metal)
+
+
+def fairing():
+    tube("Foot",-.527,.655,.655,.146,metal)
+    ring("Seal",-.54,.655,.015,graphite)
+    profile = [(-.48,.65),(-.35,.648),(-.2,.626),(-.04,.58),(.12,.511),
+               (.27,.425),(.4,.324),(.51,.21),(.574,.11),(.596,.046),(.60,.001)]
+    shell("Ogive",profile[:7],enamel)
+    shell("Rescue orange tip",profile[6:],orange)
+    ring("Inspection seam",.27,.424,.009,steel)
+    ring("Edge",-.44,.65,.012,orange)
+
 
 def engine():
     ring("Fuel header",.285,.491,.032,copper)
@@ -782,8 +848,8 @@ def glow(name, color, strength):
     shader.inputs["Emission Strength"].default_value = strength
     return mat
 
-cabin_pad = material("Quilted cabin padding", (.035,.24,.26), .02,.7)
-cabin_liner = material("Cabin liner", (.36,.41,.42), .1,.55)
+cabin_pad = material("Quilted cabin padding", (.015,.115,.145), .02,.72)
+cabin_liner = material("Cabin liner", (.12,.17,.19), .1,.55)
 strap = material("Harness webbing", (.85,.34,.06), .02,.7)
 cabin_glass = material("Cabin glazing", (.55,.78,.86), .05,.03, .06)
 dial_face = glow("Dial face", (.93,.86,.62), .45)
@@ -792,9 +858,29 @@ led_green = glow("LED green", (.05,1.,.2), 1.8)
 led_amber = glow("LED amber", (1.,.42,.02), 1.8)
 led_red = glow("LED red", (1.,.04,.02), 1.8)
 lamp_warm = glow("Cabin lamp", (1.,.78,.48), 2.5)
-cabin_maps = surface_maps("Quilt", "weave", 128)
-coat(cabin_pad, cabin_maps, .3, .1)
-coat(cabin_liner, alloy_maps, .06, .06)
+cabin_maps = surface_maps("Quilt", "quilt", 512)
+coat(cabin_pad, cabin_maps, .46, .06)
+coat(cabin_liner, alloy_maps, .21, .08)
+
+def legend(text, pos, size, angle=0, tilt=0, mat=dial_face):
+    # Text faces the seat. The export path batches it with the other static meshes.
+    bpy.ops.object.text_add(location=pos, rotation=(math.pi/2-tilt,0,math.pi+angle))
+    obj = bpy.context.object
+    obj.name = text
+    obj.data.body = text
+    obj.data.align_x = "CENTER"
+    obj.data.align_y = "CENTER"
+    obj.data.size = size
+    obj.data.resolution_u = 3
+    obj.data.materials.append(mat)
+
+def air_register(x,y,z,width,angle=0):
+    def at(offset, height):
+        return (x-offset*math.sin(angle),y+offset*math.cos(angle),z+height)
+    panel("Register surround",at(0,0),(width,.028,.09),graphite,.009).rotation_euler.z = angle
+    panel("Duct",at(.014,0),(width-.018,.004,.07),rubber,.002).rotation_euler.z = angle
+    for k in range(-2,3):
+        panel("Vane",at(.018,k*.012),(width-.024,.01,.004),metal,.001).rotation_euler = (.35,0,angle)
 
 def apply_modifiers(obj):
     with bpy.context.temp_override(object=obj, active_object=obj, selected_objects=[obj]):
@@ -817,6 +903,9 @@ def cut(targets, cutters):
 def wall(name, profile, thickness, mat):
     """Cabin wall: `profile` is the inner surface, the solid grows outward."""
     obj = shell(name, profile, mat)
+    for loop in obj.data.uv_layers.active.data:
+        loop.uv.x *= 9
+        loop.uv.y *= 3
     solid = obj.modifiers.new("Wall", "SOLIDIFY")
     solid.thickness = thickness
     solid.offset = 1
@@ -849,7 +938,7 @@ def arc(name, a0, a1, z0, z1, r0, r1, thickness, mat, segments=10):
     for face in mesh.polygons:
         for loop in face.loop_indices:
             v = verts[mesh.loops[loop].vertex_index]
-            uv.data[loop].uv = (math.atan2(v[0], -v[1])*.6, v[2]*1.5)
+            uv.data[loop].uv = ((a0 + (a1-a0)*(mesh.loops[loop].vertex_index%(segments+1))/segments)*.95, v[2]*2)
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.collection.objects.link(obj)
     mesh.materials.append(mat)
@@ -929,12 +1018,13 @@ def capsule_interior():
     W, H = .5, .22
     bpy.ops.mesh.primitive_cube_add(size=1, location=win(0, 0, 0))
     cutter = bpy.context.object
-    cutter.dimensions = (W, .42, H)
+    # Never leave boolean cut faces coplanar with the sill and jambs.
+    cutter.dimensions = (W+.018, .42, H+.018)
     cutter.rotation_euler.x = -.3
     bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
     cut([hull], [cutter])
     # Window casing: a short tunnel from the glass to the cabin and a bezel lip.
-    depth, t = .17, .018
+    depth, t = .15, .023
     for v in (-1, 1):
         panel("Window sill", win(0, depth/2, v*(H/2+t/2)), (W+2*t, depth, t), graphite, .005).rotation_euler.x = -.3
     for u in (-1, 1):
@@ -943,14 +1033,26 @@ def capsule_interior():
         panel("Bezel", win(0, depth+.008, v*(H/2+.03)), (W+.11, .02, .045), graphite, .008).rotation_euler.x = -.3
     for u in (-1, 1):
         panel("Bezel", win(u*(W/2+.03), depth+.008, 0), (.045, .02, H+.015), graphite, .008).rotation_euler.x = -.3
-        for v in (-1, 0, 1):
+        for v in (-1, 1):
             ball("Bezel bolt", win(u*(W/2+.03), depth+.02, v*.09), (.008,)*3, edge)
-    for i in range(7):
-        ball("Bezel bolt", win(-.24+i*.08, depth+.02, H/2+.03), (.008,)*3, edge)
+    for u in (-.236,.236):
+        ball("Bezel bolt", win(u, depth+.02, H/2+.03), (.008,)*3, edge)
     oriented(panel("Glass", win(0, .01, 0), (W+.02, .006, H+.02), cabin_glass, .003), (-.3, 0, 0))
     # Status LEDs along the top of the bezel.
-    for i, mat in enumerate((led_green, led_green, led_amber, led_green, led_red)):
-        ball("Bezel LED", win(-.1+i*.05, depth+.022, H/2+.05), (.007,)*3, mat)
+    for i, label in enumerate(("BUS", "CABIN", "COM", "OXY", "PWR")):
+        u = .16-i*.08
+        oriented(panel("Annunciator",win(u,depth+.019,.14),(.076,.007,.03),rubber,.003),(-.3,0,0))
+        legend(label,win(u-.01,depth+.024,.14),.014,tilt=-.3)
+        ball("Bezel LED",win(u+.026,depth+.023,.14),(.005,)*3,led_amber if i==2 else led_green)
+    for side in (-1,1):
+        air_register(side*.13,-.246,.305,.13)
+        for i in range(5):
+            oriented(panel("Caution stripe",win(side*.28,depth+.02,.035-i*.018),(.032,.004,.009),
+                           yellow,.001),(-.3,.28,0))
+    panel("Air plenum",(0,-.291,.314),(.378,.078,.115),polymer,.01)
+    panel("Callsign",(0,-.243,.305),(.124,.026,.088),graphite,.007)
+    legend("CHUBZ",(0,-.228,.32),.025)
+    legend("C-01   /   FLIGHT",(0,-.228,.286),.012,mat=screen_glow)
 
     # Floor, ceiling hatch and padding.
     disk("Floor", (0, 0, -.465), .63, .03, graphite, vertices=40)
@@ -958,7 +1060,7 @@ def capsule_interior():
     disk("Hatch lid", (0, 0, .575), .275, .03, graphite, vertices=40)
     ring("Hatch seal", .56, .262, .012, copper)
     handwheel(.56, .13, True)
-    for a0, a1 in ((.55, 1.25), (-1.25, -.55), (1.35, 2.3), (-2.3, -1.35)):
+    for a0, a1 in ((.91, 1.29), (-1.29, -.91), (1.35, 2.3), (-2.3, -1.35)):
         for z0, z1 in ((-.36, -.12), (-.1, .14), (.16, .38)):
             arc("Wall pad", a0, a1, z0, z1, inner(z0)-.016, inner(z1)-.016, .024, cabin_pad, 8)
 
@@ -976,14 +1078,22 @@ def capsule_interior():
     oriented(panel("Panel face", on(0, 0, .02), (.5, .01, .24), polymer, .006), (tilt, 0, 0))
     oriented(panel("Glare shield", on(0, .135, .035), (.56, .07, .02), rubber, .008), (tilt+.9, 0, 0))
     dial_rot = (tilt - math.pi/2, 0, 0)
-    for u, v, r in ((-.16, .05, .05), (0, .055, .055), (.16, .05, .05), (-.075, -.07, .035), (.075, -.07, .035)):
+    for u, v, r, title, sweep in ((-.16,.05,.05,"PSI",1.3),(0,.055,.055,"VOLTS",.8),
+                                  (.16,.05,.05,"OXY",2.3),(-.088,-.07,.035,"P",1.7),(.088,-.07,.035,"T",.6)):
         disk("Dial bezel", on(u, v, .03), r, .02, edge, dial_rot)
-        disk("Dial", on(u, v, .041), r*.84, .004, dial_face, dial_rot)
-        needle = panel("Needle", on(u+r*.25, v+r*.1, .046), (r*.8, .004, .008), orange, .002)
-        needle.rotation_euler = (tilt, 0, 0)
-        for k in range(6):
-            b = k*math.tau/6
-            ball("Tick", on(u+r*.7*math.cos(b), v+r*.7*math.sin(b), .045), (.004,)*3, graphite)
+        disk("Dial", on(u, v, .041), r*.87, .004, rubber, dial_rot)
+        legend(title,on(u,v-r*.36,.044),r*.25,tilt=tilt)
+        needle = panel("Needle", on(u+r*.28*math.cos(sweep),v+r*.28*math.sin(sweep),.047),
+                       (r*.78,.002,.003),orange,.0008)
+        needle.rotation_mode = "YZX"
+        needle.rotation_euler = (tilt,-sweep,0)
+        disk("Spindle",on(u,v,.048),.005,.006,metal,dial_rot,12)
+        for k in range(17):
+            b = -.65+k*(math.pi+1.3)/16
+            tick = panel("Tick", on(u+r*.7*math.cos(b),v+r*.7*math.sin(b),.044),
+                         (r*(.2 if k%4==0 else .10),.001,.002),led_red if k>=15 else dial_face,.0002)
+            tick.rotation_mode = "YZX"
+            tick.rotation_euler = (tilt,-b,0)
     oriented(panel("Screen frame", on(0, -.075, .03), (.09, .012, .07), edge, .004), (tilt, 0, 0))
     oriented(panel("Screen", on(0, -.075, .038), (.075, .004, .055), screen_glow, .002), (tilt, 0, 0))
     for i in range(8):
@@ -1042,25 +1152,55 @@ def passenger_interior():
     rows = [(-.56, .29), (-.445, .29)] + [(-.44 + i*.88/8, R) for i in range(9)] + [(.445, .29), (.56, .29)]
     hull = wall("Cabin wall", rows, .055, cabin_liner)
     # Side hatch (-Y), its door seen from inside, and the window through both.
-    door = arc("Hatch door", -.44, .44, -.38, .3, R-.02, R-.02, .03, paint, 12)
+    door = arc("Hatch door", -.44, .44, -.38, .3, R-.023, R-.023, .03, enamel, 12)
     apply_modifiers(door)
     openings = [radial_cutter(0, .16, .074, .35, .8)]
     for a in (math.pi/2, -math.pi/2):
         openings.append(radial_cutter(a, .06, .118, .35, .8))
     cut([hull, door], openings)
-    arc("Door frame", -.5, -.44, -.42, .34, R-.015, R-.015, .045, graphite, 2)
-    arc("Door frame", .44, .5, -.42, .34, R-.015, R-.015, .045, graphite, 2)
+    arc("Door frame", -.5, -.435, -.374, .294, R-.023, R-.023, .047, graphite, 2)
+    arc("Door frame", .435, .5, -.374, .294, R-.023, R-.023, .047, graphite, 2)
     arc("Door frame", -.5, .5, .3, .34, R-.015, R-.015, .045, graphite, 12)
     arc("Door frame", -.5, .5, -.42, -.38, R-.015, R-.015, .045, graphite, 12)
     panel("Door handle", (0, -(R-.07), -.1), (.22, .028, .028), orange, .01)
     for x in (-.09, .09):
         panel("Handle standoff", (x, -(R-.045), -.1), (.025, .04, .025), metal, .006)
-    panel("Door lever", (.25, -(R-.06), .05), (.03, .03, .14), metal, .008)
-    ball("Lever knob", (.25, -(R-.075), .13), (.02,)*3, orange)
+    panel("Door lever", (.178, -.463, .05), (.03, .035, .14), metal, .008)
+    ball("Lever knob", (.178, -.46, .13), (.02,)*3, orange)
+    panel("Lock plate",(.178,-.488,.05),(.06,.046,.22),graphite,.009)
+    legend("LOCK",(.178,-.462,-.039),.014,mat=led_amber)
+    panel("Hatch ID",(0,-.526,.005),(.26,.021,.047),graphite,.005)
+    legend("C-02   /   CREW  HATCH",(0,-.513,.005),.019)
+    for side in (-1,1):
+        a = side*.66
+        arc("Service bay",a-.145,a+.145,-.38,.35,.53,.53,.042,graphite)
+        for z in (.264,-.23):
+            air_register(.49*math.sin(a),-.49*math.cos(a),z,.134,a)
+        for i in range(8):
+            b = side*.466
+            disk("Frame stud",(.523*math.sin(b),-.523*math.cos(b),-.32+.08*i),.008,.01,metal,(math.pi/2,0,b),6)
+        def bay(d,z):
+            return (d*math.sin(a),-d*math.cos(a),z)
+        panel("Supply pack",bay(.496,.03),(.13,.05,.31),cabin_pad,.016).rotation_euler.z = a
+        for z in (.119,-.058):
+            panel("Cargo belt",bay(.468,z),(.14,.013,.024),strap,.004).rotation_euler.z = a
+        panel("Pack tag",bay(.47,.03),(.117,.012,.05),graphite,.005).rotation_euler.z = a
+        legend("FIRST AID" if side==1 else "OXYGEN",bay(.462,.03),.018,a)
+        arc("Blanket",a-.15,a+.15,.36,.423,.534,.534,.028,cabin_pad)
+    for z in (-.18,.19):
+        panel("Hinge",(-.205,-.455,z),(.063,.038,.1),graphite,.008)
+        tube("Hinge pin",z,.014,.014,.12,metal,-.209,-.435)
+    for z in (-.23,-.27,-.31):
+        panel("Door rib",(0,-.511,z),(.34,.04,.019),cabin_liner,.008)
     # Window rims, glass and bolts at every opening.
     def window(a, z, radius, depth):
-        ring_obj = ring("Window rim", 0, radius+.022, .018, metal)
-        r = R-.03
+        r = R-.066
+        for offset, width, material in ((.008,.008,rubber),(.026,.015,graphite),(.04,.005,orange)):
+            ring_obj = ring("Window rim", 0, radius+offset, width, material)
+            ring_obj.location = (r*math.sin(a), -r*math.cos(a), z)
+            ring_obj.rotation_euler = (math.pi/2, 0, a)
+        ring_obj = ring("Collar", 0, radius+.026, .024, graphite)
+        r += .022
         ring_obj.location = (r*math.sin(a), -r*math.cos(a), z)
         ring_obj.rotation_euler = (math.pi/2, 0, a)
         rr = R+.02
@@ -1068,13 +1208,19 @@ def passenger_interior():
         for i in range(8):
             b = i*math.tau/8
             ca, sa = math.cos(a), math.sin(a)
-            rb = radius+.045
+            rb = radius+.026
+            r = R-.079
             x = r*sa + rb*math.cos(b)*ca
             y = -r*ca + rb*math.cos(b)*sa
-            ball("Rim bolt", (x, y, z+rb*math.sin(b)), (.009,)*3, edge)
+            disk("Rim bolt", (x, y, z+rb*math.sin(b)), .007,.009,edge,(math.pi/2,0,a),6)
     window(0, .16, .074, .03)
     for a in (math.pi/2, -math.pi/2):
         window(a, .06, .118, .04)
+        for side in (-1,1):
+            b=a+side*.63
+            arc("Padded post",b-.12,b+.12,-.125,.246,.546,.546,.03,cabin_pad)
+        panel("Port ID",(.49*math.sin(a),0,.275),(.235,.05,.046),graphite,.008).rotation_euler.z = a
+        legend("PORT   /   01" if a>0 else "STBD   /   02",(.463*math.sin(a),0,.275),.022,a)
         # Grab handles on both sides of each porthole.
         for d in (-.42, .42):
             b = a + d
@@ -1109,7 +1255,7 @@ def passenger_interior():
 
 
 builders = {
-    "capsule": capsule, "tank": tank, "engine": engine, "pip": pip,
+    "capsule": capsule, "tank": tank, "engine": engine, "booster": booster, "fairing": fairing, "pip": pip,
     "heavy": heavy, "wide": wide, "adapter": adapter, "chute": chute,
     "ring": lambda: separator(.68,.22), "wide_ring": lambda: separator(1.05,.26),
     "brace": lambda: coupling(False), "ejector": lambda: coupling(True),

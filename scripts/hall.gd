@@ -20,8 +20,8 @@ const ATTACHED_LAYER := 2
 const FREE_LAYER := 4
 const RAIL_LAYER := 16
 const GANTRY_LAYER := 32
-const ROWS := [["engine","heavy","tank","wide","adapter"],["capsule","passenger","chute","shield","ring","wide_ring"],
-	["brace","ejector","fin","wing","lamp"]]
+const ROWS := [["engine","heavy","tank","wide","adapter","booster"],["capsule","passenger","chute","shield","ring","wide_ring"],
+	["brace","ejector","fin","wing","lamp","fairing"]]
 const ROW_Z := [-14.0,-22.0,-29.5]
 const PANEL := Vector3(12.8,0,-3.6)
 const CONSOLE := Vector3(17,0,10)
