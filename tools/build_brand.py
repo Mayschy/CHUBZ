@@ -126,7 +126,8 @@ def icon(size):
 
 
 def logo():
-    w, h = 1200 * SS // 2, 380 * SS // 2   # draw at 2x, final 1200x380
+    h = 380 * SS // 2
+    w = h * 7   # wide canvas, cropped to content below
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     head(img, h * 0.5, h * 0.5, h * 0.33)
     f = font(int(h * 0.62))
