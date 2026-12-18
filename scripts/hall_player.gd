@@ -42,6 +42,8 @@ var forced_run: bool = false
 ## `puppet`: a client-side body placed by host state, never simulated locally.
 var remote: bool = false
 var puppet: bool = false
+## v18 jetpack: scripts/flight/jetpack.gd, attached outside the rocket only.
+var jetpack: Node3D = null
 
 
 func _ready() -> void:
@@ -274,6 +276,7 @@ func _physics_process(delta: float) -> void:
 		return
 	var level := level_basis()
 	velocity = level.transposed()*velocity
+	if jetpack: jetpack.step(delta)   # v18 jetpack: thrust before walk, jump and gravity
 	_move(delta,level)
 	velocity = level*velocity
 

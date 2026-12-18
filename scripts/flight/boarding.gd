@@ -12,6 +12,7 @@ const REPACK_REACH := 3.0
 const DECK_LOW := .085
 const PLAYER = preload("res://scripts/hall_player.gd")
 const Seats = preload("res://scripts/flight/seats.gd")
+const Jetpack = preload("res://scripts/flight/jetpack.gd")   # v18 jetpack
 const PASSENGER_HINT := "Passenger seat   I cabin view   M map   1-4 emotions   hold F to leave (on the ground)"
 const STEEL := Color("#405666")
 const EDGE := Color("#f39230")
@@ -476,6 +477,7 @@ func disembark() -> void:
 		build_lift(stack)
 		add_child(player)
 	player.platform_floor_layers = 0
+	Jetpack.attach(player)   # v18 jetpack: on the planet only, never in the hangar
 	place_player()
 	_build_marker()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
