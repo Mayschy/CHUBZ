@@ -16,6 +16,9 @@ var panels: Dictionary = {}
 var tabs: Dictionary = {}
 var backing: Panel
 
+const LOGO := "res://assets/brand/logo.png"
+const LOGO_WIDTH := 420.0
+
 
 func _ready() -> void:
 	if "--verify-return" in OS.get_cmdline_user_args():
@@ -108,14 +111,7 @@ func _interface() -> void:
 	actions.custom_minimum_size.x = 420
 	actions.add_theme_constant_override("separation",13)
 	layer.add_child(actions)
-	var title := SetDressing.label(actions,"CHUBZ",112)
-	title.add_theme_font_override("font",SetDressing.font("title"))
-	title.add_theme_color_override("font_color",SetDressing.ORANGE)
-	title.add_theme_color_override("font_outline_color",Color("#10262d"))
-	title.add_theme_constant_override("outline_size",22)
-	title.add_theme_color_override("font_shadow_color",Color("#4fe0c8b0"))
-	title.add_theme_constant_override("shadow_offset_x",7)
-	title.add_theme_constant_override("shadow_offset_y",7)
+	_title()
 	var motto := SetDressing.label(actions,"Serious physics. Silly astronauts.",24)
 	motto.add_theme_font_override("font",SetDressing.font("bold"))
 	motto.add_theme_color_override("font_color",Color("#98f0e0"))
@@ -159,6 +155,36 @@ func _interface() -> void:
 	example_button.hide()
 	actions.modulate.a = 0
 	create_tween().tween_property(actions,"modulate:a",1.,.34)
+
+
+## Logo picture (assets/brand/logo.png, any ~1200x450 art) where the title text was;
+## the old text title stays as a fallback if the picture is missing.
+func _title() -> void:
+	var art: Texture2D = load(LOGO) if ResourceLoader.exists(LOGO) else null
+	if art and art.get_width() > 0 and art.get_height() > 0:
+		var logo := TextureRect.new()
+		logo.name = "Logo"
+		logo.texture = art
+		# Shown at ~40% size: mipmaps keep the downscaled outline smooth (the import has none).
+		var image := art.get_image()
+		if image and not image.is_compressed() and not image.has_mipmaps() and image.generate_mipmaps() == OK:
+			logo.texture = ImageTexture.create_from_image(image)
+			logo.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		# Fills the column width (420), height from the picture's aspect, within the old title's room.
+		logo.custom_minimum_size = Vector2(LOGO_WIDTH,clampf(LOGO_WIDTH*art.get_height()/art.get_width(),110,210))
+		actions.add_child(logo)
+		return
+	var title := SetDressing.label(actions,"CHUBZ",112)
+	title.add_theme_font_override("font",SetDressing.font("title"))
+	title.add_theme_color_override("font_color",SetDressing.ORANGE)
+	title.add_theme_color_override("font_outline_color",Color("#10262d"))
+	title.add_theme_constant_override("outline_size",22)
+	title.add_theme_color_override("font_shadow_color",Color("#4fe0c8b0"))
+	title.add_theme_constant_override("shadow_offset_x",7)
+	title.add_theme_constant_override("shadow_offset_y",7)
 
 
 func _name_row() -> void:
