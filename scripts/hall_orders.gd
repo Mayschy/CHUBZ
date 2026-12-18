@@ -210,6 +210,15 @@ func deliver(id: String) -> void:
 	body.angular_velocity = Vector3(0,.68,0)
 	notice_requested.emit(Workshop.CATALOG[id].title+"   /   Delivered at bay 02",SetDressing.SIGN_TEXT)
 
+## Tiles of assets/order_sheet.png: the catalog sorted, parts added after v0.0.17
+## (v18 cargo) appended, so older icons keep their place (tools/build_order_sheet.gd).
+static func sheet_order() -> Array:
+	var ids: Array = Workshop.CATALOG.keys()
+	ids.erase("cargo")
+	ids.sort()
+	ids.append("cargo")
+	return ids
+
 func surface(fill: String, edge: String) -> StyleBoxFlat:
 	return SetDressing.surface(Color(fill),12,Color(edge),2)
 
@@ -243,8 +252,7 @@ func build_catalog() -> void:
 	grid.add_theme_constant_override("h_separation",15)
 	grid.add_theme_constant_override("v_separation",15)
 	rows.add_child(grid)
-	var ids := Workshop.CATALOG.keys()
-	ids.sort()
+	var ids := sheet_order()
 	for id in ITEMS:
 		var part: RocketPart = Workshop.CATALOG[id]
 		var card := Button.new()

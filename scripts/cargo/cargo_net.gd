@@ -3,14 +3,14 @@ extends Node
 ## and flight_net.gd, on its own node and RPCs, so the older protocol is untouched.
 ##
 ## Clients ask (cargo_ask: take / drop / load / unload) and the host's yard
-## decides. The host sends 15 Hz state to clients whose CargoNet said hello:
+## decides. The host sends 10 Hz reliable state (a few crates: small packets) to clients whose CargoNet said hello:
 ## every crate (id, kind, carrier, pose) and every loaded bay row (uid, cells).
 ## Poses are hall coordinates in the hangar and planet float64 coordinates in
 ## flight (world.gd), so each machine's floating origin may differ. A crate in
 ## someone's hands is drawn in front of that Chubz on every machine; beam moves
 ## (cargo_beam) are reliable one-shots for the animation.
 
-const STATE_HZ := 15.0
+const STATE_HZ := 10.0
 const MTU_SAFE := 1100
 const FORGET := 1.0                   # client: a crate the beam took is not re-created from an older state
 
@@ -159,7 +159,7 @@ func cargo_state_big(ints: PackedInt32Array, coords: PackedFloat64Array) -> void
 	cargo_state(ints, coords)
 
 
-@rpc("authority", "unreliable_ordered")
+@rpc("authority", "reliable")
 func cargo_state(ints: PackedInt32Array, coords: PackedFloat64Array) -> void:
 	if not is_inside_tree() or not Session.is_client() or ints.is_empty():
 		return
