@@ -1,91 +1,265 @@
 extends Node3D
-## Scales plume, steam and ground dust with actual engine power and clearance.
+## Layered engine flame (white-hot core, turbulent flame, outer plume, heat
+## shimmer) that follows throttle and air pressure and fans out over the pad,
+## plus hot sparks, exhaust smoke, ground dust or water steam and a
+## flickering glow light. Purely visual: reads the body, never moves it.
+## API used elsewhere: drive(power, delta) every frame (RocketBody, also on
+## online clients from the synced per-engine power), `power`, `steam` and
+## particles(true) for one-shot dust bursts.
+
+const Kit = preload("res://scripts/fx/fx_kit.gd")
+const FLAME = preload("res://scripts/fx/flame.gdshader")
+const BODY = preload("res://scripts/fx/flame_body.gdshader")
+const HAZE = preload("res://scripts/fx/heat_haze.gdshader")
+const SCALE_HEIGHT := 8500.0
+const JET_RANGE := 260.0
+const HAZE_RANGE := 120.0
+const DUST_RANGE := 900.0
+const TRAIL_RANGE := 2500.0
+const LIGHTS_PER_BODY := 3
+const RATIO: Array[float] = [.35,.6,.85,1.0]
 
 @onready var settings := get_node("/root/Navigation")
 var power: float = 0.0
+## Mid flame body layer (kept under this name for older callers).
 var flame := ShaderMaterial.new()
+var layers: Array[ShaderMaterial] = []
+var haze := ShaderMaterial.new()
+var haze_mesh: MeshInstance3D
 var glow := OmniLight3D.new()
 var jet: GPUParticles3D
 var steam: GPUParticles3D
+var trail: GPUParticles3D
+var quality := 2
+var expand := 0.0
+var clearance := 1000.0
+var phase := randf()*50.0
+var lit := true
+var index := 0
+var _flick := .5
+var _flick_to := .5
+var _flick_t := 0.0
+var _wet := false
+var _burning := true
+var _up := Vector3.UP
 
 
 func _ready() -> void:
-	var plume := MeshInstance3D.new()
-	var shape := CylinderMesh.new()
-	shape.height = 3
-	shape.top_radius = 1
-	shape.bottom_radius = 1
-	shape.rings = 42
-	shape.cap_bottom = false
-	shape.cap_top = false
-	plume.mesh = shape
-	flame.shader = preload("res://scripts/flight/plume.gdshader")
-	plume.material_override = flame
-	plume.extra_cull_margin = 3
-	plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(plume)
-	glow.light_color = Color("#ff9433")
-	glow.omni_range = 5
+	quality = Kit.quality()
+	# [layer, shader, priority]: plume body, flame body, flame glow, core.
+	var stack := [[2,BODY,0],[1,BODY,1],[1,FLAME,2],[0,FLAME,3]]
+	for i in stack.size():
+		var shader := flame if i==1 else ShaderMaterial.new()
+		shader.shader = stack[i][1]
+		shader.set_shader_parameter("layer",float(stack[i][0]))
+		shader.set_shader_parameter("seed",phase+i*3.1)
+		shader.render_priority = stack[i][2]
+		layers.append(shader)
+		_cone(shader,24 if stack[i][0]>0 else 16,32 if stack[i][0]>0 else 14)
+	if quality>=2:
+		haze.shader = HAZE
+		haze.render_priority = -1
+		haze_mesh = _cone(haze,16,12)
+	# Engines of one body share the light and particle budget.
+	var parent := get_parent()
+	if parent:
+		index = parent.get_meta("fx_engines",0)
+		parent.set_meta("fx_engines",index+1)
+	lit = index<LIGHTS_PER_BODY
+	glow.light_color = Color("#ff9a45")
+	glow.omni_range = 6
+	glow.omni_attenuation = 1.3
 	glow.light_energy = 0
-	glow.position.y = -.19
+	glow.position.y = -.6
+	glow.shadow_enabled = false
+	glow.light_specular = .3
+	glow.visible = lit
 	add_child(glow)
 	jet = particles(false)
 	steam = particles(true)
+	if quality>0:
+		trail = _trail()
+	_show(false)
 
 
+func _cone(shader: ShaderMaterial, sides: int, rings: int) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.height = 1
+	mesh.top_radius = .5
+	mesh.bottom_radius = .5
+	mesh.radial_segments = sides
+	mesh.rings = rings
+	mesh.cap_top = false
+	mesh.cap_bottom = false
+	var cone := MeshInstance3D.new()
+	cone.mesh = mesh
+	cone.material_override = shader
+	# The shader stretches the unit cylinder up to ~20 m and fans it out.
+	cone.custom_aabb = AABB(Vector3(-12,-22,-12),Vector3(24,23,24))
+	cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	cone.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	add_child(cone)
+	return cone
+
+
+## dust=false: hot glowing gas pockets inside the flame (local space).
+## dust=true: ground dust / steam billowing out from under the engine (world
+## space, top level). Touchdown and crash effects reuse it as a one-shot.
 func particles(dust: bool) -> GPUParticles3D:
-	var emitter := GPUParticles3D.new()
-	emitter.amount = 94 if dust else 58
-	emitter.lifetime = 1.55 if dust else .26
-	emitter.emitting = false
-	emitter.visibility_aabb = AABB(Vector3(-10,-8,-10),Vector3(20,18,20))
-	emitter.local_coords = not dust
-	emitter.top_level = dust
+	var q: float = RATIO[quality]
 	var motion := ParticleProcessMaterial.new()
-	motion.direction = Vector3.UP if dust else Vector3.DOWN
-	motion.spread = 86 if dust else 10
-	motion.gravity = Vector3.UP * 1.2 if dust else Vector3.ZERO
-	motion.initial_velocity_min = 1 if dust else 7
-	motion.initial_velocity_max = 4 if dust else 13
-	motion.scale_min = .7 if dust else .08
-	motion.scale_max = 2.15 if dust else .32
-	var ramp := GradientTexture1D.new()
-	ramp.gradient = Gradient.new()
-	ramp.gradient.colors = PackedColorArray([Color("#cccac475") if dust else Color("#ffb34cb0"),Color(1,.82,.59,0)])
-	motion.color_ramp = ramp
-	emitter.process_material = motion
-	var quad := QuadMesh.new()
-	var paint := StandardMaterial3D.new()
-	paint.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	paint.vertex_color_use_as_albedo = true
-	paint.albedo_color = Color(1,1,1,.53) if dust else Color(1,.46,.12,.19)
-	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	var fade := GradientTexture2D.new()
-	fade.gradient = Gradient.new()
-	fade.gradient.colors = PackedColorArray([Color.WHITE,Color(1,1,1,0)])
-	fade.fill = GradientTexture2D.FILL_RADIAL
-	fade.fill_from = Vector2(.5,.5)
-	fade.fill_to = Vector2(.5,1)
-	paint.albedo_texture = fade
-	quad.material = paint
-	emitter.draw_pass_1 = quad
-	emitter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var emitter: GPUParticles3D
+	if dust:
+		motion.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
+		motion.emission_ring_axis = Vector3.UP
+		motion.emission_ring_radius = 1.4
+		motion.emission_ring_inner_radius = .5
+		motion.emission_ring_height = .2
+		motion.direction = Vector3.UP
+		motion.spread = 30
+		motion.initial_velocity_min = .8
+		motion.initial_velocity_max = 2.6
+		motion.radial_velocity_min = 4.0
+		motion.radial_velocity_max = 10.0
+		motion.damping_min = 2.5
+		motion.damping_max = 4.0
+		motion.gravity = Vector3.UP*.45
+		motion.angle_min = -25
+		motion.angle_max = 25
+		motion.angular_velocity_min = -10
+		motion.angular_velocity_max = 10
+		motion.scale_min = 3.4
+		motion.scale_max = 6.2
+		motion.scale_curve = Kit.curve([[0,.3],[.3,.75],[1,1.0]])
+		motion.color_ramp = Kit.ramp(PackedColorArray([Color(1,1,1,0),Color(1,1,1,.9),Color(1,1,1,.55),Color(1,1,1,0)]),PackedFloat32Array([0,.08,.5,1]))
+		motion.color = Kit.tinted(Color("#cdc3b0"))
+		emitter = Kit.emitter(int(200*q),2.4,motion,Kit.sprite(Kit.smoke(),false,false,false,1.2))
+		emitter.top_level = true
+		emitter.local_coords = false
+		emitter.visibility_aabb = AABB(Vector3(-40,-6,-40),Vector3(80,30,80))
+	else:
+		motion.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+		motion.emission_sphere_radius = .14
+		motion.direction = Vector3.DOWN
+		motion.spread = 5
+		motion.initial_velocity_min = 10
+		motion.initial_velocity_max = 16
+		motion.scale_min = .22
+		motion.scale_max = .55
+		motion.scale_curve = Kit.curve([[0,.35],[.45,1.0],[1,.55]])
+		motion.color_ramp = Kit.ramp(PackedColorArray([Color("#fff4d0"),Color("#ffb347c0"),Color("#ff5a1440"),Color("#ff300000")]))
+		emitter = Kit.emitter(int(40*q),.26,motion,Kit.sprite(Kit.soft(),true),Vector2(.7,.7))
+		emitter.local_coords = true
+		emitter.visibility_aabb = AABB(Vector3(-4,-8,-4),Vector3(8,9,8))
 	add_child(emitter)
 	return emitter
 
 
+## Exhaust smoke left hanging in the air behind a powered rocket.
+func _trail() -> GPUParticles3D:
+	var motion := ParticleProcessMaterial.new()
+	motion.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	motion.emission_sphere_radius = .5
+	motion.direction = Vector3.DOWN
+	motion.spread = 10
+	motion.initial_velocity_min = 5
+	motion.initial_velocity_max = 10
+	motion.damping_min = 2
+	motion.damping_max = 4
+	motion.gravity = Vector3.UP*.3
+	motion.angle_min = -30
+	motion.angle_max = 30
+	motion.angular_velocity_min = -8
+	motion.angular_velocity_max = 8
+	motion.scale_min = 1.6
+	motion.scale_max = 2.8
+	motion.scale_curve = Kit.curve([[0,.3],[.2,.85],[1,2.6]])
+	motion.color_ramp = Kit.ramp(PackedColorArray([Color(1,1,1,0),Color(1,1,1,.5),Color(1,1,1,.26),Color(1,1,1,0)]),PackedFloat32Array([0,.05,.45,1]))
+	motion.color = Kit.tinted(Color("#e6e2dc"))
+	var e := Kit.emitter(int(160*RATIO[quality]),4.0,motion,Kit.sprite(Kit.smoke()))
+	e.local_coords = false
+	e.visibility_aabb = AABB(Vector3(-600,-600,-600),Vector3(1200,1200,1200))
+	e.position.y = -2.0
+	add_child(e)
+	return e
+
+
+func _show(on: bool) -> void:
+	if on==_burning:
+		return
+	_burning = on
+	for child in get_children():
+		if child is MeshInstance3D:
+			child.visible = on
+
+
 func drive(thrust: float, delta: float) -> void:
 	power = move_toward(power,thrust,delta*5)
-	flame.set_shader_parameter("power",power)
-	glow.light_energy = power*(14 if settings.time_index==3 else 7)
-	jet.emitting = power > .02
-	var quality: float = .28+.24*settings.options.particles
-	jet.amount_ratio = power*quality
-	jet.speed_scale = .42 + power*.58
+	var burning := power>.02
+	_show(burning)
 	var body := get_parent() as RocketBody
-	var h := body.world.altitude(global_position)-body.shaper.elevation_v(body.world.radial(global_position)) if body else global_position.y
+	var altitude := body.world.altitude(global_position) if body else global_position.y
+	expand = clampf(1.0-exp(-maxf(altitude,0)/SCALE_HEIGHT),0,1)
 	var up := body.up() if body else Vector3.UP
-	steam.global_position = global_position-up*(h-.1)
-	steam.emitting = power > .05 and h < 3 and global_basis.y.dot(up) > .6
-	steam.amount_ratio = quality * power * clampf(1-h/3,0,1)
+	var wet := false
+	var h := global_position.y
+	if body:
+		var ground: float = body.shaper.elevation_v(body.world.radial(global_position))
+		wet = ground<Terrain.SEA
+		h = altitude-maxf(ground,Terrain.SEA)
+	# Distance from the nozzle to the ground along the flame, in local metres.
+	var axis := global_basis.y
+	var size := maxf(axis.length(),.01)
+	var aim := axis.dot(up)/size
+	clearance = h/aim/size if aim>.25 and h>0 else 1000.0
+	# Smoothed random flicker (~18 Hz) instead of white noise per frame.
+	_flick_t -= delta
+	if _flick_t<=0:
+		_flick_t = randf_range(.035,.075)
+		_flick_to = randf()
+	_flick = lerpf(_flick,_flick_to,clampf(delta*22,0,1))
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var distance := camera.global_position.distance_to(global_position) if camera else 0.0
+	var share: float = 1.0/sqrt(float(maxi(1,get_parent().get_meta("fx_engines",1)))) if get_parent() else 1.0
+	if burning:
+		for shader in layers:
+			shader.set_shader_parameter("power",power)
+			shader.set_shader_parameter("expand",expand)
+			shader.set_shader_parameter("flicker",_flick)
+			shader.set_shader_parameter("ground",clearance)
+	if haze_mesh:
+		haze_mesh.visible = burning and distance<HAZE_RANGE and expand<.85
+		if haze_mesh.visible:
+			haze.set_shader_parameter("power",power)
+			haze.set_shader_parameter("expand",expand)
+			haze.set_shader_parameter("ground",clearance)
+			haze.set_shader_parameter("fade",1.0-smoothstep(HAZE_RANGE*.6,HAZE_RANGE,distance))
+	var night: bool = settings.time_index==3
+	glow.visible = lit and burning
+	glow.light_energy = power*(9.0 if night else 4.5)*(.78+.22*_flick)*(1-.6*expand)
+	glow.light_color = Color("#ff7a2a").lerp(Color("#ffc27a"),power)
+	glow.omni_range = 6+7*power
+	# Sit the light where the flame meets the pad so the ground lights up.
+	glow.position.y = -minf(.6+1.2*power,maxf(clearance-.4,.3))
+	jet.emitting = burning and distance<JET_RANGE
+	jet.amount_ratio = power*(1.0-.7*expand)
+	jet.speed_scale = .45 + power*.55
+	if trail:
+		var air := 1.0-expand
+		var near := 1.0-smoothstep(TRAIL_RANGE*.6,TRAIL_RANGE,distance)
+		trail.emitting = burning and air>.15 and near>0
+		trail.amount_ratio = clampf(power*air*1.3*near*share*1.4,0,1)
+		trail.position.y = -1.4-3.0*power
+	steam.global_position = global_position-up*(h-.15)
+	steam.global_basis = Basis(Quaternion(Vector3.UP,up))
+	var reach := 16.0*size
+	var close := clampf(1-h/reach,0,1)
+	steam.emitting = power>.05 and h<reach and aim>.6 and distance<DUST_RANGE
+	steam.amount_ratio = power*close*minf(1.0,share*1.3)
+	var motion := steam.process_material as ParticleProcessMaterial
+	motion.emission_ring_radius = 1.0+1.2*close
+	if wet!=_wet or up.dot(_up)<.999:
+		_wet = wet
+		_up = up
+		motion.color = Kit.tinted(Color("#f4f7f8") if wet else Color("#cdc3b0"))
+		motion.gravity = up*(2.5 if wet else .45)
