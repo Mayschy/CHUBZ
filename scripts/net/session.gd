@@ -9,7 +9,7 @@ signal status_changed(text: String)
 enum Mode {SOLO, HOST, CLIENT}
 
 const NetCode := preload("res://scripts/net/net_code.gd")
-const GAME_VERSION := "0.0.18"
+const GAME_VERSION := "0.0.19"
 const PROTOCOL := 2                   # 2: online flight (v0.0.14)
 const PORT := 7777
 const MAX_PLAYERS := 3
@@ -66,6 +66,11 @@ func _ready() -> void:
 		version = value.call("--net-version")
 	if value.call("--port").is_valid_int():
 		port = int(value.call("--port"))
+	# Boot opens the menu first. Starting earlier makes _scene_changed leave
+	# the new session as soon as the menu arrives.
+	if "--host" in args or value.call("--join") != "":
+		while not get_tree().current_scene or get_tree().current_scene.scene_file_path != Navigation.MENU:
+			await get_tree().scene_changed
 	if "--host" in args:
 		_auto_host.call_deferred()
 	elif value.call("--join") != "":
