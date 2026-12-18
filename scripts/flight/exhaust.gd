@@ -42,6 +42,34 @@ var _flick_t := 0.0
 var _wet := false
 var _burning := true
 var _up := Vector3.UP
+var _mount: Node3D
+var _bell: Node3D
+var _jet_origin: Transform3D
+var _tilt := Vector3.ZERO
+
+
+func mount(model: Node3D, part: RocketPart) -> void:
+	_mount = model
+	_bell = model.get_node_or_null(String(part.id)+"_gimbal")
+	# Start well inside the flared lining, including when seen from below.
+	var size := 1.5 if part.id=="heavy" else 1.0
+	var inset := .29*size if _bell else .08
+	_jet_origin = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*size),
+		Vector3.DOWN*(part.height*.5-inset))
+	if _bell:
+		_jet_origin.origin -= _bell.position
+	transform = model.transform*(_bell.transform*_jet_origin if _bell else _jet_origin)
+
+
+func _steer(command: Vector3, delta: float) -> void:
+	# A tail engine points opposite the requested body rotation. Roll is
+	# handled by the existing attitude controls. Never rotate the fixed mount.
+	var target := Vector3(-command.x,0,-command.z).limit_length()
+	_tilt = _tilt.move_toward(target,delta*6.0)
+	var rotation_axis := _mount.basis.inverse()*_tilt
+	_bell.basis = Basis.IDENTITY if _tilt.is_zero_approx() else Basis(
+		rotation_axis.normalized(),deg_to_rad(8.0)*_tilt.length())
+	transform = _mount.transform*_bell.transform*_jet_origin
 
 
 func _ready() -> void:
@@ -198,6 +226,8 @@ func drive(thrust: float, delta: float) -> void:
 	var burning := power>.02
 	_show(burning)
 	var body := get_parent() as RocketBody
+	if _bell and body:
+		_steer(body.steering if body.controlled and not body.broken else Vector3.ZERO,delta)
 	var altitude := body.world.altitude(global_position) if body else global_position.y
 	expand = clampf(1.0-exp(-maxf(altitude,0)/SCALE_HEIGHT),0,1)
 	var up := body.up() if body else Vector3.UP
