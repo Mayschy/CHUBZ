@@ -21,7 +21,7 @@ const QUALITY := {
 	"bloom": [false,true,true,true]
 }
 
-var config_path := "user://visual_test.cfg" if "--visual-test" in OS.get_cmdline_user_args() else "user://graphics.cfg"
+var config_path := "user://visual_test.cfg" if "--visual-test" in OS.get_cmdline_user_args() else "user://bench.cfg" if "--bench" in OS.get_cmdline_user_args() or "--bench-client" in OS.get_cmdline_user_args() else "user://graphics.cfg"
 
 var options := {"sensitivity":1,"invert":false,"resolution":0,"fullscreen":false,"vsync":true,"fps":0}
 var time_index: int = 1
@@ -39,6 +39,8 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 90
 	starter = Workshop.snapshot()
+	if "--bench" in OS.get_cmdline_user_args() or "--bench-client" in OS.get_cmdline_user_args():
+		add_child(preload("res://scripts/bench.gd").new())
 	if "--visual-test" in OS.get_cmdline_user_args():
 		var test = load("res://scripts/visual_check.gd").new()
 		add_child(test)

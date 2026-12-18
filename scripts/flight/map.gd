@@ -68,6 +68,7 @@ func _ready() -> void:
 	for i in 260:
 		stars.append([Vector2(rng.randf(),rng.randf()),rng.randf_range(.5,1.7),rng.randf_range(.15,.8)])
 	visibility_changed.connect(_opened)
+	GlobeBake.warm()
 
 
 func _opened() -> void:

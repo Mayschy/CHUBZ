@@ -35,6 +35,9 @@ var fov_target: float = FOV
 
 
 func _ready() -> void:
+	# Load both interiors in the background now: loading on the first I press froze ~0.4 s.
+	for path in MODELS.values():
+		ResourceLoader.load_threaded_request(path)
 	camera.name = "CockpitCamera"
 	camera.near = .02
 	camera.far = 220000
@@ -57,6 +60,13 @@ func seat() -> Dictionary:
 	return {"kind":boarding.seat,"body":where.body,"index":where.index}
 
 
+func _scene(path: String) -> PackedScene:
+	if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		var scene = ResourceLoader.load_threaded_get(path)   # waits only if still loading
+		if scene: return scene
+	return load(path)
+
+
 func toggle() -> void:
 	if active:
 		disable()
@@ -74,7 +84,7 @@ func enable() -> bool:
 	kind = place.kind
 	body = place.body
 	exterior = model
-	interior = load(MODELS[kind]).instantiate()
+	interior = _scene(MODELS[kind]).instantiate()
 	interior.name = "CockpitInterior"
 	interior.transform = model.transform
 	body.add_child(interior)

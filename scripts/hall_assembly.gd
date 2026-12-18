@@ -241,11 +241,11 @@ func best_snap(body: Node3D) -> Dictionary:
 	var here = hall.rocket.to_local(body.global_position) / hall.K + cap.pos
 	var best := {}
 	var best_distance := hall.SNAP / hall.K
-	var fixed := Workshop.ports(Workshop.layout)
+	var by_kind := free_ports_by_kind()
 	var turns := [rotation_step]
 	if id in RADIAL:
 		turns = []
-		fixed = fixed.filter(func(socket): return socket.kind=="mount")
+		by_kind = {"mount": by_kind.get("mount", [])}
 		for k in RocketPart.RAIL_COUNT:
 			turns.append(k * 4.0 / RocketPart.RAIL_COUNT)
 	for turn in turns:
@@ -253,8 +253,8 @@ func best_snap(body: Node3D) -> Dictionary:
 		for port in part.sockets(entry):
 			# The outward clamp must stay available for the booster.
 			if port.kind=="clamp": continue
-			for f in fixed:
-				if f.occupied or not RocketPart.compatible(f,port):
+			for f in _candidates(by_kind, port):
+				if not RocketPart.compatible(f,port):
 					continue
 				var pos := RocketPart.align(f,port,here)
 				var distance := pos.distance_to(here)
@@ -275,6 +275,46 @@ func best_snap(body: Node3D) -> Dictionary:
 	if not best.is_empty():
 		hall.snap_blocked = ""
 	return best
+
+
+## Workshop.ports() pairs every socket with every other (O(n^2)); best_snap runs
+## each physics tick while carrying, so cache it until the design changes.
+var _ports: Array = []
+var _ports_key: int = 0
+
+
+func fixed_ports() -> Array:
+	var key := Workshop.layout.hash()
+	if key != _ports_key or _ports.is_empty():
+		_ports = Workshop.ports(Workshop.layout)
+		_ports_key = key
+	return _ports
+
+
+## Free fixed sockets of the design, grouped by kind (cached with fixed_ports).
+var _free_by_kind: Dictionary = {}
+var _free_key: int = 0
+
+
+func free_ports_by_kind() -> Dictionary:
+	var ports := fixed_ports()
+	if _free_key != _ports_key or _free_by_kind.is_empty():
+		_free_by_kind = {}
+		for f in ports:
+			if f.occupied:
+				continue
+			if not _free_by_kind.has(f.kind):
+				_free_by_kind[f.kind] = []
+			_free_by_kind[f.kind].append(f)
+		_free_key = _ports_key
+	return _free_by_kind
+
+
+func _candidates(by_kind: Dictionary, port: Dictionary) -> Array:
+	var list := []
+	for kind in port.accepts:
+		list.append_array(by_kind.get(kind, []))
+	return list
 
 
 func overlaps(test: Dictionary) -> bool:

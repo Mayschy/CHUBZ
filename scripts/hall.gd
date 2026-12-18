@@ -258,6 +258,10 @@ func build_dressing() -> void:
 	var supports := StaticBody3D.new()
 	supports.collision_layer = FLOOR_LAYER
 	add_child(supports)
+	# Planks and runners of every pallet: two MultiMeshes instead of ~240 nodes
+	# (each was a draw call, again in every shadow-casting light's pass).
+	var planks: Array[Transform3D] = []
+	var runners: Array[Transform3D] = []
 	for r in ROWS.size():
 		for i in ROWS[r].size():
 			for copy in 2:
@@ -267,21 +271,11 @@ func build_dressing() -> void:
 				size.x = minf(size.x,bay_width(r) - 2 * copy_offset(r) - 1.2)
 				solid(supports,Vector3(x,.1475,ROW_Z[r]),Vector3(size.x,.295,size.z))
 				for k in 5:
-					var plank := MeshInstance3D.new()
-					var pm := BoxMesh.new()
-					pm.size = Vector3(size.x,.05,size.z / 5 - .12)
-					plank.mesh = pm
-					plank.position = Vector3(x,.27,ROW_Z[r] - size.z / 2 + size.z / 10 + k * size.z / 5)
-					plank.material_override = pallet
-					add_child(plank)
+					planks.append(Transform3D(Basis.from_scale(Vector3(size.x,.05,size.z / 5 - .12)),
+						Vector3(x,.27,ROW_Z[r] - size.z / 2 + size.z / 10 + k * size.z / 5)))
 				for k in 3:
-					var runner := MeshInstance3D.new()
-					var rm := BoxMesh.new()
-					rm.size = Vector3(.18,.22,size.z)
-					runner.mesh = rm
-					runner.position = Vector3(x - size.x / 2 + .2 + k * (size.x - .4) / 2,.12,ROW_Z[r])
-					runner.material_override = frame
-					add_child(runner)
+					runners.append(Transform3D(Basis.from_scale(Vector3(.18,.22,size.z)),
+						Vector3(x - size.x / 2 + .2 + k * (size.x - .4) / 2,.12,ROW_Z[r])))
 			var sign := Label3D.new()
 			var id: String = ROWS[r][i]
 			sign.text = Workshop.CATALOG[id].title
@@ -293,6 +287,18 @@ func build_dressing() -> void:
 			sign.position = Vector3(slot_x(i,0.5,r),(Workshop.CATALOG[id].height * K + 1.8) if r < 2 else 4.2,ROW_Z[r])
 			sign.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 			add_child(sign)
+	for batch in [[planks,pallet],[runners,frame]]:
+		var list: Array = batch[0]
+		var multi := MultiMesh.new()
+		multi.transform_format = MultiMesh.TRANSFORM_3D
+		multi.mesh = BoxMesh.new()
+		multi.instance_count = list.size()
+		for n in list.size():
+			multi.set_instance_transform(n,list[n])
+		var view := MultiMeshInstance3D.new()
+		view.multimesh = multi
+		view.material_override = batch[1]
+		add_child(view)
 
 
 ## Five bays per row are 13 m apart; a row with more bays shares the same 65 m span.

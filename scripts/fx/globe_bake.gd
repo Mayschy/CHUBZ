@@ -49,11 +49,31 @@ static func cache_path(id: String) -> String:
 
 
 ## Starts loading or baking. Returns the globe texture once both sheets exist, else null.
+## Start loading the shipped globe textures in the background (map._ready),
+## so the first M press does not freeze ~0.4 s loading 4K textures.
+static func warm() -> void:
+	if DisplayServer.get_name()=="headless" or (texture and poles):
+		return
+	for id in ["globe","poles"]:
+		var path := shipped_path(id)
+		if ResourceLoader.exists(path) and ResourceLoader.load_threaded_get_status(path)==ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			ResourceLoader.load_threaded_request(path)
+
+
+static func _loading() -> bool:
+	for id in ["globe","poles"]:
+		if ResourceLoader.load_threaded_get_status(shipped_path(id))==ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			return true
+	return false
+
+
 static func poll() -> Texture2D:
 	if texture and poles:
 		return texture
 	if DisplayServer.get_name()=="headless":
 		return null
+	if _baker==null and _loading():
+		return null              # the simplified globe shows until the textures arrive
 	if _baker==null:
 		texture = _load("globe",W)
 		poles = _load("poles",S*2)
@@ -71,6 +91,9 @@ static func poll() -> Texture2D:
 static func _load(id: String, expected: int) -> Texture2D:
 	var shipped := shipped_path(id)
 	if ResourceLoader.exists(shipped):
+		if ResourceLoader.load_threaded_get_status(shipped)==ResourceLoader.THREAD_LOAD_LOADED:
+			var loaded: Texture2D = ResourceLoader.load_threaded_get(shipped)
+			if loaded: return loaded
 		var tex: Texture2D = load(shipped)
 		if tex: return tex
 	var path := cache_path(id)
