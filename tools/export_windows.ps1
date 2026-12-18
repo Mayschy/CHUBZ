@@ -32,5 +32,7 @@ if ($LASTEXITCODE) { throw 'Godot import failed.' }
 if ($LASTEXITCODE -or -not (Test-Path -LiteralPath $pending)) {
     throw 'Export failed. Check the Windows x64 release template for your Godot version.'
 }
+& $Godot --headless --main-pack $pending --script "$PSScriptRoot/check_export_models.gd" --quit-after 3
+if ($LASTEXITCODE) { throw 'Exported part models failed validation.' }
 Move-Item -LiteralPath $pending -Destination $exe -Force
 Write-Output "Built $exe"
