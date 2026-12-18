@@ -42,14 +42,11 @@ var forced_run: bool = false
 ## `puppet`: a client-side body placed by host state, never simulated locally.
 var remote: bool = false
 var puppet: bool = false
-<<<<<<< HEAD
 ## v18 jetpack: scripts/flight/jetpack.gd, attached outside the rocket only.
 var jetpack: Node3D = null
-=======
 # v18 cargo: a carried crate slows the walk and holds both gloves (scripts/cargo/cargo_yard.gd).
 var carry_slow: float = 1.0
 var cargo_hands: Array = []
->>>>>>> v18/cargo-game
 
 
 func _ready() -> void:
