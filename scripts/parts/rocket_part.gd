@@ -53,7 +53,7 @@ func sockets(entry: Dictionary) -> Array:
 	var radial := id in ["lamp","fin","wing","brace","ejector","ladder","leg"]
 	if not radial:
 		# Plain cylindrical couplings are reversible. The adapter swaps diameters.
-		var reversed: bool = entry.get("flipped",false) and id in ["wide","tank","adapter","shield","ring","wide_ring","capsule","passenger"]
+		var reversed: bool = entry.get("flipped",false) and id in ["wide","tank","adapter","shield","ring","wide_ring","capsule","passenger","cargo"]
 		var up := Vector3.DOWN if reversed else Vector3.UP
 		var bottom := "bell" if thrust else "base"
 		result.append(port(entry,"bottom",-up,height/2,bottom,diameter(reversed),
@@ -62,7 +62,7 @@ func sockets(entry: Dictionary) -> Array:
 			var kind := "release" if id in ["ring","wide_ring"] else "top"
 			result.append(port(entry,"top",up,height/2,kind,diameter(not reversed),
 				["base","bell"] if kind == "release" else ["base"]))
-	if solid or id in ["wide","tank","capsule","passenger"]:
+	if solid or id in ["wide","tank","capsule","passenger","cargo"]:
 		var fittings := ["rung","utility"] if id in ["capsule","passenger"] else ["foot","clamp","rung","utility"]
 		for n in RAIL_COUNT:
 			result.append(port(entry,str(n),Vector3.RIGHT.rotated(Vector3.UP,n*TAU/RAIL_COUNT),

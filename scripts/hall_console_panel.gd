@@ -84,7 +84,7 @@ func refresh() -> void:
 	var moment := Vector3.ZERO
 	for entry in Workshop.layout:
 		var part := Workshop.part(entry)
-		var wet := part.dry_mass + part.propellant
+		var wet := part.dry_mass + part.propellant + Cargo.row_mass(entry)
 		moment += entry.pos * wet
 		mass += wet
 		fuel += part.propellant

@@ -127,7 +127,7 @@ func rebuild(reset := false) -> void:
 		collider.basis = holder.basis
 		collider.set_meta("uid",entry.uid)
 		hall.rocket.add_child(collider)
-		var wet := part.dry_mass + part.propellant
+		var wet := part.dry_mass + part.propellant + Cargo.row_mass(entry)
 		mass += wet
 		moment += local * wet
 	hall.rocket.mass = mass

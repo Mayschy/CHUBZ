@@ -17,6 +17,8 @@ var centers: Array[float] = []
 var height: float = 0.0
 var dry_mass: float = 0.0
 var fuel_capacity: float = 0.0
+## v18 cargo: crate mass carried by each part (cargo bays), included in dry_mass.
+var loads: Array[float] = []
 
 
 static func from_rows(rows: Array,catalog: Dictionary) -> RocketStack:
@@ -39,7 +41,25 @@ static func from_rows(rows: Array,catalog: Dictionary) -> RocketStack:
 		stack.height = maxf(stack.height,pos.y+spec.height/2)
 		stack.dry_mass += spec.dry_mass
 		stack.fuel_capacity += spec.propellant
+	stack.refresh_cargo()
 	return stack
+
+
+## v18 cargo: re-reads the crates of every row (after loading or unloading).
+func refresh_cargo() -> void:
+	var before := 0.0
+	for amount in loads: before += amount
+	loads.clear()
+	var total := 0.0
+	for index in parts.size():
+		var amount := Cargo.row_mass(entries[index]) if index < entries.size() else 0.0
+		loads.append(amount)
+		total += amount
+	dry_mass += total - before
+
+
+func load_of(index: int) -> float:
+	return loads[index] if index < loads.size() else 0.0
 
 
 ## Seats of a layout: the capsule row is the pilot, every passenger pod one passenger
@@ -78,7 +98,7 @@ func center_y(fuel: float) -> float:
 	var moment := 0.0
 	for index in parts.size():
 		var part := parts[index]
-		moment += (part.dry_mass + part.propellant * remaining_fraction) * centers[index]
+		moment += (part.dry_mass + load_of(index) + part.propellant * remaining_fraction) * centers[index]
 	return moment / (dry_mass + fuel)
 
 
