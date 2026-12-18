@@ -10,6 +10,8 @@ const HOLD := .65
 const REPACK_SECONDS := 5.0
 const REPACK_REACH := 3.0
 const DECK_LOW := .085
+## v19: the deck rises this far above the top hatch (nose, chute, tall cargo).
+const LIFT_EXTRA := 3.0
 const PLAYER = preload("res://scripts/hall_player.gd")
 const Seats = preload("res://scripts/flight/seats.gd")
 const Jetpack = preload("res://scripts/flight/jetpack.gd")   # v18 jetpack
@@ -371,13 +373,14 @@ func _drive_deck(motion: float, dt: float, docked: bool, parked: int, riding: bo
 	# Pause briefly at a lower hatch on the way, then carry on if still held.
 	detent = maxf(0,detent-dt) if motion!=0 else 0.0
 	if detent>0: motion = 0.
-	var next := clampf(deck_height+motion*dt*LIFT_SPEED,DECK_LOW,high)
-	if docked and motion>=0: next = high
-	elif parked>=0 and levels.has(parked) and motion==0: next = levels[parked]
+	var next := clampf(deck_height+motion*dt*LIFT_SPEED,DECK_LOW,top())
+	if parked>=0 and levels.has(parked) and motion==0: next = levels[parked]
+	elif docked and motion==0: next = high
 	else:
+		# v19: every hatch, the top one too, is a short stop on the way past it.
 		for uid in levels:
 			var level: float = levels[uid]
-			if level<high and motion!=0 and (deck_height-level)*(next-level)<0:
+			if motion!=0 and (deck_height-level)*(next-level)<0:
 				next = level
 				detent = .5
 	_move_deck(next,riding)
@@ -390,6 +393,32 @@ func _move_deck(next: float, riding: bool) -> void:
 		lift.position.y = deck_height
 		# Flush before the rider's move_and_slide queries the deck this tick.
 		lift.force_update_transform()
+
+
+## Highest deck position: LIFT_EXTRA above the top hatch.
+func top() -> float:
+	return high+LIFT_EXTRA
+
+
+## v19: the shared pad lift is only there while somebody walks by the rocket
+## before launch. With everybody seated (and always after launch) it is hidden
+## and has no collisions, so it never catches the rocket on the way up.
+func lift_wanted() -> bool:
+	if launched:
+		return false
+	if outside and not remote:
+		return true
+	return net != null and net.has_method("anyone_outside") and net.anyone_outside()
+
+
+func _show_lift(on: bool) -> void:
+	if not rig or rig.visible==on:
+		return
+	rig.visible = on
+	for body in [lift,bridge]:
+		if is_instance_valid(body): body.collision_layer = 16 if on else 0
+	for child in rig.get_children():
+		if child is StaticBody3D: child.collision_layer = 16 if on else 0
 
 
 ## Online: FlightNet turns the shared pad lift on (see shared_lift).
@@ -414,6 +443,7 @@ func _shared_lift(dt: float) -> void:
 		deck_height = high
 		lift_target = high
 		build_lift(anchor.body.stack)
+	_show_lift(lift_wanted())
 	var docked := is_equal_approx(deck_height,high)
 	var parked := -1
 	for uid in levels:
@@ -435,7 +465,7 @@ func _shared_lift(dt: float) -> void:
 	else:
 		net.lift_input(mine)
 		if lift_target<0: lift_target = deck_height
-		_move_deck(move_toward(deck_height,clampf(lift_target,DECK_LOW,high),LIFT_SPEED*2*dt),riding)
+		_move_deck(move_toward(deck_height,clampf(lift_target,DECK_LOW,top()),LIFT_SPEED*2*dt),riding)
 
 
 func disembark() -> void:
@@ -470,6 +500,7 @@ func disembark() -> void:
 		player.camera.far = 60000
 	elif shared_lift and rig:
 		# The shared lift stays where the others left it: step onto its deck.
+		_show_lift(true)
 		add_child(player)
 	else:
 		_update_levels()
@@ -615,7 +646,7 @@ func build_lift(stack: RocketStack) -> void:
 	var mast := StaticBody3D.new()
 	mast.collision_layer = 16
 	rig.add_child(mast)
-	var length := high+2.55
+	var length := top()+2.55
 	block(mast,Vector3(.68,.16,1.56),Vector3(1.58,.08,0),GRIP,true)
 	for side in [-1,1]:
 		block(mast,Vector3(.19,length,.17),Vector3(1.53,length*.5,side*.56),STEEL,true)

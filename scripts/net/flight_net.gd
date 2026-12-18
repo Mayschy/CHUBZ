@@ -128,6 +128,15 @@ func now() -> float:
 
 
 ## True where the physics runs (host). Clients only show the host's flight.
+## v19: somebody (any machine) walks outside the rocket. Drives the shared pad
+## lift (boarding.lift_wanted): hidden and without collisions while all sit.
+func anyone_outside() -> bool:
+	for peer in outside_of:
+		if outside_of[peer] and (peer == Session.me() or Session.players.has(peer)):
+			return true
+	return false
+
+
 func authority() -> bool:
 	return Session.is_host()
 

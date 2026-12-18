@@ -114,8 +114,13 @@ func host_run() -> void:
 	var feet := bay.mouth_global(0) + out * 3.2
 	feet.y = .05
 	avatar.global_position = feet
+	var shut := await until(func(): return bay.open > 0.0, 1.0)
+	check(not shut, "v19: doors stay shut with the guest in front of them")
+	await ask(a, "doors", [bay.uid()])
 	var opened := await until(func(): return bay.open >= 1.0, 5)
-	check(opened, "Guest's Chubz opens the doors")
+	check(opened, "Guest's R opens the doors")
+	report = await ask(a, "report")
+	check(report is Dictionary and report.get("doors", 0) == 1, "Guest sees the bay open (%s)" % str(report))
 	await until(func(): return false, .4)
 	await ask(a, "load", [bay.uid(), 0])
 	var loaded := await until(func(): return Cargo.contents(cargo_row()).has("L"), 4)
@@ -158,8 +163,8 @@ func client_command(command: String, args: Array):
 			for row in workshop.layout:
 				if row.id == "cargo": cells = Cargo.contents(row)
 			return {"crates": y.crates.size(), "states": y.net.states if y.net else -1, "mine": mine.kind if mine else "",
-				"cells": cells, "beams": y.net.beams if y.net else -1}
-		"take", "load", "unload":
+				"cells": cells, "beams": y.net.beams if y.net else -1, "doors": y.door_open.size()}
+		"take", "load", "unload", "doors":
 			y.request(command, args)
 			return true
 		"drop":

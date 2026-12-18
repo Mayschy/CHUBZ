@@ -698,6 +698,7 @@ func host_run() -> void:
 func lift_info(f) -> Dictionary:
 	var b = f.boarding
 	var d := {"exists": b.rig != null and is_instance_valid(b.rig), "shared": b.shared_lift, "deck": b.deck_height,
+		"shown": b.rig != null and is_instance_valid(b.rig) and b.rig.visible and b.lift.collision_layer != 0,
 		"outside": b.outside, "rider": INF, "player_y": 0.0, "seat": b.seat,
 		"states": f.net.lift_states if f.get("net") != null else 0}
 	if d.exists and b.outside and b.player and not b.remote:
@@ -714,6 +715,7 @@ func lift_checks(f, a: int) -> void:
 		return
 	check(lh.shared and la.shared and lh.exists and la.exists and not lh.outside and not la.outside,
 		"One pad lift exists on host and Alfa while both are still seated (host %s, Alfa %s)" % [lh.exists, la.exists])
+	check(not lh.shown and not la.shown, "v19: with everybody seated the lift is hidden and has no collisions (host %s, Alfa %s)" % [lh.shown, la.shown])
 	check(absf(lh.deck-la.deck) < .05 and la.states > 0, "Alfa's deck follows the host (%.2f / %.2f m, %d lift states)" % [lh.deck, la.deck, la.states])
 	var seat_a: String = la.seat
 	f.boarding.disembark()
@@ -721,6 +723,7 @@ func lift_checks(f, a: int) -> void:
 	await seconds(1.2)
 	la = await ask(a, "lift")
 	lh = lift_info(f)
+	check(lh.shown and la.shown, "v19: the lift is back once somebody steps out (host %s, Alfa %s)" % [lh.shown, la.shown])
 	check(lh.outside and la.outside and absf(lh.rider) < .1 and absf(la.rider) < .1,
 		"Host and Alfa step out onto the shared deck (riders %.3f / %.3f m)" % [lh.rider, la.rider])
 	# Host drives it down with Q; Alfa, riding, is carried on Alfa's machine.
@@ -758,6 +761,15 @@ func lift_checks(f, a: int) -> void:
 	la = await ask(a, "lift")
 	check(back and not la.outside and la.seat == seat_a and la.exists,
 		"Both board again, the lift stays for the seated (host %s, Alfa %s)" % [seat_of(f), la.seat])
+	lh = lift_info(f)
+	check(not lh.shown and not la.shown, "v19: both seated again, the lift is hidden (host %s, Alfa %s)" % [lh.shown, la.shown])
+	# Only Alfa steps out: the host (seated) sees the lift come back for Alfa.
+	await ask(a, "disembark")
+	var seen := await until(func(): return lift_info(f).shown, 3)
+	check(seen, "v19: the seated host sees the lift when only Alfa steps out")
+	await ask(a, "reseat")
+	var gone := await until(func(): return not lift_info(f).shown, 4)
+	check(gone, "v19: Alfa back in the seat, the lift hides again on the host")
 
 
 ## Cut the engine, put the rocket 20 m above flat ground 40 m east of the pad,

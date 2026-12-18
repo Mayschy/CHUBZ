@@ -203,9 +203,11 @@ func hall_checks() -> void:
 	# Raise the rocket so the bay is reachable from the floor: stand at the cell.
 	var mass0: float = hall.rocket.mass
 	stand_at(player, bay, 0)
-	await ticks(2)
+	await ticks(20)
+	check(bay.open == 0.0, "v19: doors stay shut when Chubz is near (%.2f)" % bay.open)
+	yard.request("doors", [bay.uid()])
 	var opened := await until(func(): return bay.open >= 1.0, 90)
-	check(bay.want_open and opened, "Doors open when Chubz is near (%.2f)" % bay.open)
+	check(bay.want_open and opened, "Doors open after R (%.2f)" % bay.open)
 	var door: Node3D = bay.doors[0][0] if bay.doors.size() else null
 	check(door != null and absf(door.basis.get_euler().y) > 1.5, "Doors swing ~105 degrees")
 	stand_at(player, bay, 0)
@@ -296,6 +298,7 @@ func pad_checks() -> void:
 	var player: CharacterBody3D = flight.boarding.player
 	stand_at(player, bay, 0, 1.4, rocket.global_position.y + .05)
 	await ticks(3)
+	yard.request("doors", [bay.uid()])
 	var opened := await until(func(): return bay.open >= 1.0, 90)
 	check(opened, "Doors open for Chubz on the pad")
 	# Unload the S crate and leave it on the pad for the floating origin check.
@@ -414,6 +417,8 @@ func planet_checks() -> void:
 	player.velocity = Vector3.ZERO
 	await ticks(20)
 	check(player.is_on_floor() or absf(f.ground.agl(player.global_position)) < .3, "Chubz stands below the bay")
+	check(bay.open == 0.0, "v19: doors stay shut after landing until R")
+	yard.request("doors", [bay.uid()])
 	var opened := await until(func(): return bay.open >= 1.0, 120)
 	check(opened, "Doors open on the planet")
 	yard.request("unload", [bay.uid(), 0])

@@ -82,6 +82,8 @@ func _valid(kind: String, args: Array) -> bool:
 	match kind:
 		"take":
 			return args.size() == 1 and (args[0] is int or args[0] is float)
+		"doors":
+			return args.size() == 1 and (args[0] is int or args[0] is float)
 		"load", "unload":
 			return args.size() == 2 and (args[0] is int or args[0] is float) and (args[1] is int or args[1] is float)
 		"drop":
@@ -108,6 +110,12 @@ func beam(uid: int, slot: int, inward: bool, from: Vector3, id: int) -> void:
 		Session.send(rpc_id.bind(peer, "cargo_beam", uid, slot, inward, point, id), 48)
 	# The new state right away, so the hand-over and the cells change together.
 	_send_state()
+
+
+## v19: host, a door changed: send the state now.
+func push() -> void:
+	if Session.is_host() and not ready_peers.is_empty():
+		_send_state()
 
 
 func _process(delta: float) -> void:
@@ -148,6 +156,10 @@ func _send_state() -> void:
 	for row in loaded:
 		var cells := Cargo.contents(row)
 		ints.append_array([int(row.uid), Cargo.code(cells[0]), Cargo.code(cells[1])])
+	# v19: bays with open doors (R), after the cells.
+	ints.append(yard.door_open.size())
+	for uid in yard.door_open:
+		ints.append(int(uid))
 	var size := (ints.size() * 4 + coords.size() * 8)
 	var method := "cargo_state_big" if size > MTU_SAFE else "cargo_state"
 	for peer in ready_peers:
@@ -212,6 +224,12 @@ func cargo_state(ints: PackedInt32Array, coords: PackedFloat64Array) -> void:
 	for c in m:
 		cells[ints[i]] = [Cargo.KINDS[clampi(ints[i + 1], 0, 2)], Cargo.KINDS[clampi(ints[i + 2], 0, 2)]]
 		i += 3
+	if i < ints.size():
+		var opened := {}
+		for c in ints[i]:
+			if i + 1 + c < ints.size():
+				opened[ints[i + 1 + c]] = true
+		yard.door_open = opened
 	for row in _rows():
 		if row.get("id", "") != Cargo.BAY_ID:
 			continue

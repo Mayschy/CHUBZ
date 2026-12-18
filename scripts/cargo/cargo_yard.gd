@@ -2,10 +2,12 @@ extends Node3D
 ## v18 cargo: crates and G-01 bays in one scene (hall, or pad and planet).
 ##
 ## Carrying: aim at a loose crate and press LMB (or E) to pick it up, LMB again
-## to put it down, RMB to throw it. An L crate slows the walk. Near an open bay
-## (doors open by themselves while a Chubz is close and the rocket is not
-## flying) LMB / E hands the crate to the tractor beam, which pulls it into a
-## free cell; with empty hands LMB / E takes a crate back out of the bay.
+## to put it down, RMB to throw it. An L crate slows the walk.
+## v19: bay doors open and close only with a tap of R in front of the bay (a
+## long hold of R stays the parachute repack). At an open bay LMB / E hands the
+## carried crate to the tractor beam; with empty hands, LOOK at the open bay
+## and press LMB / E to take a crate out. Nothing else near a bay eats LMB, so
+## parts can be gripped next to a loaded bay.
 ##
 ## Authority: Solo and the online host decide everything here (do_*). Online
 ## clients ask through scripts/cargo/cargo_net.gd and show the host's state.
@@ -30,6 +32,11 @@ var notice_text: String = ""
 var notice_time: float = 0.0
 var stock_timer: float = 0.0
 var pending_arrivals: Dictionary = {} # crate id -> slot position (global) of a beam hand-over
+## v19: bays whose doors were opened with R (host / Solo decide, clients mirror).
+var door_open: Dictionary = {}        # bay uid -> true
+var door_target: CargoBay = null      # local: the bay an R tap would toggle
+var r_down: float = -1.0              # local: msec R went down near a bay
+const TAP := 350                      # R shorter than this toggles the doors
 ## Test hooks: forced_focus replaces the aim-based focus; actions counts what ran.
 var actions: Array = []
 
@@ -263,17 +270,14 @@ func _rescue_planet(crate: CargoCrate) -> void:
 		crate.angular_velocity = Vector3.ZERO
 
 
-## Doors of every bay: open while a Chubz is close and the rocket may open them.
+## Doors of every bay: open after an R tap, shut again whenever the rocket may
+## not open them (launch, flight, a broken body) and stay shut until the next R.
 func _doors() -> void:
-	var people := everyone()
 	for bay: CargoBay in bays():
-		var want := false
-		if allowed(bay):
-			for pair in people:
-				if bay.reach(torso(pair[1])) < Cargo.DOOR_RANGE:
-					want = true
-					break
-		bay.want_open = want
+		var may := allowed(bay)
+		if not may and authority():
+			door_open.erase(bay.uid())
+		bay.want_open = may and door_open.has(bay.uid())
 
 
 ## Hangar stock: crates that went missing (a bay detached or dismantled, a crate
@@ -374,9 +378,21 @@ func _process(delta: float) -> void:
 	var player := local_player()
 	focus = {}
 	var text := ""
+	door_target = null
 	if player and _free_hands_ok():
 		focus = _find_focus(player)
 		text = _describe(focus)
+	if player and _doors_ok():
+		door_target = _door_bay(torso(player))
+		if door_target:
+			var title: String = Workshop.CATALOG[Cargo.BAY_ID].title
+			var line := ""
+			if not allowed(door_target):
+				line = "%s doors stay shut in flight" % title
+			else:
+				line = "R   %s %s doors" % ["close" if door_open.has(door_target.uid()) else "open", title]
+			if not text.contains(line):
+				text = line if text == "" else text + "\n" + line
 	if notice_time > 0.0 and notice_text != "":
 		text = notice_text if text == "" else notice_text + "\n" + text
 	prompt.text = text
@@ -389,6 +405,15 @@ func _free_hands_ok() -> bool:
 	if hall:
 		return not hall.console_open and hall.carried == null and not hall.towing
 	return not flight.mission.open and not flight.chart.visible
+
+
+## R is free for the doors: not on a console or map, not holding a part.
+func _doors_ok() -> bool:
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not hall_tests():
+		return false
+	if hall:
+		return not hall.console_open and hall.carried == null and not hall.towing
+	return flight.boarding.outside and not flight.mission.open and not flight.chart.visible
 
 
 func hall_tests() -> bool:
@@ -411,9 +436,34 @@ func _find_focus(player: CharacterBody3D) -> Dictionary:
 	if aimed:
 		return {"action": "take", "crate": aimed}
 	var bay := _bay_near(chest, false)
-	if not bay.is_empty():
+	if not bay.is_empty() and _looking_at(player, bay.bay):
 		return {"action": "unload", "bay": bay.bay, "slot": bay.slot}
 	return {}
+
+
+## v19: the camera points at the bay's open front (within ~22 degrees of a cell).
+func _looking_at(player: CharacterBody3D, bay: CargoBay) -> bool:
+	if hall_tests():
+		return true
+	var eye: Camera3D = player.camera
+	var ahead := -eye.global_basis.z
+	for i in Cargo.SLOTS:
+		var to := bay.slot_global(i) - eye.global_position
+		if to.length() > .001 and ahead.dot(to.normalized()) > .925:
+			return true
+	return false
+
+
+## v19: nearest bay in reach whose front faces this Chubz, open or shut.
+func _door_bay(chest: Vector3) -> CargoBay:
+	var best: CargoBay = null
+	var gap := Cargo.REACH
+	for bay: CargoBay in bays():
+		var distance := bay.reach(chest)
+		if distance < gap and bay.to_local(chest).z >= -.15:
+			best = bay
+			gap = distance
+	return best
 
 
 ## The nearest bay this Chubz can use: loading needs a free cell, unloading a
@@ -483,6 +533,15 @@ func _describe(f: Dictionary) -> String:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and not event.echo and (event.physical_keycode == KEY_R or event.keycode == KEY_R):
+		if event.pressed:
+			r_down = Time.get_ticks_msec() if door_target else -1.0
+		elif r_down >= 0.0:
+			var tap := Time.get_ticks_msec() - r_down < TAP
+			r_down = -1.0
+			if tap and door_target:
+				request("doors", [door_target.uid()])
+		return
 	if focus.is_empty():
 		return
 	var button: bool = event is InputEventMouseButton and event.pressed
@@ -604,6 +663,7 @@ func run(peer: int, kind: String, args: Array) -> String:
 		"drop": refusal = do_drop(peer, _unpack(args[0]), args[1], bool(args[2]) if args.size() > 2 else false)
 		"load": refusal = do_load(peer, int(args[0]), int(args[1]))
 		"unload": refusal = do_unload(peer, int(args[0]), int(args[1]))
+		"doors": refusal = do_doors(peer, int(args[0]))
 		_: refusal = "?"
 	if refusal != "":
 		if peer == Session.me():
@@ -638,6 +698,27 @@ func do_drop(peer: int, at: Transform3D, velocity: Vector3, throw: bool) -> Stri
 	crate.release(at, velocity * s)
 	if throw:
 		crate.angular_velocity = Vector3(randf_range(-2, 2), randf_range(-1, 1), randf_range(-2, 2))
+	return ""
+
+
+## v19: R at a bay toggles its doors (host / Solo).
+func do_doors(peer: int, uid: int) -> String:
+	var bay := bay_by_uid(uid)
+	var body := body_of(peer)
+	if not bay or not body:
+		return "The bay is gone"
+	if not allowed(bay):
+		return "The doors stay shut in flight"
+	var slack := 1.6 if peer != Session.me() else 1.15
+	if bay.reach(torso(body)) > Cargo.REACH * slack:
+		return "Get closer to the bay"
+	if door_open.has(uid):
+		door_open.erase(uid)
+	else:
+		door_open[uid] = true
+	_doors()
+	if net:
+		net.push()
 	return ""
 
 
