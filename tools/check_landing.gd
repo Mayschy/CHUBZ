@@ -214,9 +214,11 @@ func terrain_checks() -> void:
 		if e<Terrain.SEA: wet += 1
 		if t.elevation(p.x,p.y,p.z)!=e: stable = false
 		if other.elevation(p.x,p.y,p.z)!=e: agree = false
-	print("  terrain min %.1f  max %.1f  lake share %.1f%%" % [lo,hi,100.0*wet/n])
+	print("  terrain min %.1f  max %.1f  water share %.1f%%" % [lo,hi,100.0*wet/n])
 	check(lo>=Terrain.SEA-40 and hi<=Terrain.TOP,"Terrain range")
-	check(wet>0 and wet<n/2,"Some terrain below sea level")
+	check(wet>n/4 and wet<n/2,"Oceans and lakes cover a quarter to half the globe")
+	var summit := t.elevation(43000,274557.8,113000)
+	check(summit>3000 and summit<=4000,"Northeast mountain range (%.1f m)" % summit)
 	check(stable and agree,"Terrain deterministic across instances")
 	var flat := t.elevation(0,R,0)==0.0
 	for k in 16:

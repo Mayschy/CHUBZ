@@ -18,7 +18,7 @@ const W := 4096
 const H := 2048
 const S := 1024          # one polar cap is S x S
 const CAP := 0.56        # radians of colatitude covered by a cap (32 degrees)
-const VERSION := 4
+const VERSION := 5
 
 static var texture: Texture2D
 static var poles: Texture2D
@@ -37,7 +37,7 @@ var queue: Array = []
 static func key() -> String:
 	var t := Terrain.main()
 	var raw := "%d_%d_%d_%d_%d_%d_%d_%.3f_%.0f_%.0f_%.0f" % [VERSION,t.hills.seed,t.ridges.seed,t.basins.seed,W,H,S,CAP,Terrain.RADIUS,Terrain.TOP,Terrain.SEA*10]
-	return raw.md5_text().substr(0,10)
+	return (raw+"_"+str(t.continents.seed)).md5_text().substr(0,10)
 
 
 static func shipped_path(id: String) -> String:
@@ -206,7 +206,9 @@ static func paint(e: float) -> Color:
 	c = c.lerp(Color("#8d9150"),smoothstep(300,440,e))
 	c = c.lerp(Color("#97754d"),smoothstep(440,600,e))
 	c = c.lerp(Color("#857467"),smoothstep(620,800,e))
-	return c.lerp(Color("#f5f8fb"),smoothstep(840,930,e))
+	c = c.lerp(Color("#665b54"),smoothstep(820,1540,e))
+	c = c.lerp(Color("#9eabb3"),smoothstep(1540,2260,e))
+	return c.lerp(Color("#f5f8fb"),smoothstep(2260,2680,e))
 
 
 func _colour_row(j: int) -> void:

@@ -663,11 +663,11 @@ func _paint_legend(c: CanvasItem) -> void:
 	var lake := .14
 	for i in steps:
 		var f := float(i)/(steps-1)
-		var e := lerpf(-40,Terrain.SEA,f/lake) if f<lake else lerpf(0,1000,(f-lake)/(1-lake))
+		var e := lerpf(-40,Terrain.SEA,f/lake) if f<lake else lerpf(0,Terrain.TOP,(f-lake)/(1-lake))
 		c.draw_rect(Rect2(bar.position.x+bar.size.x*i/steps,bar.position.y,bar.size.x/steps+1,bar.size.y),GlobeBake.paint(e))
 	c.draw_rect(bar,Color(0,0,0,.5),false,1)
 	var face := SetDressing.font("caps")
-	var marks := [["LAKES",lake*.5],["0",lake],["500 m",lake+(1-lake)*.5],["1 km",1.0]]
+	var marks := [["SEA",lake*.5],["0",lake],["2 km",lake+(1-lake)*.5],["4 km",1.0]]
 	for m in marks:
 		var x: float = bar.position.x+bar.size.x*m[1]
 		c.draw_line(Vector2(x,bar.end.y),Vector2(x,bar.end.y+4),ICE,1)

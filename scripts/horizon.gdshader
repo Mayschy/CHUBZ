@@ -5,6 +5,8 @@ uniform vec3 cloud : source_color;
 uniform vec3 solar;
 uniform float night;
 uniform sampler2D weather : repeat_enable, filter_linear_mipmap;
+uniform sampler2D planet_map : source_color, repeat_enable, filter_linear_mipmap;
+uniform bool map_ready = false;
 
 uniform float space = 0.;
 uniform vec3 observer = vec3(0.);
@@ -23,6 +25,11 @@ vec3 globe(vec3 n, float light){
 	land = mix(land,vec3(.45,.37,.25),smoothstep(.62,.73,field));
 	float cap = smoothstep(.73,.82,field+.1*abs(n.z));
 	vec3 ground = mix(mix(sea,land,smoothstep(.494,.5,field)),vec3(.93),cap);
+	if(map_ready){
+		vec2 chart = vec2(atan(n.x,n.y)/TAU+.5,.5-asin(clamp(n.z,-1.,1.))/PI);
+		chart.y = clamp(chart.y,.001,.999);
+		ground = textureLod(planet_map,chart,0.).rgb;
+	}
 	float vapor = terrain(n*2.7+vec3(.1,0.,0.))+.23*terrain(n*12.);
 	ground = mix(ground,vec3(.82),smoothstep(.65,.93,vapor)*smoothstep(1.009,1.04,length(observer)));
 	return ground*(.019+1.42*light);

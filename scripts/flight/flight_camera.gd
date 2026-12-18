@@ -2,6 +2,7 @@ extends Node
 ## FlightCamera coordinates framing, mouse orbit and the camera-dependent sky.
 
 var flight: FlightSession
+var globe_ready := false
 
 
 func follow(weight: float) -> void:
@@ -52,6 +53,12 @@ func update_sky() -> void:
 	var eye := get_viewport().get_camera_3d()
 	flight.relief.follow(eye.global_position if eye else flight.camera.global_position)
 	if flight.site and "sky_mat" in flight.site:
+		if not globe_ready and DisplayServer.get_name()!="headless":
+			var globe := preload("res://scripts/fx/globe_bake.gd").poll()
+			if globe:
+				flight.site.sky_mat.set_shader_parameter("planet_map",globe)
+				flight.site.sky_mat.set_shader_parameter("map_ready",true)
+				globe_ready = true
 		var observer := flight.world.radial(flight.camera.position)/flight.world.radius
 		var altitude := maxf(0,flight.world.altitude(flight.camera.position))
 		var blend := smoothstep(0,flight.world.top,altitude)

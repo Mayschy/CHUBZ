@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cprrfgwhwky38"
-path="res://.godot/imported/chubterra_globe_d494bd0cb8.webp-c3205de59b547b62416ea8e0c874f759.ctex"
+path="res://.godot/imported/chubterra_globe_b32c02d8ea.webp-3a49526f7492d41e2d8fcdcdf2f75aba.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/map/chubterra_globe_d494bd0cb8.webp"
-dest_files=["res://.godot/imported/chubterra_globe_d494bd0cb8.webp-c3205de59b547b62416ea8e0c874f759.ctex"]
+source_file="res://assets/map/chubterra_globe_b32c02d8ea.webp"
+dest_files=["res://.godot/imported/chubterra_globe_b32c02d8ea.webp-3a49526f7492d41e2d8fcdcdf2f75aba.ctex"]
 
 [params]
 

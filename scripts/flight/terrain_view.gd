@@ -258,14 +258,17 @@ func _level(a: PackedFloat64Array, f: Basis, level: int, wanted: Dictionary, fin
 
 
 func _water(a: PackedFloat64Array, f: Basis, uv: Vector2) -> Array:
-	var rings := 30
-	var segments := 48
+	# Ocean floors are 34 m down. Keep the sag of a triangle on the
+	# curved planet below that depth even at the edge of the clipmap.
+	var rings := 47
+	var segments := 144
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var radial := Vector3(a[0],a[1],a[2])/R
+	var dist := 0.0
 	for r in rings+1:
-		var dist := 0.0 if r==0 else 12.0*pow(1.39,r-1)
+		if r>0: dist += clampf(dist*.39,12.0,5400.0)
 		for s in (1 if r==0 else segments):
 			var angle := TAU*s/segments
 			var u := uv.x+cos(angle)*dist
