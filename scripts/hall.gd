@@ -84,6 +84,8 @@ var tests: bool = false
 var hanging: bool = false
 ## Online play only (scripts/net/hall_net.gd); null in Solo.
 var net: Node = null
+## v18 cargo: crates, the cargo corner and the G-01 doors and beams (scripts/cargo/cargo_yard.gd).
+var cargo: Node = null
 
 var grip := preload("res://scripts/hall_grip.gd").new()
 var crane := preload("res://scripts/hall_crane.gd").new()
@@ -147,6 +149,9 @@ func _ready() -> void:
 	build_hud()
 	console_panel.build_console_ui()
 	add_child(orders)
+	cargo = preload("res://scripts/cargo/cargo_yard.gd").new()
+	cargo.hall = self
+	add_child(cargo)
 	capture()
 	if Session.online():
 		net = preload("res://scripts/net/hall_net.gd").new()

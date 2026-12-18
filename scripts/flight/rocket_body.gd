@@ -268,7 +268,7 @@ func _update_mass() -> void:
 	for i in stack.parts.size():
 		var part := stack.parts[i]
 		var propellant: float = stack.entries[i].remaining if priority else part.propellant*fraction
-		moment += stack.positions[i]*(part.dry_mass+propellant)
+		moment += stack.positions[i]*(part.dry_mass+stack.load_of(i)+propellant)
 	center_of_mass = moment/mass
 
 

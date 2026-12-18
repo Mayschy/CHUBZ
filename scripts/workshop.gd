@@ -11,6 +11,7 @@ const CATALOG = {
 	"lamp":preload("res://data/parts/lamp.tres"),
 	"engine":RocketStack.ENGINE,"tank":RocketStack.TANK,"capsule":RocketStack.CAPSULE,
 	"passenger":RocketStack.PASSENGER,
+	"cargo":preload("res://data/parts/cargo.tres"),
 	"heavy":preload("res://data/parts/heavy.tres"),
 	"wide":preload("res://data/parts/wide.tres"),
 	"adapter":preload("res://data/parts/adapter.tres"),
@@ -181,6 +182,8 @@ func encode() -> String:
 	if flips: result.flipped = flips
 	if layout.any(func(row): return row.get("bottom_first",false)):
 		result.bottom_first = true
+	var cargo := Cargo.encode_rows(layout)
+	if cargo: result.cargo = cargo
 	return JSON.stringify(result,"",true,true)
 
 
@@ -227,6 +230,8 @@ func decode(raw: String) -> bool:
 			if float(entry.uid) in data.flipped: entry.flipped = true
 	if not legacy and data.get("bottom_first")==true:
 		for row in parsed: row.bottom_first = true
+	if not legacy and data.has("cargo") and not Cargo.decode_rows(data.cargo,parsed):
+		return false
 	layout = parsed
 	stages = count
 	return true

@@ -42,8 +42,14 @@ var forced_run: bool = false
 ## `puppet`: a client-side body placed by host state, never simulated locally.
 var remote: bool = false
 var puppet: bool = false
+<<<<<<< HEAD
 ## v18 jetpack: scripts/flight/jetpack.gd, attached outside the rocket only.
 var jetpack: Node3D = null
+=======
+# v18 cargo: a carried crate slows the walk and holds both gloves (scripts/cargo/cargo_yard.gd).
+var carry_slow: float = 1.0
+var cargo_hands: Array = []
+>>>>>>> v18/cargo-game
 
 
 func _ready() -> void:
@@ -142,6 +148,7 @@ func _process(dt: float) -> void:
 		step = clampf(speed*.35,.25,1.0)
 	phase = fmod(phase+dt*(6+speed*1.12),TAU)
 	var pulling: bool = hall_mode and grip.pulling()
+	var hugging := cargo_hands.size()==2   # v18 cargo
 	var weight := 1-exp(-14*dt)
 	var bounce := absf(sin(phase))*step*.065
 	var joy := float(emotion==3)*absf(sin(mood_time*6))
@@ -164,8 +171,8 @@ func _process(dt: float) -> void:
 		var elbow: Node3D = elbows[i]
 		var pose := Basis.from_euler(Vector3(swing,0,side*(.18+joy*1.35)))
 		elbow.visible = false
-		if pulling:
-			var tip := suit.to_local(grip.hand_point(i))
+		if pulling or hugging:
+			var tip := suit.to_local(cargo_hands[i] if hugging else grip.hand_point(i))
 			var reach := tip-arm.position
 			if reach.length()>.55:
 				var joint := arm.position+reach*.37+Vector3(side*.22,-.29,0)
@@ -306,7 +313,7 @@ func _move(delta: float, level: Basis) -> void:
 		ladder_cooldown = .28
 		if jump: velocity = level.transposed()*global_basis.z*3.0+Vector3.UP*JUMP*unit
 	var run := active and Input.is_physical_key_pressed(KEY_SHIFT) or remote and forced_run
-	var wish := (transform.basis * Vector3(d.x,0,d.y)) * (RUN if run else WALK)
+	var wish := (transform.basis * Vector3(d.x,0,d.y)) * (RUN if run else WALK) * carry_slow   # v18 cargo
 	var flat := Vector2(velocity.x,velocity.z)
 	var goal := Vector2(wish.x,wish.z)
 	if swimming:

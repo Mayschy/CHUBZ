@@ -27,8 +27,7 @@ func build():
 		light.light_color = Color(setting[3])
 		viewport.add_child(light)
 	var workshop = root.get_node("Workshop")
-	var ids: Array = workshop.CATALOG.keys()
-	ids.sort()
+	var ids: Array = load("res://scripts/hall_orders.gd").sheet_order()
 	for i in ids.size():
 		var model: Node3D = workshop.CATALOG[ids[i]].model.instantiate()
 		viewport.add_child(model)

@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="CargoPart" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/cargo/cargo_part.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"cargo"
+title = "G-01 Cargo Bay"
+height = 1.7
+radius = 0.69
+dry_mass = 260.0
+propellant = 0.0
+thrust = 0.0
+specific_impulse = 0.0
