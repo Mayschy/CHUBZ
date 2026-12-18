@@ -440,11 +440,12 @@ func _paint_recovery(c: Control) -> void:
 		["CUT", SetDressing.LAMP_RED, s=="Cut" or (s=="Damaged" and _blink())],
 	]
 	SetDressing.engrave(c,Vector2(18,y+6),"PARACHUTE",15,ICE)
-	for i in lamps.size():
-		var l: Array = lamps[i]
-		_lamp(c,Vector2(160+i*66,y),l[0],l[1],l[2] and has)
-	if not has:
-		c.draw_string(SetDressing.font("caps"),Vector2(126,y+44),"NO CHUTE FITTED",HORIZONTAL_ALIGNMENT_CENTER,264,14,Color(SetDressing.LAMP_AMBER,.8))
+	if has:
+		for i in lamps.size():
+			var l: Array = lamps[i]
+			_lamp(c,Vector2(160+i*66,y),l[0],l[1],l[2])
+	else:
+		c.draw_string(SetDressing.font("caps"),Vector2(132,y+6),"NOT FITTED",HORIZONTAL_ALIGNMENT_RIGHT,250,15,SetDressing.LAMP_AMBER)
 	var heat := Rect2(16,68,c.size.x-32,66)
 	_window(c,heat,"HULL TEMP","ABLATOR %d%%" % (b.shield_left*100) if b.has_shield else "")
 	_readout(c,Vector2(heat.end.x-12,heat.position.y+26),"%d"%roundi(b.heat),30,"°C",LCD,4)
