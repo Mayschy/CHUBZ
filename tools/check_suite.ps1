@@ -66,7 +66,7 @@ function Invoke-ChubzSuite {
             Invoke-ChubzCheck stages 60 'Failures 0'
             Invoke-ChubzCheck world 60 '^PASS radial coordinates'
             Invoke-ChubzCheck controls 60 '^PASS Rebase in flight'
-            foreach ($name in 'boarding','landing','chute','hall','seats','passenger','touchdown','gimbal','booster','aero','jetpack','cargo') {
+            foreach ($name in 'boarding','landing','chute','hall','seats','passenger','touchdown','gimbal','booster','aero','jetpack','cargo','hangar') {
                 Invoke-ChubzCheck $name 60 'Failures: 0'
             }
         }
