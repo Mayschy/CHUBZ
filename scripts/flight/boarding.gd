@@ -12,6 +12,7 @@ const REPACK_REACH := 3.0
 const DECK_LOW := .085
 ## v19: the deck rises this far above the top hatch (nose, chute, tall cargo).
 const LIFT_EXTRA := 3.0
+var top_stop: bool = false            # held E stopped at the top hatch
 const PLAYER = preload("res://scripts/hall_player.gd")
 const Seats = preload("res://scripts/flight/seats.gd")
 const Jetpack = preload("res://scripts/flight/jetpack.gd")   # v18 jetpack
@@ -374,13 +375,19 @@ func _drive_deck(motion: float, dt: float, docked: bool, parked: int, riding: bo
 	detent = maxf(0,detent-dt) if motion!=0 else 0.0
 	if detent>0: motion = 0.
 	var next := clampf(deck_height+motion*dt*LIFT_SPEED,DECK_LOW,top())
+	if motion<=0: top_stop = false
 	if parked>=0 and levels.has(parked) and motion==0: next = levels[parked]
 	elif docked and motion==0: next = high
+	elif docked and top_stop: next = high
+	elif motion>0 and deck_height<high-.001 and next>=high:
+		# v19: riding up, the deck stops at the top hatch; let go of E and
+		# press it again to climb the last LIFT_EXTRA metres.
+		next = high
+		top_stop = true
 	else:
-		# v19: every hatch, the top one too, is a short stop on the way past it.
 		for uid in levels:
 			var level: float = levels[uid]
-			if motion!=0 and (deck_height-level)*(next-level)<0:
+			if level<high and motion!=0 and (deck_height-level)*(next-level)<0:
 				next = level
 				detent = .5
 	_move_deck(next,riding)
