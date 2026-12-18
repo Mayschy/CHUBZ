@@ -20,7 +20,8 @@ func shot(title: String) -> void:
 		await RenderingServer.frame_post_draw
 		var img := get_viewport().get_texture().get_image()
 		img.resize(1280,720,Image.INTERPOLATE_LANCZOS)
-		img.save_png("res://docs/renders/v005/"+title+".png")
+		DirAccess.make_dir_recursive_absolute("user://shots")
+		img.save_png("user://shots/"+title+".png")
 
 
 func key(code: Key) -> void:

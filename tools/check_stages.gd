@@ -117,7 +117,8 @@ func run() -> void:
 		await RenderingServer.frame_post_draw
 		var image := root.get_texture().get_image()
 		image.resize(1280,720,Image.INTERPOLATE_LANCZOS)
-		image.save_png("res://docs/renders/v004/heating.png")
+		DirAccess.make_dir_recursive_absolute("user://shots")
+		image.save_png("user://shots/heating.png")
 	var protected := simulate(1000,Vector3.UP,false)
 	var exposed := simulate(1000,Vector3.DOWN,false)
 	check(protected<exposed*.25,"Oriented shield protection")

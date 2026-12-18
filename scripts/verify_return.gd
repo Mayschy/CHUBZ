@@ -15,7 +15,8 @@ func capture(title: String) -> void:
 		await RenderingServer.frame_post_draw
 		var image := get_viewport().get_texture().get_image()
 		image.resize(1280,720,Image.INTERPOLATE_LANCZOS)
-		image.save_png("res://docs/renders/v005/"+title+".png")
+		DirAccess.make_dir_recursive_absolute("user://shots")
+		image.save_png("user://shots/"+title+".png")
 
 
 func ticks(count: int) -> void:
