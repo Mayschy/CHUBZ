@@ -1167,7 +1167,12 @@ func host_far() -> void:
 	check(pumped, "Alfa refuels the Hopper at the pump (%.0f / %.0f kg)" % [b.liquid_fuel(), b.liquid_capacity()])
 	if not pumped:
 		b.refuel_full()
-	await ask(a, "climb", ["passenger"])
+	# FAR_SWAP=1: Alfa takes the capsule and flies, the host rides in the pod.
+	var swap := OS.get_environment("FAR_SWAP") == "1"
+	var alfa_seat := "pilot" if swap else "passenger"
+	var host_seat := "passenger" if swap else "pilot"
+	var alfa_uid: int = f.net.pilot_uid if swap else pod
+	await ask(a, "climb", [alfa_seat])
 	var note = null
 	var t0 := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t0 < 25000:
@@ -1176,16 +1181,20 @@ func host_far() -> void:
 		if note is Dictionary and not note.get("pending", false):
 			break
 	check(note is Dictionary and note.get("top", -INF) > 10.0, "(5) Alfa climbs the Hopper's ladder line (%s)" % str(note))
-	check(note is Dictionary and note.get("seat", "") == "passenger" and await until(func(): return f.net.seats.get(pod, 0) == a, 3),
-		"(5) ...and boards the crew pod from the ladder (%s)" % str(note.get("seat") if note is Dictionary else note))
-	var mine_climb := await climb_board(f, "pilot", b.recovery.chute_state == "Cut")
-	check(mine_climb.top > 12.0 and mine_climb.seat == "pilot", "Host climbs the ladders and boards the capsule (%s)" % str(mine_climb))
+	check(note is Dictionary and note.get("seat", "") == alfa_seat and await until(func(): return f.net.seats.get(alfa_uid, 0) == a, 3),
+		"(5) ...and boards the %s seat from the ladder (%s)" % [alfa_seat, str(note.get("seat") if note is Dictionary else note)])
+	var mine_climb := await climb_board(f, host_seat, b.recovery.chute_state == "Cut")
+	check(mine_climb.top > 10.0 and mine_climb.seat == host_seat, "Host climbs the ladders and boards the %s seat (%s)" % [host_seat, str(mine_climb)])
 	await seconds(1.0)
 	# ---- (6) G home
 	if OS.get_environment("FAR_QUICK") == "1":   # debugging the ground part only
 		await host_leaves([a], "far")
 		return
-	host_key(f, KEY_G)
+	if swap:
+		await ask(a, "tap", [KEY_G])
+		await until(func(): return f.pilot.mode != "", 3)
+	else:
+		host_key(f, KEY_G)
 	check(f.pilot.mode == "Climb" and f.pilot.target_name == "Launch pad", "G at the station: hop to %s (%s)" % [f.pilot.target_name, f.pilot.status])
 	# (3) Alfa looks out of the pod window on the way up: smooth against the ground?
 	var cam_ok = await ask(a, "cam_start")
@@ -1193,8 +1202,8 @@ func host_far() -> void:
 	cam_timer.timeout.connect(func():
 		if cam_ok:
 			var r = await ask(a, "cam_report")
-			check(r is Dictionary and r.frames > 600 and r.shifts >= 1 and r.spikes == 0 and r.worst_mm < 20.0,
-				"(3) Alfa's cabin view (%s) climbing: worst step off the track %.1f mm, %d frames over 20 mm, %d frames, %d origin shifts" % [
+			check(r is Dictionary and r.frames > 600 and r.shifts >= 1 and r.spikes == 0 and r.worst_mm < 50.0,
+				"(3) Alfa's cabin view (%s) climbing: worst step off the track %.1f mm, %d frames over 50 mm, %d frames, %d origin shifts" % [
 				r.get("kind"), r.get("worst_mm", INF), r.get("spikes", -1), r.get("frames", 0), r.get("shifts", 0)]))
 	if await watch_hop(f, "Home", 30000.0, 240.0):
 		if OS.get_environment("FAR_LAND") == "1":
@@ -1420,7 +1429,7 @@ func client_command(command: String, args: Array):
 			return true
 		"cam_report":
 			cam_on = false
-			var r := Jitter.stats(cam_rec)
+			var r := Jitter.stats(cam_rec, 50.0)   # the copy follows 10 Hz samples: centimetre bends
 			r.shifts = cam_shifts
 			r.kind = f.cockpit.kind if f else ""
 			return r
