@@ -28,6 +28,7 @@ var beams: Array = []                 # per slot {node, shell, core, glow, light
 var shown: Array = [null, null]       # per slot [kind, Node3D] in the beam
 var transfer: Array = [{}, {}]        # per slot {t, inward, from (global), kind, toward (Node3D)}
 var clock: float = randf() * 10.0
+var _posed := false                   # doors posed once (later only while `open` moves)
 
 
 func _ready() -> void:
@@ -134,10 +135,13 @@ func _sound(inward: bool) -> void:
 func _process(delta: float) -> void:
 	clock += delta
 	var target := 1.0 if want_open else 0.0
+	var was := open
 	open = move_toward(open, target, delta / OPEN_TIME)
-	var swing := smoothstep(0.0, 1.0, open)
-	for door in doors:
-		door[0].basis = Basis(Vector3.UP, door[2] * swing) * door[1]
+	if open != was or not _posed:
+		_posed = true
+		var swing := smoothstep(0.0, 1.0, open)
+		for door in doors:
+			door[0].basis = Basis(Vector3.UP, door[2] * swing) * door[1]
 	var list := contents()
 	for i in Cargo.SLOTS:
 		var info: Dictionary = transfer[i]
@@ -222,6 +226,7 @@ func _build_beam(i: int) -> Dictionary:
 	light.light_color = Color("#5ff5dc")
 	light.shadow_enabled = false
 	light.light_energy = 0.0
+	light.visible = false              # _drive_beam skips dark beams: start dark
 	add_child(light)
 	light.position = slots[i] + Vector3(0, 0, .1)
 	var motes := GPUParticles3D.new()
@@ -290,6 +295,8 @@ func _drive_beam(i: int, aim: Vector3, strength: float, outward: bool) -> void:
 	var beam: Dictionary = beams[i]
 	var node: Node3D = beam.node
 	var on := strength > .01
+	if not on and not node.visible:
+		return                        # already dark: nothing to update
 	node.visible = on
 	var light: OmniLight3D = beam.light
 	var k := scale_factor()
