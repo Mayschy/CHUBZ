@@ -26,7 +26,7 @@ const GRASS_SHARE := [1.0,0.0,0.0,.4]
 ## Flower spot colours (white petals times this), one per grass cell.
 const PETALS := [Color("#ffffff"),Color("#ffe066"),Color("#ff9cc6"),Color("#a9c2ff"),Color("#d7a8ff"),Color("#ffffff")]
 ## The near grass layer adds objects, so it stays out of the locked zone.
-const GRASS_IN_LOCKED := false
+const GRASS_IN_LOCKED := true
 
 const World = preload("res://scripts/flight/world.gd")
 var site: Node
