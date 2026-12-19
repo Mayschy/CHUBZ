@@ -904,11 +904,15 @@ func _client_tick(delta: float) -> void:
 	# a frame; the copy then moved by uneven steps that the engine interpolated
 	# as even ones (the guest's cabin view shook). Drift toward the wall clock
 	# is corrected gently; a big gap (hitch, first packet) snaps.
-	var wall := game_clock - offset - DELAY
-	if not is_finite(shown) or absf(wall - shown) > .25:
+	# v22 warp: DELAY is real time; packets come no closer in real time under
+	# warp, so in game seconds the cushion grows with the warp (0.4 s at x4).
+	# A warp change moves this target by up to 0.3 s: glide there, snap only
+	# after a real hitch.
+	var wall := game_clock - offset - DELAY * maxf(1.0, Engine.time_scale)
+	if not is_finite(shown) or absf(wall - shown) > 1.0:
 		shown = wall
 	else:
-		shown += delta + (wall - shown) * .05
+		shown += delta + (wall - shown) * .02   # v22: gentler, packet jitter bent the path
 	while not events.is_empty() and events[0][0] <= shown:
 		var item: Array = events.pop_front()
 		_apply_event(item[1], item[2], item[0])

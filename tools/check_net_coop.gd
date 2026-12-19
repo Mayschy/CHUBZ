@@ -24,6 +24,9 @@ extends "res://tools/check_net_flight.gd"
 ##           the station, Alfa holds E at the pump and the host's tanks fill,
 ##           both see the progress; Alfa unloads L + S onto the pad, the
 ##           contract completes on the host and the banner shows at Alfa.
+##   warp    host + Alfa (v22): x2 / x4 warp by vote - refused with Alfa outside,
+##           Y, N, timeout, agreeing with ., Alfa's , stops, staging stops both,
+##           Alfa's copy of the Hopper smooth under x4.
 ##   far     host + Alfa (v22): Hopper on Kettle Flats (FAR_OUT=1: flown there
 ##           on the hop autopilot), no mission plate, Esc / F4 ways home only at
 ##           the host, Alfa steps out (held F) beside the pod, refuels at the
@@ -79,6 +82,7 @@ func run() -> void:
 			"hop": await host_hop()
 			"supply": await host_supply()
 			"far": await host_far()
+			"warp": await host_warp()
 		finish()
 	else:
 		await client_loop()
@@ -1222,6 +1226,164 @@ func host_far() -> void:
 	Contracts.reset()
 
 
+# ---------------------------------------------------------------- scenario: warp (v22)
+
+
+## A warp key on the host's Warp node, as a player would press it.
+func host_warp_key(f, code: Key) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = code
+	e.keycode = code
+	e.pressed = true
+	f.warp._unhandled_key_input(e)
+
+
+## This machine's warp as the player sees it (host and clients).
+func warp_view(f) -> Dictionary:
+	f.warp._process(0.0)   # the HUD from the state just received, not one frame late
+	var hands := {}
+	var panel = f.flight_hud.crew_panel
+	for peer in session.players:
+		var view = panel.portrait(peer)
+		hands[peer] = view.hand_up if view else null
+	return {"factor": f.warp.factor, "scale": Engine.time_scale, "ticks": Engine.physics_ticks_per_second,
+		"plate": f.warp.plate.visible, "text": f.warp.plate_text.text if f.warp.plate.visible else "",
+		"note": f.warp.line.text if f.warp.line.visible else "", "badge": f.warp.badge.text if f.warp.badge.visible else "",
+		"hands": hands, "chip": f.warp.plate.get_global_rect().intersects(f.station.chip.get_global_rect()) and f.station.chip.is_visible_in_tree()}
+
+
+## Waits until Alfa's warp view satisfies `test` (Callable(view) -> bool), up to `limit` s.
+func alfa_warp(a: int, test: Callable, limit := 4.0) -> Variant:
+	var t0 := Time.get_ticks_msec()
+	var v = null
+	while Time.get_ticks_msec() - t0 < limit * 1000:
+		v = await ask(a, "warp")
+		if v is Dictionary and test.call(v):
+			return v
+		await seconds(.2)
+	return v
+
+
+## v22 (owner): x2 / x4 warp in flight; online by vote. Host pilot + Alfa in
+## the pod: no warp while Alfa is outside; the host proposes, Alfa agrees (Y);
+## Alfa proposes, the host declines (N); a vote runs out; agreeing with . ;
+## Alfa's , stops at once; staging stops it for both; Alfa's copy of the
+## Hopper glides under x4.
+func host_warp() -> void:
+	session.nick = "Hosty"
+	Contracts.reset()
+	check(workshop.decode(FileAccess.get_file_as_string("res://data/hopper.json")), "Hopper design loads")
+	check(session.host(port) == OK, "Host opens UDP %d" % port)
+	session.start()
+	await until(func(): return hall() != null and hall().net != null, 30)
+	await until(func(): return session.players.size() == 2, 60)
+	var a := peer_named("Alfa")
+	if not check(a != 0, "Alfa joined"):
+		return
+	await until(func(): return hall().net.ready_peers.has(a), 30)
+	await seconds(1.0)
+	nav.go(nav.PAD)
+	await until(func(): return flight() != null, 20)
+	var f = flight()
+	if not check(f != null and await wait_flight([a]), "Host and Alfa on the Hopper pad"):
+		return
+	await until(func(): return f.net.ready_peers.has(a), 10)
+	await seconds(1.5)
+	# ---- Alfa stays on the pad: no warp with somebody outside
+	await ask(a, "disembark")
+	await until(func(): return f.net.outside_of.get(a, false), 5)
+	host_key(f, KEY_G)
+	await until(func(): return f.ground.agl(f.rocket.position) > 80.0, 30)
+	host_warp_key(f, KEY_PERIOD)
+	await seconds(.5)
+	var v = await ask(a, "warp")
+	check(f.warp.factor == 1 and f.warp.proposal.is_empty() and f.warp.reason.contains("everybody inside") and v is Dictionary and v.factor == 1 and v.note.contains("everybody inside"),
+		"Alfa left on the pad: no warp, both read why (%s / %s)" % [f.warp.reason, str(v.get("note") if v is Dictionary else v)])
+	# ---- a fresh pad, both seated, G
+	var old_id: int = f.get_instance_id()
+	f.relaunch()
+	await until(func(): return flight() != null and flight().get_instance_id() != old_id and flight().net != null, 20)
+	f = flight()
+	check(await wait_flight([a], 30), "Relaunch: both on a fresh Hopper pad")
+	await until(func(): return f.net.ready_peers.has(a), 15)
+	await seconds(1.5)
+	check(Engine.time_scale == 1.0, "Relaunch: x1")
+	host_key(f, KEY_G)
+	await until(func(): return f.ground.agl(f.rocket.position) > 120.0, 40)
+	# ---- host proposes x2, Alfa agrees with Y
+	host_warp_key(f, KEY_PERIOD)
+	v = await alfa_warp(a, func(w): return w.plate)
+	var mine := warp_view(f)
+	check(v is Dictionary and v.plate and v.text.contains("×2") and v.text.contains("Hosty") and v.text.contains("Y agree"),
+		"Alfa: the plate (%s)" % str(v.get("text") if v is Dictionary else v))
+	check(v is Dictionary and not v.chip, "Alfa: the plate leaves the objective line free")
+	check(v is Dictionary and v.factor == 1 and mine.factor == 1, "No warp before Alfa answers")
+	check(v is Dictionary and v.hands.get(1) == true and v.hands.get(a) == false and mine.hands.get(1) == true and mine.hands.get(a) == false,
+		"Hands: Hosty's up, Alfa's down, on both screens (%s / %s)" % [str(v.get("hands") if v is Dictionary else v), str(mine.hands)])
+	await ask(a, "tap", [KEY_Y])
+	v = await alfa_warp(a, func(w): return w.factor == 2)
+	check(f.warp.factor == 2 and Engine.time_scale == 2.0 and Engine.physics_ticks_per_second == 120 and v is Dictionary and v.factor == 2 and v.scale == 2.0 and v.ticks == 120 and not v.plate,
+		"Y: x2 on both machines (%s)" % str(v).left(160))
+	mine = warp_view(f)
+	check(mine.badge.contains("×2") and v.badge.contains("×2") and not mine.hands.values().has(true), "WARP ×2 on both HUDs, hands down")
+	# ---- Alfa proposes x4, the host declines with N
+	await ask(a, "tap", [KEY_PERIOD])
+	await until(func(): return not f.warp.proposal.is_empty(), 3)
+	mine = warp_view(f)
+	check(mine.plate and mine.text.contains("×4") and mine.text.contains("Alfa") and mine.hands.get(a) == true, "Host: Alfa proposes ×4, Alfa's hand up (%s)" % mine.text)
+	host_warp_key(f, KEY_N)
+	v = await alfa_warp(a, func(w): return not w.plate and w.note.contains("declined"))
+	check(f.warp.factor == 2 and v is Dictionary and v.factor == 2 and v.note.contains("declined"), "N: still x2, Alfa reads '%s' (host %s, Alfa %s)" % [str(v.get("note") if v is Dictionary else v), str(warp_view(f)).left(200), str(v).left(200)])
+	# ---- nobody answers: the vote runs out after 10 s
+	await ask(a, "tap", [KEY_PERIOD])
+	await until(func(): return not f.warp.proposal.is_empty(), 3)
+	var gone := await until(func(): return f.warp.proposal.is_empty(), 12)
+	v = await alfa_warp(a, func(w): return not w.plate and w.note.contains("ran out"))
+	check(gone and f.warp.factor == 2 and f.warp.reason.contains("ran out") and v is Dictionary and not v.plate, "No answer in 10 s: the vote runs out (%s)" % f.warp.reason)
+	# ---- the host proposes x4, Alfa agrees with .
+	host_warp_key(f, KEY_PERIOD)
+	await alfa_warp(a, func(w): return w.plate)
+	await ask(a, "tap", [KEY_PERIOD])
+	v = await alfa_warp(a, func(w): return w.factor == 4)
+	check(f.warp.factor == 4 and Engine.physics_ticks_per_second == 240 and v is Dictionary and v.factor == 4 and v.ticks == 240, "Alfa agrees with . : x4 on both")
+	check(f.pilot.mode == "Climb" and absf(f.get_physics_process_delta_time() - 1.0 / 60.0) < 1e-6, "The hop autopilot keeps climbing, step 1/60 s (%s)" % f.pilot.mode)
+	# ---- Alfa's copy of the Hopper under x4, seen from the pod window
+	var cam_ok = await ask(a, "cam_start")
+	await seconds(6.0)
+	var r = await ask(a, "cam_report")
+	print("[host] Alfa's x4 window: %s" % str(r))
+	# Per frame the view moves 4x as far as at x1 while the copy still bends at
+	# every 20 Hz state sample, so the same smoothness reads ~4x the x1 figure
+	# (x1: < 20 mm). Before the v22 warp clock: rms 849 mm, worst 4.4 m.
+	check(cam_ok and r is Dictionary and r.frames > 300 and r.rms_mm < 30.0 and r.worst_mm < 200.0 and r.ticks >= int(r.game * 60.0) - 2,
+		"Alfa's cabin view under x4: rms %.1f mm, worst step off the track %.1f mm, %d frames, %d ticks for %.1f game s" % [r.get("rms_mm", INF), r.get("worst_mm", INF), r.get("frames", 0), r.get("ticks", 0), r.get("game", 0.0)])
+	# ---- Alfa's , stops it at once
+	await ask(a, "tap", [KEY_COMMA])
+	v = await alfa_warp(a, func(w): return w.factor == 1, 2.0)
+	check(f.warp.factor == 1 and Engine.time_scale == 1.0 and v is Dictionary and v.factor == 1 and v.scale == 1.0 and f.warp.reason.contains("Alfa stopped"),
+		", from Alfa: x1 at once on both (%s)" % f.warp.reason)
+	# ---- automatic stop for both: the chute opens
+	host_warp_key(f, KEY_PERIOD)
+	await alfa_warp(a, func(w): return w.plate)
+	await ask(a, "tap", [KEY_Y])
+	await alfa_warp(a, func(w): return w.factor == 2)
+	# (A chute forced open at this speed shreds before the warp sees it: Solo
+	# check_warp covers the canopy; here the next stage, as if Space was hit.)
+	f.stage += 1
+	v = await alfa_warp(a, func(w): return w.factor == 1 and w.note.contains("staging"))
+	check(f.warp.factor == 1 and Engine.time_scale == 1.0 and v is Dictionary and v.factor == 1 and v.note.contains("staging"),
+		"Staging stops the warp for both, Alfa reads '%s'" % str(v.get("note") if v is Dictionary else v))
+	# Warp again, then the host leaves mid-warp: x1 everywhere (Alfa checks hers in the menu).
+	host_warp_key(f, KEY_PERIOD)
+	await alfa_warp(a, func(w): return w.plate)
+	await ask(a, "tap", [KEY_Y])
+	var again = await alfa_warp(a, func(w): return w.factor == 2)
+	await host_leaves([a], "warp")
+	check(again is Dictionary and again.factor == 2 and Engine.time_scale == 1.0 and Engine.physics_ticks_per_second == 60,
+		"Session ends at x2: the host is back at x1 (%s)" % str(Engine.time_scale))
+	Contracts.reset()
+
+
 # ---------------------------------------------------------------- client
 
 
@@ -1243,6 +1405,7 @@ func client_loop() -> void:
 		check(session.last_message == "The host left the game.", "%s returns to the menu when the host leaves (%s)" % [session.nick, session.last_message])
 	else:
 		check(false, "%s lost the session unexpectedly (%s)" % [session.nick, session.last_message])
+	check(Engine.time_scale == 1.0 and Engine.physics_ticks_per_second == 60, "%s back at x1 after the flight" % session.nick)
 	# Quit only once the menu is in (a threaded load cut off by quit() prints a parse error).
 	await until(func(): return current_scene and current_scene.scene_file_path == nav.MENU and not nav.loading(), 10)
 	finish()
@@ -1256,6 +1419,7 @@ var cam_on := false
 var cam_clock := 0.0
 var cam_shifts := 0
 var cam_origin := Vector3i.ZERO
+var cam_ticks := 0
 
 
 func _late_tick() -> void:
@@ -1424,6 +1588,8 @@ func client_command(command: String, args: Array):
 			return f != null
 		"climb_note":
 			return climb_note
+		"warp":   # v22 warp
+			return warp_view(f) if f else null
 		"hop_status":   # v22 far
 			return String(f.pilot.get("status")) if f else null
 		"cam_start":   # v22 far: cabin view on, every frame sampled (tools/jitter.gd)
@@ -1434,11 +1600,14 @@ func client_command(command: String, args: Array):
 			cam_clock = 0.0
 			cam_shifts = 0
 			cam_origin = f.world.origin
+			cam_ticks = Engine.get_physics_frames()
 			cam_on = true
 			return true
 		"cam_report":
 			cam_on = false
 			var r := Jitter.stats(cam_rec, 50.0)   # the copy follows 10 Hz samples: centimetre bends
+			r.game = cam_clock
+			r.ticks = Engine.get_physics_frames() - cam_ticks
 			r.shifts = cam_shifts
 			r.kind = f.cockpit.kind if f else ""
 			return r

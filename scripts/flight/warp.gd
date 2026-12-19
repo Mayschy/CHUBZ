@@ -55,6 +55,16 @@ func _ready() -> void:
 	stage_seen = flight.stage
 	_build_ui()
 	engine(1)
+	Session.roster_changed.connect(_roster)
+
+
+## Somebody joined or left (or the session ended): back to x1, no vote.
+func _roster() -> void:
+	if not host() or (factor == 1 and proposal.is_empty()):
+		return
+	proposal = {}
+	_switch(1, "WARP STOPPED   the crew changed")
+	_share()
 
 
 func _exit_tree() -> void:
@@ -127,10 +137,12 @@ func _ask(peer: int, kind: String) -> void:
 				return
 			if factor >= STEPS[-1]:
 				_say("Warp is at its top, ×%d" % factor)
+				_share()
 				return
 			var why := blocker()
 			if why != "":
 				_say("No warp: %s" % why)
+				_share()
 				return
 			var to: int = factor * 2
 			if not Session.online():
