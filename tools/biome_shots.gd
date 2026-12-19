@@ -16,13 +16,20 @@ var haze := 1.0          # --haze <k>: scale the game's fog (proposals only)
 var suffix := ""
 
 ## name: [lat, lon, camera [east, north, metres above ground], target [east, north, above ground], fov, time]
+## Fixed shots. Others ("ice_cliffs", "alpine", "volcano", "globe") are found
+## by search in run(): the camera stands on the sunny side of its subject.
+## Aerial shots, as from a hopping rocket: [lat, lon, target east, target
+## north (m), camera distance (m), camera height over the target (m), turn
+## from the sun's bearing (deg), fov, time]. "ice_cliffs", "alpine" and
+## "volcano" find their target (cliff edge, highest summit, biggest cone).
 const SHOTS := {
-	"desert": [19.0,86.0,[-200.0,-3400.0,70.0],[1750.0,-1000.0,40.0],58.0,1],
-	"desert_low": [19.0,86.0,[-3000.0,-4500.0,25.0],[-1500.0,-3000.0,0.0],62.0,1],
-	"snow_cliffs": [70.5,20.0,[2000.0,-1200.0,45.0],[2600.0,1500.0,120.0],60.0,1],
-	"sea_ice": [-64.0,-146.0,[0.0,0.0,25.0],[800.0,1500.0,0.0],62.0,0],
-	"alpine": [40.0,-60.0,[375.0,-2250.0,60.0],[0.0,2500.0,900.0],60.0,1],
-	"volcano": [0.0,0.0,[0.0,0.0,0.0],[0.0,0.0,0.0],56.0,1],
+	"desert": [19.0,86.0,-1800.0,300.0,4200.0,1300.0,75.0,58.0,1],
+	"dunes": [19.0,86.0,-3000.0,1800.0,1500.0,380.0,-70.0,58.0,1],
+	"sea_ice": [58.0,18.0,0.0,0.0,1500.0,520.0,70.0,58.0,1],
+	"ice_cliffs": [70.5,20.0,0.0,0.0,3000.0,850.0,0.0,58.0,1],
+	"alpine": [39.747,-63.905,0.0,0.0,7500.0,900.0,-40.0,58.0,1],
+	"volcano": [0.0,0.0,0.0,0.0,10500.0,700.0,40.0,56.0,1],
+	"globe": [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1],
 }
 
 
@@ -46,7 +53,7 @@ func ticks(n: int) -> void:
 
 func shot(name: String) -> void:
 	for layer in f.find_children("*","CanvasLayer",true,false):
-		layer.visible = false
+		layer.visible = name.begins_with("globe")
 	for k in 4:
 		await process_frame
 	await RenderingServer.frame_post_draw
@@ -75,6 +82,52 @@ func park(p: Vector3) -> void:
 	b.position = scene(at)
 	b.linear_velocity = Vector3.ZERO
 	b.reset_physics_interpolation()
+
+
+## Camera `away` metres from a ground point, on the side the sun shines
+## from, `above` metres over the ground there (and never below the target).
+func sunny(at: Vector3, sun: Vector3, away: float, above: float, lowest := 0.0, turn := 0.0) -> Vector3:
+	var up := at.normalized()
+	var flat := (sun-up*sun.dot(up)).normalized().rotated(up,deg_to_rad(turn))
+	var p := (at+flat*away).normalized()*Terrain.RADIUS
+	return p.normalized()*(Terrain.RADIUS+maxf(maxf(t.elevation_v(p),Terrain.SEA)+above,lowest))
+
+
+## The north ice sheet's edge near a lat/lon: walk north until the ground
+## jumps, stand 1.3 km in front of it on the low side.
+func cliff(lat: float, lon: float) -> Array:
+	var fr := Terrain._frame(lat,lon)
+	for k in 40:
+		var u := -6000.0+k*300.0
+		var prev := INF
+		for i in 120:
+			var v := -6000.0+i*100.0
+			var d: Vector3 = (fr[0]*Terrain.RADIUS+fr[1]*u+fr[2]*v).normalized()*Terrain.RADIUS
+			var e := t.elevation_v(d)
+			if prev!=INF and e-prev>25.0:
+				var foot := spot(lat,lon,u,v-1300.0,35.0)
+				var top := spot(lat,lon,u+250.0,v+700.0,40.0)
+				print("  cliff at %.0f, %.0f m: %.0f m tall" % [u,v,t.elevation_v(top)-t.elevation_v(foot)])
+				return [foot,top]
+			prev = e
+	return [spot(lat,lon,0,-1500,60),spot(lat,lon,0,1500,60)]
+
+
+## The map's globe view (baked sheets), from the pilot's seat.
+func globe() -> void:
+	f.boarding.enter_seat(f.boarding.hatches()[0].uid,"pilot")
+	await ticks(5)
+	cam.current = false
+	f.chart.show()
+	for k in 60:
+		await process_frame
+	await shot("globe")
+	f.chart.flat = true
+	f.chart.refresh()
+	for k in 10:
+		await process_frame
+	await shot("globe_flat")
+	f.chart.hide()
 
 
 func frame(name: String, from: Vector3, to: Vector3, fov: float, time: int) -> void:
@@ -147,20 +200,31 @@ func run() -> void:
 		var s: Array = SHOTS[name]
 		var from: Vector3
 		var to: Vector3
+		if name=="globe":
+			await globe()
+			continue
+		root.get_node("Navigation").set_time(s[8])
+		var sun: Vector3 = f.site.sun.global_basis.z
+		var target: Vector3
+		var turn: float = s[6]
 		if name=="volcano":
-			# The big cone, seen from 24 km south-east across the highland.
-			var v: Array = t.volcanoes[0]
-			var d: Vector3 = v[0]
-			var east: Vector3 = v[3]
-			var north: Vector3 = v[4]
-			var c: Vector3 = (d*Terrain.RADIUS+east*3400.0-north*3400.0).normalized()*Terrain.RADIUS
-			from = c.normalized()*(Terrain.RADIUS+t.elevation_v(c)+120.0)
-			to = d*(Terrain.RADIUS+t.elevation_v(d*Terrain.RADIUS)-150.0)
+			target = t.volcanoes[0][0]*Terrain.RADIUS
+		elif name=="alpine":
+			target = Terrain._frame(s[0],s[1])[0]*Terrain.RADIUS
+		elif name=="ice_cliffs":
+			var pair := cliff(s[0],s[1])
+			target = pair[1]
+			# Look at the wall from the low side, whatever the sun does.
+			var up: Vector3 = target.normalized()
+			var back: Vector3 = (pair[0]-target)
+			back = (back-up*back.dot(up)).normalized()
+			var flat: Vector3 = (sun-up*sun.dot(up)).normalized()
+			turn = rad_to_deg(flat.signed_angle_to(back,up))
 		else:
-			var a: Array = s[2]
-			var b: Array = s[3]
-			from = spot(s[0],s[1],a[0],a[1],a[2])
-			to = spot(s[0],s[1],b[0],b[1],b[2])
+			target = spot(s[0],s[1],s[2],s[3],0.0)
+		var ground := maxf(t.elevation_v(target),Terrain.SEA)
+		to = target.normalized()*(Terrain.RADIUS+ground)
+		from = sunny(to,sun,s[4],0.0,ground+float(s[5]),turn)
 		print(name," camera %.0f m above ground, biome %s" % [from.length()-Terrain.RADIUS-t.elevation_v(from),Terrain.Biome.keys()[t.biome_v(from)]])
-		await frame(name,from,to,s[4],s[5])
+		await frame(name,from,to,s[7],s[8])
 	quit()

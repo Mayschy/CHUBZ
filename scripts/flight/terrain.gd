@@ -374,8 +374,8 @@ func _polar(x: float, y: float, z: float, a: float, t: float, ridge: float, lake
 	if z>0.0:
 		var s := z/RADIUS+.009*mesas.get_noise_3d(x,y,z)+.006*a-.946
 		if s>-.002:
-			var sheet := 300.0+1050.0*smoothstep(0.0,.054,s)+55.0*a
-			e = lerpf(e,maxf(e,sheet),smoothstep(-.002,.0006,s))
+			var sheet := 260.0+1050.0*smoothstep(0.0,.054,s)+55.0*a
+			e = lerpf(e,maxf(e,sheet),smoothstep(-.0005,.0002,s))
 	return e
 
 
@@ -549,7 +549,7 @@ func _shade_temperate(e: float, steep: float, g: float, p: float, dry: float) ->
 		c = c.lerp(rock,clampf(smoothstep(.28,.52,steep)+smoothstep(720,900,e)*.55,0.0,1.0))
 	if e>1900.0:
 		var snow := smoothstep(2200,2620,e+g*150.0+p*120.0)
-		var snow_c := Color("#f1f5f8").lerp(Color("#c9dbeb"),smoothstep(.3,.7,steep))
+		var snow_c := Color("#e6edf3").lerp(Color("#bfd3e6"),smoothstep(.25,.65,steep))
 		c = c.lerp(snow_c,snow*(1.0-smoothstep(.5,.75,steep)))
 	return c
 
@@ -559,11 +559,14 @@ func _shade_polar(e: float, steep: float, g: float, p: float, w: float, dz: floa
 	if e<SEA+.6:
 		c = Color("#6e8a96").lerp(Color("#2b4656"),clampf((SEA-e)/14.0,0,1))
 	elif e<SEA+8.0:
-		# Sea ice and frozen lakes: blue-white floes, whiter pressure ridges.
-		var floe := Color("#bfdcea").lerp(Color("#d9ebf3"),.5+.5*p)
-		c = floe.lerp(Color("#f5f9fb"),smoothstep(SEA+1.2,SEA+4.0,e+g))
+		# Sea ice and frozen lakes: snow-dusted floes, grey-blue young ice by
+		# the pressure ridges, white ridge crests.
+		var floe := Color("#d3e2ec").lerp(Color("#c2d7e6"),.5+.5*p).lerp(Color("#dae7ef"),.3+.3*g)
+		c = floe.lerp(Color("#8fb3c9"),smoothstep(SEA+1.15,SEA+1.6,e)*(1.0-smoothstep(SEA+2.2,SEA+3.2,e)))
+		c = c.lerp(Color("#eef4f8"),smoothstep(SEA+3.0,SEA+5.0,e+g))
 	else:
-		var snow := Color("#e9f0f6").lerp(Color("#d6e4f0"),.5+.5*p).lerp(Color("#f4f8fb"),.3+.3*g)
+		# Not pure white: the filmic tonemapper would burn the shading away.
+		var snow := Color("#dbe6ef").lerp(Color("#c8d9e8"),.5+.5*p).lerp(Color("#e7eef4"),.3+.3*g)
 		# Tundra peeks through at the fringe and on wind-scoured ground.
 		var tundra := Color("#878763").lerp(Color("#76705a"),.5+.5*g)
 		c = tundra.lerp(snow,smoothstep(.42,.75,w+.2*p+.1*g-smoothstep(.3,.5,steep)*.25))
@@ -584,8 +587,8 @@ func _shade_polar(e: float, steep: float, g: float, p: float, w: float, dz: floa
 func _shade_desert(e: float, steep: float, g: float, p: float, x: float, y: float, z: float) -> Color:
 	if e<SEA+.6:
 		return Color("#a99a74").lerp(Color("#3a5652"),clampf((SEA-e)/16.0,0,1))
-	var light := Color("#f0d9a6").lerp(Color("#e8c78c"),.5+.5*p)
-	var warm := Color("#ddb078").lerp(Color("#d29f66"),.5+.5*g)
+	var light := Color("#ecd29a").lerp(Color("#e5c083"),.5+.5*p)
+	var warm := Color("#dba66a").lerp(Color("#cf955a"),.5+.5*g)
 	var c := light.lerp(warm,smoothstep(-.1,.6,p+.35*g))
 	c = c.lerp(Color("#c98d55"),smoothstep(260,520,e)*.6)          # ochre uplands
 	# The dune pattern itself (same as _desert): pale windward slopes, a bright
@@ -605,7 +608,7 @@ func _shade_desert(e: float, steep: float, g: float, p: float, x: float, y: floa
 	var wd := absf(washes.get_noise_3d(x,y,z))
 	c = c.lerp(Color("#cfbc96").lerp(Color("#b9a988"),.5+.5*g),(1.0-smoothstep(.012,.04,wd))*.85)
 	# Caprock on the mesa tops, dark desert varnish.
-	c = c.lerp(Color("#bf8450").lerp(Color("#a96f45"),.5+.5*g),smoothstep(.18,.23,m)*(1.0-smoothstep(.2,.35,steep))*.75)
+	c = c.lerp(Color("#b5713f").lerp(Color("#9c6038"),.5+.5*g),smoothstep(.18,.23,m)*(1.0-smoothstep(.2,.35,steep))*.8)
 	# Banded cliffs: terracotta, cream and rust strata.
 	var band := sin(e*.115+g*1.3)*.5+.5
 	var band2 := sin(e*.043+1.7)*.5+.5
@@ -632,10 +635,12 @@ func _shade_alpine(e: float, steep: float, g: float, p: float, x: float, y: floa
 		burn = maxf(burn,smoothstep(cos(float(v[2])*1.3/RADIUS),cos(float(v[2])*.5/RADIUS),near))
 	var scoria := Color("#704838").lerp(Color("#857a70"),smoothstep(-.6,.8,p)*.7)
 	c = c.lerp(scoria,burn*smoothstep(700,1000,e)*.85)
-	var rock := Color("#504f56").lerp(Color("#625d5c"),.5+.5*g)
-	c = c.lerp(rock,smoothstep(.3,.55,steep))
-	# Snow from ~2 km, glaciers filling the gentler high hollows.
-	var snow := smoothstep(1950,2350,e+g*170.0+p*140.0)*(1.0-smoothstep(.45,.7,steep))
-	var glacier := Color("#bcd7e8").lerp(Color("#eef4f8"),smoothstep(.1,.35,steep)+.3*g)
+	var rock := Color("#45434a").lerp(Color("#5a5452"),.5+.5*g)
+	c = c.lerp(rock,smoothstep(.25,.5,steep))
+	# Snow from ~2.5 km (higher on the warm volcanic cones), glaciers in the
+	# gentler high hollows; the dark rock of the steep faces stays bare.
+	var line := 2650.0+350.0*burn
+	var snow := smoothstep(line,line+380.0,e+g*170.0+p*160.0)*(1.0-smoothstep(.3,.52,steep+.08*g))
+	var glacier := Color("#e2ebf2").lerp(Color("#aecde2"),clampf(smoothstep(.1,.4,steep)+.25*g,0.0,1.0))
 	c = c.lerp(glacier,snow)
 	return c
