@@ -1132,6 +1132,13 @@ func host_far() -> void:
 	check(down and not b.broken and f.station.site_at(b.global_position) == 0 and sa is Dictionary and sa.exit is Array and sa.exit[0] == "ok",
 		"Hopper down on the Kettle Flats plateau, exit open for both (%s / %s)" % [str(f.boarding.exit_state()), str(sa.get("exit") if sa is Dictionary else sa)])
 	await seconds(1.5)
+	# ---- (6) the tanks are not full yet: G refuses, both HUDs say why
+	host_key(f, KEY_G)
+	var said: String = f.pilot.status
+	await seconds(1.0)
+	var told = await ask(a, "hop_status")
+	check(f.pilot.mode == "" and said.to_lower().contains("refuel first") and told == said,
+		"(6) G before refuelling: no take-off, the host and Alfa read '%s' / '%s'" % [said, str(told)])
 	# ---- (1) no mission plate; the ways home are the host's, in Esc and F4
 	var ui = await ask(a, "ui")
 	var mine := big_plates(f)
@@ -1417,6 +1424,8 @@ func client_command(command: String, args: Array):
 			return f != null
 		"climb_note":
 			return climb_note
+		"hop_status":   # v22 far
+			return String(f.pilot.get("status")) if f else null
 		"cam_start":   # v22 far: cabin view on, every frame sampled (tools/jitter.gd)
 			if not f or not f.cockpit.enable():
 				return false
