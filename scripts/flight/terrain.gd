@@ -60,7 +60,12 @@ static func pad_distance(x: float, y: float, z: float) -> float:
 
 
 ## Elevation above the datum sphere, in metres, for a planet-centred point.
+## v0.0.20: station plateaus (Stations.flatten) are levelled on top.
 func elevation(x: float, y: float, z: float) -> float:
+	return Stations.flatten(x,y,z,_raw(x,y,z))
+
+
+func _raw(x: float, y: float, z: float) -> float:
 	var distance := pad_distance(x,y,z)
 	var flat := smoothstep(FLAT,BLEND,distance)
 	if flat<=0.0:
