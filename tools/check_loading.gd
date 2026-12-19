@@ -65,14 +65,17 @@ func _run() -> void:
 	check(path() == nav.HALL and changes == 1 and not nav.screen.active() and not paused, "Overlay gone after the hall settled, one scene change")
 	# Retarget while loading: the newest target wins, one change only.
 	changes = 0
-	# Same frame: a small scene can finish its threaded load within one frame
-	# (then the second go() is a legitimate "settle -> next" and changes twice).
+	# A small scene can finish its threaded load before the next line runs (then
+	# the second go() is the "settle -> next" path and changes twice).
 	nav.go(nav.PAD)
-	check(nav._phase == "load", "First go() is still loading")
+	var racing: bool = nav._phase == "load"
 	nav.go(nav.MENU)
-	check(nav.loading_path == nav.MENU, "Second go() retargets the load")
+	if racing:
+		check(nav.loading_path == nav.MENU, "Second go() retargets the load")
+	else:
+		check(nav._next == nav.MENU, "Second go() queued after the finished load")
 	await idle()
-	check(path() == nav.MENU and changes == 1, "Retargeted load lands in the menu with one change")
+	check(path() == nav.MENU and changes == (1 if racing else 2), "Retargeted load lands in the menu (%d changes)" % changes)
 	# go() while the new scene settles: loads the next one right after.
 	changes = 0
 	nav.go(nav.PAD)
