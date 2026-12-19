@@ -176,12 +176,79 @@ func crew_pose(stamp: float, planet: PackedFloat64Array, yaw: float, look: float
 
 
 ## Sends through the --net-lag queue. `call` is an rpc Callable with bound arguments.
-func send(call: Callable, size := 0) -> void:
+## `from`: the scene node the call belongs to (to_host); it is dropped if that
+## node left the tree before a delayed send.
+func send(call: Callable, size := 0, from: Node = null) -> void:
 	bytes_out += size
 	if lag_ms <= 0:
-		call.call()
+		if _addressed(call):
+			call.call()
 	else:
-		_outbox.append([Time.get_ticks_msec() + lag_ms, call])
+		_outbox.append([Time.get_ticks_msec() + lag_ms, call, from])
+
+
+## v19 coop fix: an rpc_id for a peer that is no longer connected (a guest
+## left while --net-lag held the call, or right before a state went out) is
+## skipped instead of printing "Attempt to call RPC with unknown peer ID".
+func _addressed(call: Callable) -> bool:
+	if call.get_method() != &"rpc_id":
+		return true
+	var bound := call.get_bound_arguments()
+	if bound.is_empty() or not (bound[0] is int):
+		return true
+	var peer: int = bound[0]
+	return peer == 0 or peer in multiplayer.get_peers()
+
+
+# ---------------------------------------------------------------- scene calls
+
+## v19 coop fix: client -> host calls of the scene network nodes (HallNet,
+## FlightNet, CargoNet) ride on this persistent node and name the scene they
+## were made in. The host may already have left that scene when one arrives
+## (a guest's hello as the host launches, a seat request during a relaunch,
+## --net-lag): straight node RPCs then printed "Node not found" on the host.
+## Now the host runs the call only on the matching node of the same scene.
+const SCENE_CALLS := {
+	"HallNet": ["hall_ready", "act"],
+	"FlightNet": ["hello_flight", "ask_seat", "leave_seat", "act", "need_sync", "lift_drive"],
+	"CargoNet": ["cargo_hello", "cargo_ask"],
+}
+var scene_calls_dropped: int = 0      # host: calls for a scene it is no longer in (tests)
+
+
+## Client: `node.method(args...)` on the host's copy of `node`.
+func to_host(node: Node, method: String, args := [], size := 0, reliable := true) -> void:
+	if not is_client() or not node.is_inside_tree():
+		return
+	# The scene the node belongs to (the root child above it), not current_scene.
+	var top := node
+	while top.get_parent() and top.get_parent() != node.get_tree().root:
+		top = top.get_parent()
+	var path := top.scene_file_path
+	send(Callable(self, "rpc_id").bindv([1, "scene_call" if reliable else "scene_call_fast",
+		path, String(node.name), method, args]), size, node)
+
+
+@rpc("any_peer", "reliable")
+func scene_call(path: String, node_name: String, method: String, args: Array) -> void:
+	_scene_call(path, node_name, method, args)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func scene_call_fast(path: String, node_name: String, method: String, args: Array) -> void:
+	_scene_call(path, node_name, method, args)
+
+
+func _scene_call(path: String, node_name: String, method: String, args: Array) -> void:
+	if not is_host() or not method in SCENE_CALLS.get(node_name, []):
+		return
+	var scene := get_tree().current_scene
+	var node := scene.get_node_or_null(NodePath(node_name)) if scene and scene.scene_file_path == path else null
+	if node == null or not node.is_inside_tree() or not node.has_method(method) \
+			or node.get_method_argument_count(method) != args.size():
+		scene_calls_dropped += 1
+		return
+	node.callv(method, args)
 
 
 func _process(delta: float) -> void:
@@ -191,6 +258,9 @@ func _process(delta: float) -> void:
 		if online() and item[1].is_valid():
 			var target: Object = item[1].get_object()
 			if target is Node and not target.is_inside_tree(): continue
+			var from = item[2]
+			if from != null and (not is_instance_valid(from) or not from.is_inside_tree()): continue
+			if not _addressed(item[1]): continue
 			item[1].call()
 	if _connect_deadline >= 0:
 		_connect_deadline -= delta

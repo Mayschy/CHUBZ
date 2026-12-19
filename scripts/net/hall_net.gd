@@ -67,7 +67,7 @@ func _ready() -> void:
 		add_child(my_grip)
 		hall.player.grip = my_grip
 		hall.show_notice("Connected to %s's hangar" % Session.player_name(1), SetDressing.READY)
-		Session.send(rpc_id.bind(1, "hall_ready"))
+		Session.to_host(self, "hall_ready")
 	_roster()
 
 
@@ -478,7 +478,7 @@ func act(kind: String, args: Array) -> void:
 func forward_detach(uid: int) -> bool:
 	if not Session.is_client():
 		return false
-	Session.send(rpc_id.bind(1, "act", "detach", [uid]))
+	Session.to_host(self, "act", ["detach", [uid]])
 	return true
 
 
@@ -823,4 +823,4 @@ func grab_aimed() -> bool:
 
 
 func send_act(kind: String, args: Array) -> void:
-	Session.send(rpc_id.bind(1, "act", kind, args), 32)
+	Session.to_host(self, "act", [kind, args], 32)

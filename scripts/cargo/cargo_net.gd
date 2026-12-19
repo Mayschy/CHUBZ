@@ -28,7 +28,7 @@ func _ready() -> void:
 	name = "CargoNet"
 	Session.roster_changed.connect(_roster)
 	if Session.is_client() and _live():
-		Session.send(rpc_id.bind(1, "cargo_hello"), 8)
+		Session.to_host(self, "cargo_hello", [], 8)
 
 
 ## The host is in this scene (a client must not send into a closed one).
@@ -58,7 +58,7 @@ func ask(kind: String, args: Array) -> void:
 	if not _live():
 		return
 	asked.append(kind)
-	Session.send(rpc_id.bind(1, "cargo_ask", kind, args), 48)
+	Session.to_host(self, "cargo_ask", [kind, args], 48)
 
 
 @rpc("any_peer", "reliable")
