@@ -390,6 +390,9 @@ func _apply_seats() -> void:
 
 func _seat_changed() -> void:
 	outside_of[Session.me()] = flight.boarding.outside
+	# v19 coop: tell the others at once (a seated pose otherwise waits up to
+	# 1 / IDLE_POSE_HZ = .5 s, and the shared lift stayed up that long for them).
+	pose_timer = 1000.0
 	_banner()
 	_crew()
 
