@@ -56,8 +56,8 @@ func regions() -> void:
 	var cases := [
 		["north snow cap",dir(80,0),12.0,B.SNOW],
 		["south snow cap",dir(-80,150),12.0,B.SNOW],
-		["desert",dir(12,-100),10.0,B.DESERT],
-		["alpine highland",dir(-18,118),7.0,B.ALPINE],
+		["desert",dir(Terrain.DESERT_AT.x,Terrain.DESERT_AT.y),10.0,B.DESERT],
+		["alpine highland",dir(Terrain.ALPINE_AT.x,Terrain.ALPINE_AT.y),7.0,B.ALPINE],
 		["temperate pad side",dir(0,0),25.0,B.TEMPERATE],
 	]
 	for c in cases:
@@ -136,7 +136,7 @@ func ranges() -> void:
 	check(wet>n/4 and wet<n/2,"open water still covers a quarter to half the planet")
 	check(stable,"deterministic across Terrain instances")
 	# The highest ground in each new region, by a coarse search.
-	for c in [["alpine",dir(-18,118),14.0,3000.0],["north ice sheet",dir(85,0),8.0,900.0]]:
+	for c in [["alpine",dir(Terrain.ALPINE_AT.x,Terrain.ALPINE_AT.y),14.0,3000.0],["north ice sheet",dir(85,0),8.0,900.0]]:
 		var top := -INF
 		for i in 4000:
 			var d: Vector3 = near(c[1],c[2])*R
@@ -151,7 +151,7 @@ func continuity() -> void:
 	var worst := 0.0
 	var worst_at := Vector3.ZERO
 	var weight := 0.0
-	var centres := [dir(80,0),dir(-80,150),dir(12,-100),dir(-18,118),dir(62,-40),dir(-58,60),dir(30,-100),dir(-34,118)]
+	var centres := [dir(80,0),dir(-80,150),dir(Terrain.DESERT_AT.x,Terrain.DESERT_AT.y),dir(Terrain.ALPINE_AT.x,Terrain.ALPINE_AT.y),dir(62,-40),dir(-58,60),dir(Terrain.DESERT_AT.x+16,Terrain.DESERT_AT.y),dir(Terrain.ALPINE_AT.x-15,Terrain.ALPINE_AT.y)]
 	for i in 6000:
 		var d := near(centres[i%centres.size()],22.0)
 		var side := d.cross(random_dir()).normalized()
@@ -208,7 +208,7 @@ func features() -> void:
 	var dry := 0
 	var wet := 0
 	for i in 3000:
-		var d := near(dir(12,-100),14.0)
+		var d := near(dir(Terrain.DESERT_AT.x,Terrain.DESERT_AT.y),14.0)
 		if t.biome_weights(d.x,d.y,d.z).y<.99:
 			continue
 		var p := d*R
@@ -223,10 +223,10 @@ func features() -> void:
 	for v in t.volcanoes:
 		var d: Vector3 = v[0]
 		var east: Vector3 = v[3]
-		var r: float = v[2]*.07
+		var r: float = v[2]*.09
 		var centre := t.elevation(d.x*R,d.y*R,d.z*R)
 		var rim := (d*R+east*r).normalized()*R
-		if t.elevation(rim.x,rim.y,rim.z)>centre+50.0 and centre>2000.0:
+		if t.elevation(rim.x,rim.y,rim.z)>centre+50.0 and centre>1500.0:
 			craters += 1
 	check(craters==t.volcanoes.size(),"%d volcanoes with summit craters" % craters)
 

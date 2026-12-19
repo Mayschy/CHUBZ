@@ -8,10 +8,13 @@ extends RefCounted
 ##   SNOW    both polar caps from ~48 deg latitude (full snow beyond ~59 deg):
 ##           snow hills, frozen lakes, sea ice with pressure ridges and open leads
 ##           at the edge; an ice sheet with ice cliffs around the north pole.
-##   DESERT  west of the pad, centred 12N 100W: dunes, mesas with canyons, dry
-##           washes, clay pans where other regions have lakes.
-##   ALPINE  east-south-east, centred 18S 118E: dark volcanic highland with
-##           sharp peaks, four volcanoes with craters, glaciers.
+##   DESERT  east-north-east of the pad, centred 19N 86E: dunes, mesas with
+##           canyons, dry washes, clay pans where other regions have lakes.
+##   ALPINE  north-west, centred 40N 60W, running into the north snow cap:
+##           dark volcanic highland with sharp peaks, four volcanoes with
+##           craters, glaciers.
+## Both sit in the daylit hemisphere of the default "day" sun (subsolar point
+## ~32N 23E), so they are seen in good light; the sun never moves on Chubterra.
 ##   TEMPERATE everywhere else (and always within Terrain.LOCK of the pad and
 ##           the stations, where nothing changed since v0.0.21).
 ## Everything is computed from planet coordinates, so there are no seams at map
@@ -22,6 +25,8 @@ const SEA := -6.0
 const TOP := 4000.0
 const FLAT := 560.0       # great-circle metres from the pad kept at datum level
 const BLEND := 4600.0     # rolling hills are fully developed beyond this distance
+const DESERT_AT := Vector2(19.0,86.0)     # v0.0.22 region centres: latitude, longitude
+const ALPINE_AT := Vector2(40.0,-60.0)
 
 static var _main: Terrain
 
@@ -123,11 +128,11 @@ func _init_biomes() -> void:
 	floes.seed = 7272
 	floes.frequency = 1.0/950.0
 	floes.fractal_octaves = 2
-	var f := _frame(12.0,-100.0)
+	var f := _frame(DESERT_AT.x,DESERT_AT.y)
 	desert_c = f[0]
 	desert_e = f[1]
 	desert_n = f[2]
-	f = _frame(-18.0,118.0)
+	f = _frame(ALPINE_AT.x,ALPINE_AT.y)
 	alpine_c = f[0]
 	alpine_e = f[1]
 	alpine_n = f[2]
@@ -135,7 +140,7 @@ func _init_biomes() -> void:
 	wind = (desert_e*cos(deg_to_rad(205.0))+desert_n*sin(deg_to_rad(205.0))).normalized()
 	wind2 = (desert_e*cos(deg_to_rad(285.0))+desert_n*sin(deg_to_rad(285.0))).normalized()
 	# Volcanoes: offset east/north from the highland centre (degrees), height, radius.
-	for v in [[-6.5,3.0,2350.0,17000.0],[5.0,-4.5,2100.0,14000.0],[11.0,5.5,1800.0,12000.0],[-9.0,-2.0,1950.0,13000.0]]:
+	for v in [[-6.5,3.0,2350.0,17000.0],[5.0,-4.5,2100.0,14000.0],[8.0,-4.5,1800.0,12000.0],[-9.0,-2.0,1950.0,13000.0]]:
 		var d: Vector3 = (alpine_c+alpine_e*tan(deg_to_rad(v[0]))+alpine_n*tan(deg_to_rad(v[1]))).normalized()
 		var east := Vector3(0,0,1).cross(d).normalized()
 		volcanoes.append([d,v[2],v[3],east,d.cross(east)])
@@ -222,15 +227,15 @@ func _weights(dx: float, dy: float, dz: float) -> Vector3:
 	var cd := dx*desert_c.x+dy*desert_c.y+dz*desert_c.z
 	var ca := dx*alpine_c.x+dy*alpine_c.y+dz*alpine_c.z
 	# Most of the planet (the pad side, between the polar circles) is quick.
-	if az<.5 and cd<.58 and ca<.8:
+	if az<.5 and cd<.66 and ca<.8:
 		return Vector3.ZERO
 	# Clamped so the quick test above stays exact.
 	var n := clampf(drift.get_noise_3d(dx*RADIUS,dy*RADIUS,dz*RADIUS),-.7,.7)
 	var w := Vector3.ZERO
 	if az>=.5:
 		w.x = smoothstep(.75,.81,az+.34*n)
-	if cd>=.58:
-		var u := (dx*desert_e.x+dy*desert_e.y+dz*desert_e.z)/cd/.9004
+	if cd>=.66:
+		var u := (dx*desert_e.x+dy*desert_e.y+dz*desert_e.z)/cd/.7265
 		var v := (dx*desert_n.x+dy*desert_n.y+dz*desert_n.z)/cd/.4245
 		w.y = 1.0-smoothstep(.66,.92,sqrt(u*u+v*v)+.8*n)
 	if ca>=.8:
@@ -264,8 +269,8 @@ func _shares(dx: float, dy: float, dz: float, az: float, cd: float, ca: float, n
 	var w := Vector3.ZERO
 	if az>=.5:
 		w.x = smoothstep(.75,.81,az+.34*n-push)
-	if cd>=.58:
-		var u := (dx*desert_e.x+dy*desert_e.y+dz*desert_e.z)/cd/.9004   # tan 42
+	if cd>=.66:
+		var u := (dx*desert_e.x+dy*desert_e.y+dz*desert_e.z)/cd/.7265   # tan 36
 		var v := (dx*desert_n.x+dy*desert_n.y+dz*desert_n.z)/cd/.4245   # tan 23
 		w.y = 1.0-smoothstep(.66,.92,sqrt(u*u+v*v)+.8*n+push)
 	if ca>=.8:
@@ -386,16 +391,16 @@ func _desert(x: float, y: float, z: float, t: float, b: float, shelf: float) -> 
 	e += table-15.0*bed
 	# Dune seas on the low ground: transverse crests across the wind, a gentle
 	# windward slope and a short steep lee face, with a smaller cross set.
-	var erg := smoothstep(.02,-.22,m)*(1.0-.85*bed)
+	var erg := smoothstep(.1,-.16,m)*(1.0-.85*bed)
 	if erg>0.0:
 		var warp := dunes.get_noise_3d(x,y,z)
-		var s := (x*wind.x+y*wind.y+z*wind.z)/560.0+1.8*warp
+		var s := (x*wind.x+y*wind.y+z*wind.z)/620.0+1.8*warp
 		var f := s-floorf(s)
-		var crest := smoothstep(0.0,.78,f) if f<.78 else 1.0-smoothstep(.78,1.0,f)
-		var s2 := (x*wind2.x+y*wind2.y+z*wind2.z)/190.0+.9*warp
+		var crest := smoothstep(0.0,.8,f) if f<.8 else 1.0-smoothstep(.8,1.0,f)
+		var s2 := (x*wind2.x+y*wind2.y+z*wind2.z)/210.0+.9*warp
 		var f2 := s2-floorf(s2)
 		var ripple := smoothstep(0.0,.7,f2) if f2<.7 else 1.0-smoothstep(.7,1.0,f2)
-		e += erg*(30.0*crest*(.6+.4*warp)+6.0*ripple*crest)
+		e += erg*(44.0*crest*(.62+.38*warp)+7.0*ripple*crest)
 	# Clay pans (takyr) where wetter regions would have lakes: dead flat.
 	var pan := smoothstep(-.14,-.42,b)*(1.0-smoothstep(.22,.5,t))
 	e = lerpf(e,32.0,pan)
@@ -414,9 +419,11 @@ func _alpine(x: float, y: float, z: float, a: float, t: float, ridge: float, she
 	var sea := 1.0-smoothstep(-.27,-.13,shelf)          # fjord coasts only
 	var v := _volcano(x,y,z,a)
 	if v.y>0.0:
-		# The cone owns its centre (crater intact) and stands on land.
-		e = lerpf(e,maxf(e,floor_+v.x),smoothstep(1.0,.55,v.y))
-		e = lerpf(e,floor_+v.x,smoothstep(.6,.3,v.y))
+		# The cone owns its centre (crater intact) and stands on land, on a
+		# level base so the plateau's hills do not fill the crater.
+		var base := lerpf(floor_,980.0,smoothstep(1.0,.45,v.y))
+		e = lerpf(e,maxf(e,base+v.x),smoothstep(1.0,.55,v.y))
+		e = lerpf(e,base+v.x,smoothstep(.6,.3,v.y))
 		sea *= smoothstep(.55,1.0,v.y)
 	return _cap(lerpf(e,SEA-34.0,sea))
 
@@ -484,12 +491,14 @@ func shade(e: float, steep: float, x: float, y: float, z: float) -> Color:
 	var c := Color()
 	if snow<1.0 and sand<1.0 and high<1.0:
 		c = _shade_temperate(e,steep,g,p,w.y)
+	# Region noises are sampled on the datum sphere, as in _raw(), so colours
+	# line up with the shapes they belong to at any height.
 	if snow>0.0:
-		c = c.lerp(_shade_polar(e,steep,g,p,w.x,z/r),snow)
+		c = c.lerp(_shade_polar(e,steep,g,p,w.x,dz),snow)
 	if sand>0.0:
-		c = c.lerp(_shade_desert(e,steep,g,p,x,y,z),sand)
+		c = c.lerp(_shade_desert(e,steep,g,p,dx*RADIUS,dy*RADIUS,dz*RADIUS),sand)
 	if high>0.0:
-		c = c.lerp(_shade_alpine(e,steep,g,p,x,y,z),high)
+		c = c.lerp(_shade_alpine(e,steep,g,p,dx*RADIUS,dy*RADIUS,dz*RADIUS),high)
 	return c
 
 
@@ -554,7 +563,7 @@ func _shade_polar(e: float, steep: float, g: float, p: float, w: float, dz: floa
 		var floe := Color("#bfdcea").lerp(Color("#d9ebf3"),.5+.5*p)
 		c = floe.lerp(Color("#f5f9fb"),smoothstep(SEA+1.2,SEA+4.0,e+g))
 	else:
-		var snow := Color("#eef4f8").lerp(Color("#dde9f3"),.5+.5*p).lerp(Color("#f7fafc"),.3+.3*g)
+		var snow := Color("#e9f0f6").lerp(Color("#d6e4f0"),.5+.5*p).lerp(Color("#f4f8fb"),.3+.3*g)
 		# Tundra peeks through at the fringe and on wind-scoured ground.
 		var tundra := Color("#878763").lerp(Color("#76705a"),.5+.5*g)
 		c = tundra.lerp(snow,smoothstep(.42,.75,w+.2*p+.1*g-smoothstep(.3,.5,steep)*.25))
@@ -564,7 +573,8 @@ func _shade_polar(e: float, steep: float, g: float, p: float, w: float, dz: floa
 			c = c.lerp(Color("#b9d9ec"),smoothstep(.35,.6,p+.2*g)*.7)
 	# Blue snow in the steep shade; ice cliffs at the sheet's edge, bare
 	# slate only on the steepest rock faces elsewhere.
-	c = c.lerp(Color("#bcd2e6"),smoothstep(.25,.5,steep)*.75)
+	c = c.lerp(Color("#c4d7ea"),smoothstep(.04,.3,steep)*.7)
+	c = c.lerp(Color("#a8c2dc"),smoothstep(.3,.55,steep)*.7)
 	if dz>.93 and e>40.0:
 		return c.lerp(Color("#8ec1dd").lerp(Color("#a9d3e8"),.5+.5*g),smoothstep(.4,.7,steep))
 	var slate := Color("#5d6573").lerp(Color("#6f7480"),.5+.5*g)
@@ -574,17 +584,27 @@ func _shade_polar(e: float, steep: float, g: float, p: float, w: float, dz: floa
 func _shade_desert(e: float, steep: float, g: float, p: float, x: float, y: float, z: float) -> Color:
 	if e<SEA+.6:
 		return Color("#a99a74").lerp(Color("#3a5652"),clampf((SEA-e)/16.0,0,1))
-	var light := Color("#eed6a2").lerp(Color("#e6c48a"),.5+.5*p)
+	var light := Color("#f0d9a6").lerp(Color("#e8c78c"),.5+.5*p)
 	var warm := Color("#ddb078").lerp(Color("#d29f66"),.5+.5*g)
 	var c := light.lerp(warm,smoothstep(-.1,.6,p+.35*g))
 	c = c.lerp(Color("#c98d55"),smoothstep(260,520,e)*.6)          # ochre uplands
+	# The dune pattern itself (same as _desert): pale windward slopes, a bright
+	# crest line and warm shadowed lee faces, so the dunes read under haze.
+	var m := mesas.get_noise_3d(x,y,z)
+	var erg := smoothstep(.1,-.16,m)
+	if erg>0.0:
+		var warp := dunes.get_noise_3d(x,y,z)
+		var s := (x*wind.x+y*wind.y+z*wind.z)/620.0+1.8*warp
+		var f := s-floorf(s)
+		var lee := smoothstep(.8,.84,f)*(1.0-smoothstep(.93,1.0,f))
+		c = c.lerp(Color("#f6e6bf"),erg*smoothstep(.55,.79,f)*(1.0-smoothstep(.79,.82,f))*.55)
+		c = c.lerp(Color("#c58f57").lerp(Color("#b98250"),.5+.5*g),erg*lee*.6)
 	# Clay pans and washes: pale, almost white flats.
 	var b := basins.get_noise_3d(x,y,z)
 	c = c.lerp(Color("#e3d6bb").lerp(Color("#d4c4a2"),.5+.5*g),smoothstep(-.2,-.32,b)*(1.0-smoothstep(.2,.4,steep)))
 	var wd := absf(washes.get_noise_3d(x,y,z))
 	c = c.lerp(Color("#cfbc96").lerp(Color("#b9a988"),.5+.5*g),(1.0-smoothstep(.012,.04,wd))*.85)
 	# Caprock on the mesa tops, dark desert varnish.
-	var m := mesas.get_noise_3d(x,y,z)
 	c = c.lerp(Color("#bf8450").lerp(Color("#a96f45"),.5+.5*g),smoothstep(.18,.23,m)*(1.0-smoothstep(.2,.35,steep))*.75)
 	# Banded cliffs: terracotta, cream and rust strata.
 	var band := sin(e*.115+g*1.3)*.5+.5

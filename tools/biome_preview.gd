@@ -4,7 +4,8 @@ extends SceneTree
 ##       equirectangular map palette (GlobeBake.paint) with hill shading
 ##   godot --headless --path . --script res://tools/biome_preview.gd -- patch <lat> <lon> <km> [px] [name]
 ##       top-down view of Terrain.shade() colours lit from the north-west, centred
-##       on a latitude/longitude (map convention: pad at 0, 0; north +Z; east +X)
+##       on a latitude/longitude (map convention: pad at 0, 0; north +Z; east +X);
+##       --grid <metres> draws grid lines (darker through the centre)
 ## Writes builds/v22_biome/preview_*.png (not in git).
 
 const GlobeBake = preload("res://scripts/fx/globe_bake.gd")
@@ -16,6 +17,7 @@ var height := 0
 var rows: Array = []
 var centre: Array = []     # [c, east, north]
 var span := 0.0            # metres across the patch
+var grid := 0.0            # metres between grid lines (--grid), 0 = none
 
 
 func _init() -> void:
@@ -32,6 +34,9 @@ func _init() -> void:
 		width = int(args[4]) if args.size()>4 else 720
 		height = width
 		centre = Terrain._frame(lat,lon)
+		var g := args.find("--grid")
+		if g>=0 and g+1<args.size():
+			grid = float(args[g+1])
 		_run(_patch_row,"preview_%s.png" % (args[5] if args.size()>5 else "patch"))
 	quit()
 
@@ -115,5 +120,7 @@ func _patch_row(j: int) -> void:
 			var local := Vector3(n.dot(east),n.dot(north),n.dot(up))
 			var k := .42+.78*maxf(local.dot(sun),0.0)
 			c = Color(c.r*k,c.g*k,c.b*k)
+		if grid>0.0 and (absf(fposmod(u+grid*.5,grid)-grid*.5)<px or absf(fposmod(v+grid*.5,grid)-grid*.5)<px):
+			c = c.lerp(Color.BLACK,.75 if (absf(u)<px*2.0 or absf(v)<px*2.0) else .5)
 		_put(row,i,c)
 	rows[j] = row
