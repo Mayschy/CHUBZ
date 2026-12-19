@@ -43,7 +43,7 @@ var crash_time: float = 0.0
 ## about the shoulder and wave a little; `raise` eases 0..1.
 var hand_up: bool = false
 var raise: float = 0.0
-const SHOULDER := Vector3(.3, .86, 0)
+const SHOULDER := Vector3(.42, .78, 0)
 
 
 func _ready() -> void:
@@ -171,17 +171,21 @@ func animate(delta: float) -> void:
 	head.position.y = lerpf(head.position.y,1.14+pose[5]+sin(time*3)*.008,w)
 	suit.scale.y = 1+.007*sin(time*2.7)
 	raise = move_toward(raise,1.0 if hand_up else 0.0,delta*3.5)
-	var swing := smoothstep(0.0,1.0,raise)*(2.55+.16*sin(time*7.0))
+	var swing := smoothstep(0.0,1.0,raise)*(2.4+.14*sin(time*7.0))
 	for hand in hands:
 		var rest: Vector3 = hand[1]
 		var lift := .085 if mood in ["EXCITED","SCARED","ORBIT","AWE","JOY","LAUGH"] else .0
 		var goal: Vector3 = rest+Vector3.UP*(lift+.009*sin(time*3+rest.x))
-		if rest.x>0.0:
-			# Raised hand: rotate the rest pose about the shoulder (z, outward-up).
-			var pivot := Vector3(SHOULDER.x,SHOULDER.y,rest.z)
-			goal = pivot+Basis(Vector3.BACK,swing)*(goal-pivot)
-			hand[0].rotation.z = hand[2]+swing
-		hand[0].position = hand[0].position.lerp(goal,w) if swing<.01 else goal
+		if rest.x>0.0 and swing>.001:
+			# Raised hand: the whole right sleeve and glove swing up about the
+			# shoulder (the meshes keep their geometry away from their origins)
+			# and a little toward the camera, clear of the helmet.
+			var turn := Basis(Vector3.BACK,swing)
+			var about := Transform3D(turn,SHOULDER-turn*SHOULDER+Vector3(0,0,.07*raise))
+			hand[0].transform = about*Transform3D(Basis.from_euler(Vector3(0,0,hand[2])),goal)
+			continue
+		hand[0].rotation.z = hand[2]
+		hand[0].position = hand[0].position.lerp(goal,w)
 	var blink := smoothstep(.0,.09,absf(fmod(time,3.8)-1.9))
 	var happy := mood in ["EXCITED","ZERO_G","ORBIT","RELIEF","JOY"]
 	smile.scale = smile.scale.lerp(Vector3.ONE if happy else Vector3.ONE*.002,w)
