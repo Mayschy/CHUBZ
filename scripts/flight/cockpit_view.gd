@@ -32,6 +32,10 @@ var saved: Dictionary = {}          # GeometryInstance3D -> [layers, cast_shadow
 var look: Vector2 = Vector2.ZERO    # yaw, pitch (smoothed)
 var aim: Vector2 = Vector2.ZERO     # yaw, pitch (target)
 var fov_target: float = FOV
+## v22: the seat body's poses of the last two physics ticks in planet
+## coordinates, older first: [[PackedFloat64Array, Quaternion], ...]; see _pose().
+var poses: Array = []
+var pose_body: Node3D = null
 
 
 func _ready() -> void:
@@ -45,6 +49,9 @@ func _ready() -> void:
 	camera.cull_mask = 0xFFFFF & ~HIDDEN_LAYER
 	camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(camera)
+	# After launch.gd's floating-origin shift (priority 0), before FlightNet
+	# places a guest's rocket copy (100): records the pose of the last tick.
+	process_physics_priority = 10
 	flight.boarding.disembarking.connect(disable)
 	flight.boarding.seat_changed.connect(_reseat)
 
@@ -213,10 +220,42 @@ func _process(delta: float) -> void:
 	_place()
 
 
+func _physics_process(_delta: float) -> void:
+	if not active or not is_instance_valid(body):
+		poses.clear()
+		pose_body = null
+		return
+	if pose_body != body:
+		poses.clear()
+		pose_body = body
+	# The body's transform here is the one the engine interpolates toward next.
+	poses.append([flight.world.planet(body.global_position), body.global_basis.get_rotation_quaternion()])
+	if poses.size() > 2:
+		poses.pop_front()
+
+
+## v22 (owner: "the picture in the windows shakes a little"): the seat body's
+## pose for this frame, interpolated here in planet coordinates. The engine's
+## interpolation is reset at every floating-origin shift (launch.gd) and the
+## reset only lands after that tick's physics step, so for one tick the body
+## stood still and then jumped: at 250 m/s the ground in the window jumped
+## ~1.8 m every 512 m (tools/check_cockpit_jitter.gd). Planet coordinates do
+## not change at a shift, so a plain lerp of the last two ticks is smooth.
+func _pose() -> Transform3D:
+	if pose_body != body or poses.size() < 2 or not get_tree().physics_interpolation:
+		return body.get_global_transform_interpolated()
+	var w := Engine.get_physics_interpolation_fraction()
+	var a: PackedFloat64Array = poses[0][0]
+	var b: PackedFloat64Array = poses[1][0]
+	var mixed := PackedFloat64Array([a[0]+(b[0]-a[0])*w, a[1]+(b[1]-a[1])*w, a[2]+(b[2]-a[2])*w])
+	var turn: Quaternion = poses[0][1].slerp(poses[1][1], w)
+	return Transform3D(Basis(turn), flight.world.local(mixed))
+
+
 func _place() -> void:
 	if not is_instance_valid(body) or not is_instance_valid(interior) or not is_instance_valid(exterior):
 		return
-	var frame: Transform3D = body.get_global_transform_interpolated()*exterior.transform
+	var frame: Transform3D = _pose()*exterior.transform
 	interior.global_transform = frame
 	var heading := Basis(Vector3.UP,look.x)
 	var eye: Vector3 = EYES[kind]+heading*Vector3(0,0,LEAN[kind]*clampf(absf(look.x)/1.2,0,1))

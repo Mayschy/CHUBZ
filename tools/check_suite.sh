@@ -68,5 +68,7 @@ else
     done
     # Real-time interpolation check: no --fixed-fps.
     check crew 'CREW CHECKS OK' "$godot" --headless --path "$root" --script res://tools/check_crew.gd
+    # v22: cockpit view against the ground, 144 frames per second (no --fixed-fps).
+    check cockpit_jitter 'Failures: 0' "$godot" --headless --path "$root" --script res://tools/check_cockpit_jitter.gd
 fi
 echo "PASS $suite suite"

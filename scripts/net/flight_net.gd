@@ -884,7 +884,16 @@ func _client_tick(delta: float) -> void:
 		events.clear()
 		return
 	offset += delta * .01            # creep back if one early packet set it too low
-	shown = now() - offset - DELAY
+	# v22: advance the shown host time by the tick, not by the wall clock. Ticks
+	# run in bursts at the start of a frame, so now() at a tick wanders by up to
+	# a frame; the copy then moved by uneven steps that the engine interpolated
+	# as even ones (the guest's cabin view shook). Drift toward the wall clock
+	# is corrected gently; a big gap (hitch, first packet) snaps.
+	var wall := now() - offset - DELAY
+	if not is_finite(shown) or absf(wall - shown) > .25:
+		shown = wall
+	else:
+		shown += delta + (wall - shown) * .05
 	while not events.is_empty() and events[0][0] <= shown:
 		var item: Array = events.pop_front()
 		_apply_event(item[1], item[2], item[0])

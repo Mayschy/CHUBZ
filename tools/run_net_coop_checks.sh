@@ -26,7 +26,11 @@ for scenario in $scenarios; do
     run_port=$((port + n))
     n=$((n + 1))
     limit=440
-    [ "$scenario" = far ] && limit=$([ "${FAR_LAND:-0}" = 1 ] && echo 1520 || echo 620)
+    if [ "$scenario" = far ]; then
+        limit=620
+        [ "${FAR_LAND:-0}" = 1 ] && limit=$((limit + 900))
+        [ "${FAR_OUT:-0}" = 1 ] && limit=$((limit + 900))
+    fi
     timeout "$limit" "$godot" --headless --path "$root" --script res://tools/check_net_coop.gd -- \
         --role host --scenario "$scenario" --port "$run_port" --net-lag "$lag" > "$logs/$scenario-host.log" 2>&1 &
     sleep 3
