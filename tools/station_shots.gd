@@ -132,6 +132,21 @@ func run() -> void:
 		look(Vector3(18, 6, 24), Vector3(2, 1, 4), 60)
 		await ticks(6)
 		await shot("complete")
+	if wanted("map"):
+		f.station.banner_left = 0.0
+		f.station.banner.hide()
+		f.boarding.enter_seat(f.boarding.hatches()[0].uid, "pilot")
+		await ticks(5)
+		f.chart.show()
+		for i in 40:
+			await process_frame
+		await shot("map_globe")
+		f.chart.flat = true
+		f.chart.refresh()
+		for i in 10:
+			await process_frame
+		await shot("map_flat")
+		f.chart.hide()
 	if wanted("beacon"):
 		f.station.banner_left = 0.0
 		f.station.banner.hide()
