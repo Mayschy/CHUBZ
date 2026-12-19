@@ -4,7 +4,8 @@
 # with a crate in the hangar; three: three players, jetpack, drop-out mid-flight;
 # relaunch: relaunching from the pad, twice in a row, with a guest;
 # station: v20 contract, refuel by the guest, delivery at Kettle Flats;
-# hop: v21 Hopper autopilot online, host pilot and guest pilot).
+# supply: v21 contract crates waiting on the pad; hop: v21 Hopper autopilot
+# online, host pilot and guest pilot).
 # Usage: GODOT_BIN=/path/to/godot tools/run_net_coop_checks.sh [lag_ms]
 #   NET_PORT (default 7880), SCENARIOS="cargo hangar three" picks runs,
 #   CHUBZ_ASYNC_LOAD=1 runs with the threaded scene loading of the real game.
@@ -13,7 +14,7 @@ godot=${GODOT_BIN:-godot}
 root=$(cd "$(dirname "$0")/.." && pwd)
 port=${NET_PORT:-7880}
 lag=${1:-0}
-scenarios=${SCENARIOS:-"cargo hangar three relaunch station hop"}
+scenarios=${SCENARIOS:-"cargo hangar three relaunch station supply hop"}
 logs="$root/.godot/checks/net-coop-$lag${CHUBZ_ASYNC_LOAD:+-async}"
 rm -rf "$logs"
 mkdir -p "$logs"

@@ -68,6 +68,7 @@ func run() -> void:
 			"relaunch": await host_relaunch()
 			"station": await host_station()
 			"hop": await host_hop()
+			"supply": await host_supply()
 		finish()
 	else:
 		await client_loop()
@@ -404,6 +405,10 @@ func host_hangar() -> void:
 	var a := peer_named("Alfa")
 	await until(func(): return yard().net.ready_peers.has(a) and hall().net.avatars.has(a), 20)
 	check(yard().net.ready_peers.has(a), "Alfa's hangar CargoNet said hello")
+	# v21: no crate stack in the hangar; the host puts an L and an S down.
+	check(yard().crates.is_empty(), "v21: no crate stack in the hangar (%d)" % yard().crates.size())
+	yard().spawn("L", Transform3D(Basis(), Vector3(22.8, Cargo.SIZE.L * hall().K * .5 + .05, 17.5)))
+	yard().spawn("S", Transform3D(Basis(), Vector3(24.4, Cargo.SIZE.S * hall().K * .5 + .05, 17.5)))
 	await seconds(1.0)
 	var crate = null
 	for id in yard().crates:
@@ -426,14 +431,14 @@ func host_hangar() -> void:
 	if is_instance_valid(crate):
 		check(crate.global_position.y < 1.0 and crate.global_position.y > 0.0 and crate.linear_velocity.length() < .3,
 			"Hangar: the crate rests on the floor (y %.2f, %.2f m/s)" % [crate.global_position.y, crate.linear_velocity.length()])
-	check(yard().crates.size() == 4, "Hangar: still four crates (%d)" % yard().crates.size())
+	check(yard().crates.size() == 2, "Hangar: still two crates (%d)" % yard().crates.size())
 	var back_in := await until(func(): return session.players.size() == 2, 30)
 	var a2 := peer_named("Alfa")
 	check(back_in and a2 != a, "Hangar: Alfa joins again")
 	await until(func(): return yard().net.ready_peers.has(a2), 30)
 	await seconds(1.5)
 	var r = await ask(a2, "creport")
-	check(r is Dictionary and r.crates == 4, "Hangar: Alfa sees four crates again (%s)" % str(r).left(120))
+	check(r is Dictionary and r.crates == 2, "Hangar: Alfa sees both crates again (%s)" % str(r).left(120))
 	if r is Dictionary and r.list.has(crate.net_id):
 		var p: PackedFloat64Array = r.list[crate.net_id].planet
 		var off := Vector3(p[0], p[1], p[2]).distance_to(crate.global_position)
@@ -700,6 +705,88 @@ func host_station() -> void:
 	check(r is Dictionary and r.completions == 1 and r.banner and r.status == "complete" and r.logged >= 1, "Alfa sees CONTRACT COMPLETE and logs it (%s)" % str(r).left(200))
 	check(session.scene_calls_dropped == 0, "No scene calls dropped (%d)" % session.scene_calls_dropped)
 	await host_leaves([a], "station")
+	Contracts.reset()
+
+
+# ---------------------------------------------------------------- scenario: supply (v21)
+
+
+## v21 (owner): crates are not in the hangar; with the contract taken they wait
+## on the pad beside the rocket. The host decides, Alfa sees the same crates at
+## the same planet spots; Alfa carries the S into the bay; no new ones appear.
+## Declined: a fresh pad has none, on both machines.
+func host_supply() -> void:
+	session.nick = "Hosty"
+	Contracts.reset()
+	design_cargo()
+	for row in workshop.layout:
+		if row.id == "cargo":
+			Cargo.set_slot(row, 0, "")
+	check(session.host(port) == OK, "Host opens UDP %d" % port)
+	session.start()
+	await until(func(): return hall() != null and hall().net != null and yard() != null and yard().net != null, 30)
+	await until(func(): return session.players.size() == 2, 60)
+	var a := peer_named("Alfa")
+	if not check(a != 0, "Alfa joined"):
+		return
+	await until(func(): return hall().net.ready_peers.has(a) and yard().net.ready_peers.has(a), 30)
+	await seconds(1.0)
+	var r = await ask(a, "creport")
+	check(yard().crates.is_empty() and r is Dictionary and r.crates == 0, "Hangar: no crates on either machine (%s)" % str(r).left(80))
+	check(Contracts.accept(&"supply_kettle") == "", "Host accepts Supply run")
+	nav.go(nav.PAD)
+	await until(func(): return flight() != null, 20)
+	var f = flight()
+	if not check(f != null and await wait_flight([a]), "Host and Alfa on the pad"):
+		return
+	await until(func(): return f.cargo.net != null and f.cargo.net.ready_peers.has(a), 10)
+	await seconds(2.0)
+	var kinds := {}
+	for id in f.cargo.crates: kinds[f.cargo.crates[id].kind] = true
+	check(f.cargo.crates.size() == 2 and kinds.has("L") and kinds.has("S"), "Host: L + S wait on the pad (%s)" % str(kinds))
+	r = await ask(a, "creport")
+	var same: bool = r is Dictionary and r.crates == 2
+	if same:
+		for id in f.cargo.crates:
+			same = same and r.list.has(id) and dist64(r.list[id].planet, f.world.planet(f.cargo.crates[id].global_position)) < .3
+	check(same, "Alfa sees both crates at the same pad spots (%s)" % str(r).left(160))
+	# Alfa carries the S into the bay.
+	var bay = bay_of(f.cargo)
+	var small = null
+	for id in f.cargo.crates:
+		if f.cargo.crates[id].kind == "S": small = f.cargo.crates[id]
+	await ask(a, "disembark")
+	await seconds(1.0)
+	var up: Vector3 = f.world.up(small.global_position)
+	var feet: Vector3 = small.global_position - up * small.half() + (f.rocket.global_position - small.global_position).slide(up).normalized() * 1.0
+	await ask(a, "place", [f.world.planet(feet + up * .05), true])
+	await seconds(.5)
+	await ask(a, "cargo", ["take", [small.net_id]])
+	var held := await until(func(): return is_instance_valid(small) and small.carrier == a, 4)
+	check(held, "Alfa picks up the S on the pad")
+	await ask(a, "place", [bay_stand(f, bay), true])
+	await until(func(): return f.cargo.body_of(a) != null and f.cargo.torso(f.cargo.body_of(a)).distance_to(bay.mouth_global(0)) < 2.0, 4)
+	await ask(a, "cargo", ["doors", [bay.uid()]])
+	await until(func(): return bay.open >= 1.0, 4)
+	await ask(a, "cargo", ["load", [bay.uid(), 1]])
+	var loaded := await until(func(): return cells_of(f).has("S"), 4)
+	await seconds(2.5)
+	check(loaded and f.cargo.crates.size() == 1 and f.cargo.supplied == {"L": 1, "S": 1}, "S in the bay, the L still waits, nothing new (%s, %d loose)" % [str(cells_of(f)), f.cargo.crates.size()])
+	r = await ask(a, "creport")
+	check(r is Dictionary and r.crates == 1 and r.cells.has("S"), "Alfa: S in the bay, one crate on the pad (%s)" % str(r).left(120))
+	await ask(a, "free")
+	# Declined: a fresh pad brings none.
+	Contracts.decline()
+	var old_id: int = f.get_instance_id()
+	f.relaunch()
+	await until(func(): return flight() != null and flight().get_instance_id() != old_id and flight().net != null, 20)
+	f = flight()
+	await wait_flight([a], 30)
+	await until(func(): return f.cargo.net != null and f.cargo.net.ready_peers.has(a), 15)
+	await seconds(2.0)
+	r = await ask(a, "creport")
+	check(f.cargo.crates.is_empty() and r is Dictionary and r.crates == 0, "No contract: no crates on the pad, host and Alfa (%d / %s)" % [f.cargo.crates.size(), str(r.get("crates") if r is Dictionary else r)])
+	await host_leaves([a], "supply")
 	Contracts.reset()
 
 
