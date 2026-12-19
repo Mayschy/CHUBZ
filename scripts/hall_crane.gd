@@ -144,9 +144,6 @@ func build_crane() -> void:
 	hall.rocket.linear_damp = .25
 	hall.rocket.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	hall.rocket.can_sleep = false
-	# v19: contacts tell the crane when the rocket rests on a crate, a part or the stair.
-	hall.rocket.contact_monitor = true
-	hall.rocket.max_contacts_reported = 8
 	hall.add_child(hall.rocket)
 
 
@@ -190,15 +187,26 @@ func stack_low() -> float:
 
 ## v19: the hanging rocket sits on something under its bottom (a crate, a part,
 ## the stair deck). Lowering further would crush it into the floor.
+## A shape query, not contact_monitor: reporting contacts on the hanging rocket
+## changed how carried parts slide past it (check_net fin case).
 func resting_below() -> bool:
 	if not hall.hanging:
 		return false
-	var state := PhysicsServer3D.body_get_direct_state(hall.rocket.get_rid())
-	if not state:
-		return false
-	var bottom := hall.rocket.global_position.y + minf(stack_low(),hall.rig.lowest_y())
-	for i in state.get_contact_count():
-		if state.get_contact_local_position(i).y < bottom + .8 and state.get_contact_local_normal(i).y > .5:
+	var cap := hall.assembly.capsule()
+	var low := stack_low()
+	var space := hall.get_world_3d().direct_space_state
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.collision_mask = hall.FREE_LAYER | hall.GANTRY_LAYER
+	query.exclude = [hall.rocket.get_rid()]
+	for row in Workshop.layout:
+		var part := Workshop.part(row)
+		# Only the parts at the bottom of the stack can sit on something.
+		if (row.pos.y - part.height / 2 - cap.pos.y) * hall.K > low + .3:
+			continue
+		query.shape = hall.assembly.shape_for(row.id)
+		var local := Transform3D(RocketPart.orientation(row),hall.assembly.local_of(row))
+		query.transform = (hall.rocket.global_transform * local).translated(Vector3.DOWN * .12)
+		if not space.intersect_shape(query,1).is_empty():
 			return true
 	return false
 
