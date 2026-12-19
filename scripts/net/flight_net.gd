@@ -697,7 +697,9 @@ func _send_state() -> void:
 	var ints := PackedInt32Array([flight.stage, flags, flight.landings, list.size()])
 	var floats := PackedFloat32Array([flight.throttle_command, flight.duration, flight.ceiling, flight.peak])
 	var coords := PackedFloat64Array([clock])
-	var texts := PackedStringArray([flight.pilot.mode, flight.rocket.recovery.status, flight.rocket.recovery.warning])
+	# v22: + the autopilot's status line (hop: "Refuel first: ..."), for a guest pilot's HUD.
+	var texts := PackedStringArray([flight.pilot.mode, flight.rocket.recovery.status, flight.rocket.recovery.warning,
+		String(flight.pilot.get("status")) if flight.pilot.get("status") != null else ""])
 	for body: RocketBody in list:
 		var r := body.recovery
 		var bits := int(body.gear_down) | int(body.on_ground) << 1 | int(body.broken) << 2 | int(body.stabilization) << 3
@@ -740,7 +742,7 @@ func state(ints: PackedInt32Array, floats: PackedFloat32Array, coords: PackedFlo
 	offset = minf(offset, local - t) if offset != INF else local - t
 	_push(globals, [t, {"stage": ints[0], "flags": ints[1], "landings": ints[2], "throttle": floats[0],
 		"duration": floats[1], "ceiling": floats[2], "peak": floats[3], "mode": texts[0],
-		"status": texts[1], "warning": texts[2]}])
+		"status": texts[1], "warning": texts[2], "pilot_status": texts[3] if texts.size() > 3 else ""}])
 	var i := 4
 	var f := 4
 	var c := 1
@@ -951,6 +953,8 @@ func _apply_globals(data: Dictionary) -> void:
 	flight.ceiling = data.ceiling
 	flight.peak = data.peak
 	flight.pilot.mode = data.mode
+	if flight.pilot.get("status") != null:
+		flight.pilot.set("status", data.pilot_status)
 	flight.rocket.recovery.status = data.status
 	flight.rocket.recovery.warning = data.warning
 
