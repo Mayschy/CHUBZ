@@ -96,6 +96,8 @@ var _t := 0.0
 var _shown := 0.0
 var _circ := PackedVector2Array()
 var _circ_c := PackedVector2Array()
+var _fan := PackedInt32Array()     # triangle fan over _circ: no per-call triangulation
+var _one := PackedColorArray([Color.WHITE])
 var _drop := PackedVector2Array()
 var _hb := PackedVector2Array()
 var _stage := Transform2D.IDENTITY
@@ -120,6 +122,8 @@ func _ready() -> void:
 		var a := TAU * i / 40.0
 		_circ.append(Vector2(cos(a), sin(a)))
 	_circ_c = _circ.duplicate()
+	for i in range(1, _circ.size() - 1):
+		_fan.append_array([0, i, i + 1])
 	_circ_c.append(_circ[0])
 	for i in 15:
 		var a := PI * 0.15 + TAU * 0.85 * i / 14.0
@@ -229,9 +233,16 @@ func _floor() -> void:
 # ------------------------------------------------------------------ primitives
 
 func _ell(xf: Transform2D, fill: Color, line := true, w := OW) -> void:
-	draw_colored_polygon(xf * _circ, fill)
+	_fill(xf * _circ, fill)
 	if line:
 		draw_polyline(xf * _circ_c, OUTLINE, w, true)
+
+
+## Fills a convex _circ ellipse (already transformed). Same triangles as
+## draw_colored_polygon, without Godot triangulating the 40 points every call.
+func _fill(points: PackedVector2Array, col: Color) -> void:
+	_one[0] = col
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), _fan, points, _one)
 
 
 func _ring(xf: Transform2D, col: Color, w: float) -> void:
@@ -241,17 +252,17 @@ func _ring(xf: Transform2D, col: Color, w: float) -> void:
 ## Cel-shaded ellipse: shade crescent bottom-right, base, soft highlight, outline.
 func _blob(px: Transform2D, c: Vector2, r: Vector2, base: Color, shade: Color, hi: Color, rot := 0.0, line := true) -> void:
 	var xf := px * Transform2D(rot, r, 0.0, c)
-	draw_colored_polygon(xf * _circ, shade)
-	draw_colored_polygon((xf * Transform2D(0.0, Vector2(0.88, 0.84), 0.0, Vector2(-0.08, -0.13))) * _circ, base)
+	_fill(xf * _circ, shade)
+	_fill((xf * Transform2D(0.0, Vector2(0.88, 0.84), 0.0, Vector2(-0.08, -0.13))) * _circ, base)
 	if hi.a > 0.0:
-		draw_colored_polygon((xf * Transform2D(-0.6, Vector2(0.3, 0.15), 0.0, Vector2(-0.4, -0.5))) * _circ, hi)
+		_fill((xf * Transform2D(-0.6, Vector2(0.3, 0.15), 0.0, Vector2(-0.4, -0.5))) * _circ, hi)
 	if line:
 		draw_polyline(xf * _circ_c, OUTLINE, OW, true)
 
 
 func _shadow(at: Vector2, w: float, height: float) -> void:
 	var k := clampf(1.0 - height / 260.0, 0.25, 1.0)
-	draw_colored_polygon(Transform2D(0.0, Vector2(w * (0.55 + 0.45 * k), 9.0 * (0.6 + 0.4 * k)), 0.0, Vector2(at.x, GROUND + 2.0)) * _circ, Color(0, 0, 0, 0.55 * k))
+	_fill(Transform2D(0.0, Vector2(w * (0.55 + 0.45 * k), 9.0 * (0.6 + 0.4 * k)), 0.0, Vector2(at.x, GROUND + 2.0)) * _circ, Color(0, 0, 0, 0.55 * k))
 
 
 ## Rubber-hose limb from a to b with natural length; bends toward `side`.
@@ -377,7 +388,7 @@ func _chub(c: Chub) -> void:
 	_face(c, head, u)
 	# helmet glass
 	var hx := head * Transform2D(0.0, Vector2(0.465, 0.465), 0.0, Vector2(0.0, -0.035))
-	draw_colored_polygon(hx * _circ, GLASS)
+	_fill(hx * _circ, GLASS)
 	_ring(hx * Transform2D(0.0, Vector2(1.012, 1.012), 0.0, Vector2.ZERO), OUTLINE, OW)
 	_ring(hx, GLASS_RIM, 2.2)
 	var arc := PackedVector2Array()
@@ -644,7 +655,7 @@ func _scene_boot(t: float) -> void:
 				var a := PI + PI * i / 10.0
 				top.append(bxf * Vector2(cos(a), sin(a)))
 			draw_colored_polygon(top, Color("#5b4a3c"))
-			draw_colored_polygon(Transform2D(0.0, Vector2(18.0, 8.0), 0.0, Vector2(bx - 8.0, GROUND - 9.0)) * _circ, Color("#7a6552"))
+			_fill(Transform2D(0.0, Vector2(18.0, 8.0), 0.0, Vector2(bx - 8.0, GROUND - 9.0)) * _circ, Color("#7a6552"))
 			draw_polyline(top, OUTLINE, OW, true)
 	# barrel hop
 	var tb := _since(t, 0.25, T)
@@ -1501,7 +1512,7 @@ func _rocket(foot: Vector2, infl: float, tremble: float, sq: float, t: float) ->
 			draw_circle(ep, 3.4, INK, true, -1.0, true)
 			draw_circle(ep + Vector2(-1, -1), 1.2, Color.WHITE, true, -1.0, true)
 		else:
-			draw_colored_polygon(Transform2D(0.0, Vector2(1.8, 2.6), 0.0, ep) * _circ, INK)
+			_fill(Transform2D(0.0, Vector2(1.8, 2.6), 0.0, ep) * _circ, INK)
 	if wide:
 		draw_circle(wc + Vector2(0, 10), 3.0, MOUTH_IN, true, -1.0, true)
 	else:

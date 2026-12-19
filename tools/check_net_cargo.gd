@@ -4,7 +4,7 @@ extends SceneTree
 ## decides; the guest mirrors crates and bay cells (scripts/cargo/cargo_net.gd).
 ## Run with tools/run_net_cargo_checks.sh (host + one client on 127.0.0.1).
 
-const Probe := preload("res://tools/net_probe.gd")
+const Probe := preload("net_probe.gd")
 
 var failures := 0
 var role := ""

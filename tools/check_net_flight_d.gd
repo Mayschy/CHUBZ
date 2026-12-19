@@ -6,7 +6,7 @@ extends SceneTree
 ## Untyped on purpose: naming FlightSession here would compile launch.gd
 ## before the autoloads exist in --script mode.
 
-const Probe := preload("res://tools/net_probe.gd")
+const Probe := preload("net_probe.gd")
 const PAD := "res://scenes/launch.tscn"
 const HALL := "res://scenes/hall.tscn"
 

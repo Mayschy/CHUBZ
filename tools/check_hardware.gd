@@ -1,4 +1,4 @@
-extends "res://tools/hall_shots.gd"
+extends "hall_shots.gd"
 var errors := 0
 
 func verify(ok: bool, label: String):

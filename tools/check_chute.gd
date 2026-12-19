@@ -3,7 +3,7 @@ extends SceneTree
 ## the canopy falls away and is freed, and a cut chute needs EVA repacking.
 ## Run: godot --headless --path . --fixed-fps 60 --script res://tools/check_chute.gd
 
-const Landing := preload("res://tools/check_landing.gd")
+const Landing := preload("check_landing.gd")
 const R := Terrain.RADIUS
 
 var failures := 0
@@ -128,4 +128,7 @@ func run():
 	print("  errors: ",errors.count," ",errors.first)
 	check(errors.count==0,"No errors logged")
 	print("Failures: ",failures)
+	# helper is a second SceneTree used for its terrain helpers: free it, or its
+	# root window, worlds and fonts are reported as leaks at exit.
+	helper.free()
 	quit(1 if failures else 0)

@@ -1,4 +1,4 @@
-extends "res://tools/check_boarding.gd"
+extends "check_boarding.gd"
 
 func run():
 	change_scene_to_file("res://scenes/launch.tscn")

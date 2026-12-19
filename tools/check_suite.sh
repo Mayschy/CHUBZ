@@ -46,10 +46,18 @@ script() {
     check "$1" "$3" "$godot" --headless --path "$root" --fixed-fps "$2" --script "res://tools/check_$1.gd"
 }
 if [ "$suite" = tag ]; then
-    [ -x "$exe" ] || { echo "Missing native export: $exe" >&2; exit 1; }
+    # A .pck (tools/export_check.sh) runs on this Godot; anything else is a native export.
+    case $exe in
+    *.pck)
+        [ -f "$exe" ] || { echo "Missing pack: $exe" >&2; exit 1; }
+        set -- "$godot" --main-pack "$exe" ;;
+    *)
+        [ -x "$exe" ] || { echo "Missing native export: $exe" >&2; exit 1; }
+        set -- "$exe" ;;
+    esac
     script orbit 10 '^Jolt orbit '
     script mission 10 '^stable true .*success true'
-    check verify-return '^CHUBZ ORBITER PASS' "$exe" --headless --fixed-fps 10 -- --verify-return --verify-orbiter
+    check verify-return '^CHUBZ ORBITER PASS' "$@" --headless --fixed-fps 10 -- --verify-return --verify-orbiter
 else
     script prototype 60 'Failures: 0'
     script stages 60 'Failures 0'
