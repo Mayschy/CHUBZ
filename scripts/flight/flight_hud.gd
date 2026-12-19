@@ -56,7 +56,10 @@ func setup() -> void:
 		cells += "[cell][color=#ffb650]%s[/color][/cell][cell]%s[/cell]" % pair
 	keys.text = "[table=4]"+cells+"[/table]"
 	hud.controls.content.add_child(keys)
-	SetDressing.button(_row(hud.controls.content,Vector2(16,226),Vector2(372,46)), "Return to Workshop", Navigation.leave.bind(Navigation.HALL))
+	# v22: the old mission plate's ways home (FlightNet hides both on guests).
+	var ways := _row(hud.controls.content,Vector2(16,226),Vector2(372,46))
+	for item in [["Relaunch from Pad",Navigation.leave.bind(Navigation.PAD)],["Return to Workshop",Navigation.leave.bind(Navigation.HALL)]]:
+		SetDressing.button(ways,item[0],item[1]).add_theme_font_size_override("font_size",16)
 	var map_layer := CanvasLayer.new()
 	map_layer.layer = 10
 	flight.add_child(map_layer)

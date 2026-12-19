@@ -519,7 +519,9 @@ func _build_ui() -> void:
 	banner.set_anchors_preset(Control.PRESET_CENTER)
 	banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	banner.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_offsets(banner, -180)
+	# v22: well below the objective chip (y 120..~175) and the strip above it,
+	# above the middle of the screen; nothing else lives there.
+	_offsets(banner, -110)
 	var inside := VBoxContainer.new()
 	banner.add_child(inside)
 	banner_title = _ui_label(inside, 54, SetDressing.HATCH_OPEN)

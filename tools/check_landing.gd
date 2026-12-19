@@ -259,18 +259,15 @@ func hill_checks(f) -> void:
 	check(f.finished and f.landings>=1 and f.success,"Hill landing recorded as safe")
 	check(absf(agl)<1.5 and absf(b.altitude()-e)<1.5,"Rocket rests on terrain surface")
 	check(b.up().dot(b.basis.y)>.95,"Rocket upright on hill")
-	check(f.mission.visible,"Mission menu appears after touchdown")
+	# v22 (owner): no mission plate any more, the outcome is still recorded.
+	check(not f.mission.visible and f.mission.outcome=="SAFE LANDING","Touchdown recorded without a mission plate (%s)" % f.mission.outcome)
 	check(landed and f.boarding.exit_state()[0]=="ok","Exit allowed after settling")
 	check(f.throttle_command==0 and b.throttle==0,"Touchdown leaves throttle cut")
 
-	# Mission menu Tab toggle (inside the capsule).
-	var before: bool = f.mission.open
+	# v22: Tab no longer unfolds a mission card.
 	await key(KEY_TAB,true)
 	await key(KEY_TAB,false)
-	var opened: bool = f.mission.open
-	await key(KEY_TAB,true)
-	await key(KEY_TAB,false)
-	check(not before and opened and not f.mission.open,"Tab toggles mission menu")
+	check(not f.mission.open and not f.mission.visible,"Tab shows no mission plate")
 
 	# Step outside.
 	var access = f.boarding
@@ -408,7 +405,7 @@ func water_checks() -> void:
 		await physics_frame
 	var state: Array = f.boarding.exit_state()
 	check(state[0]=="ok","Exit allowed after settling on water")
-	check(f.finished and f.mission.visible and f.mission.outcome=="SPLASHDOWN","Splashdown reported")
+	check(f.finished and f.mission.outcome=="SPLASHDOWN","Splashdown reported")
 	await key(KEY_F,true)
 	await ticks(48)
 	await key(KEY_F,false)
@@ -455,7 +452,7 @@ func water_hard_entry_check() -> void:
 	await ticks(60)
 	print("  hard entry: entry %.1f  broken %s  wet %.2f  splashes %d  outcome %s" % [b.touchdown,b.broken,b.wet,f.splashes.size(),f.mission.outcome])
 	check(b.touchdown>24 and b.touchdown<=30 and f.mission.outcome=="HARD LANDING" and not b.broken and b.wet>0,"Hard water entry below crash speed survives")
-	check(f.splashes.size()>0 and f.finished and f.mission.visible,"Hard water entry reported")
+	check(f.splashes.size()>0 and f.finished and f.mission.outcome!="","Hard water entry reported")
 	await ticks(360)
 	print("  hard entry after 6 s: base altitude %.2f  wet %.2f  speed %.2f" % [b.altitude(),b.wet,b.linear_velocity.length()])
 	check(not b.broken and absf(b.altitude()-Terrain.SEA)<4.0,"Deep plunge bobs back to the surface")

@@ -703,9 +703,14 @@ func host_station() -> void:
 	var done := await until(func(): return f.station.completions == 1, 8)
 	check(done and Contracts.status() == Contracts.COMPLETE, "Host: CONTRACT COMPLETE with L + S on the pad (zone L %d S %d)" % [f.station.zone_counts.L, f.station.zone_counts.S])
 	check(f.station.banner.visible, "Host shows the banner")
+	# v22 (owner): the banner came up right over the objective plate.
+	var over := over_chip(f)
+	check(over.is_empty() and not f.station.banner.get_global_rect().intersects(f.station.chip.get_global_rect()),
+		"Host: nothing covers the objective plate while the banner shows (%s)" % str(over))
 	await seconds(1.0)
 	r = await ask(a, "station")
 	check(r is Dictionary and r.completions == 1 and r.banner and r.status == "complete" and r.logged >= 1, "Alfa sees CONTRACT COMPLETE and logs it (%s)" % str(r).left(200))
+	check(r is Dictionary and r.over.is_empty(), "Alfa: nothing covers the objective plate while the banner shows (%s)" % str(r.get("over") if r is Dictionary else r))
 	check(session.scene_calls_dropped == 0, "No scene calls dropped (%d)" % session.scene_calls_dropped)
 	await host_leaves([a], "station")
 	Contracts.reset()
@@ -956,13 +961,14 @@ func over_chip(f) -> Array:
 	return list
 
 
-## Texts of visible buttons under `node`.
-func button_texts(node: Node) -> Array:
+## Texts of visible buttons under `node` (`own`: not hidden themselves, the
+## panel around them may be folded).
+func button_texts(node: Node, own := false) -> Array:
 	var list := []
 	if node == null:
 		return list
 	for b in node.find_children("*", "Button", true, false):
-		if b.is_visible_in_tree():
+		if b.visible if own else b.is_visible_in_tree():
 			list.append(String(b.text))
 	return list
 
@@ -972,12 +978,7 @@ func menus(f) -> Dictionary:
 	nav.pause_game()
 	var pause := button_texts(nav.overlay)
 	nav.resume()
-	var panel: Control = f.hud.controls
-	var was: bool = panel.visible
-	panel.visible = true
-	var controls := button_texts(panel)
-	panel.visible = was
-	return {"pause": pause, "controls": controls}
+	return {"pause": pause, "controls": button_texts(f.hud.controls, true)}
 
 
 ## Planet position of the hatch of seat `uid` as this machine shows it.
@@ -1334,7 +1335,7 @@ func client_command(command: String, args: Array):
 			return {"goal": st.goal_line.text, "nav": st.nav_line.text, "pumping": st.pumping, "fill": st.fill,
 				"bar": st.pump_bar.visible, "pump": st.pump_text.text, "completions": st.completions,
 				"banner": st.banner.visible, "status": Contracts.status(), "logged": Contracts._own().log.size(),
-				"fuel": f.rocket.fuel}
+				"fuel": f.rocket.fuel, "over": over_chip(f)}
 		"ui":   # v22 far: plates on screen, Esc and F4 buttons
 			if not f:
 				return null

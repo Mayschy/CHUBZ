@@ -372,8 +372,9 @@ func pause_game() -> void:
 	elif workshop or hall:
 		button(rows,"Go to Launch Pad",go.bind(PAD)).disabled = not Workshop.valid()
 	else:
+		# v22: the ways home of the old mission plate (Relaunch / Return), host and Solo.
+		button(rows,"Relaunch from Pad",leave.bind(PAD))
 		button(rows,"Return to Workshop",leave.bind(HALL))
-		button(rows,"Restart Flight",leave.bind(PAD))
 	button(rows,"Settings",settings)
 	button(rows,"Main Menu",leave.bind(MENU))
 	button(rows,"Exit Game",leave.bind(""))

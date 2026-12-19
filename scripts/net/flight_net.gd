@@ -114,7 +114,7 @@ func _ready() -> void:
 		# Nobody flies from here until the host hands out seats.
 		_enter(-1, "")
 		for button in flight.find_children("*", "Button", true, false):
-			if button.text in ["Return to Workshop", "Relaunch from pad", "Return to hangar"]:
+			if button.text in ["Return to Workshop", "Relaunch from Pad"]:
 				button.hide()
 		Session.to_host(self, "hello_flight", [], 8)
 	_crew()
