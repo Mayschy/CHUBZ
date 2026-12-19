@@ -9,7 +9,7 @@ signal status_changed(text: String)
 enum Mode {SOLO, HOST, CLIENT}
 
 const NetCode := preload("res://scripts/net/net_code.gd")
-const GAME_VERSION := "0.0.21"
+const GAME_VERSION := "0.0.22"
 const PROTOCOL := 2                   # 2: online flight (v0.0.14)
 const PORT := 7777
 const MAX_PLAYERS := 3

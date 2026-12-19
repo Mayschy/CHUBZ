@@ -55,6 +55,30 @@ func _init() -> void:
 
 
 ## Great-circle distance from the pad (planet +Y) for a planet-centred point.
+## v0.0.22 biomes. Terrain.biome() picks one for vegetation, shading and the map.
+enum Biome {TEMPERATE, SNOW, DESERT, ALPINE}
+## Nothing may change within this great-circle distance of the launch pad and
+## of every station (Hopper landings are calibrated there):
+## tools/check_terrain_lock.gd compares against tools/terrain_baseline.json.
+const LOCK := 30000.0
+
+
+## 1 inside LOCK of the pad or a station, 0 well outside (new features fade in
+## between LOCK and LOCK + 6 km). Multiply every v0.0.22 change by (1 - locked).
+static func locked(x: float, y: float, z: float) -> float:
+	var p := Vector3(x,y,z)
+	var d := pad_distance(x,y,z)
+	for s in Stations.LIST:
+		d = minf(d,Stations.distance(s,p))
+	return 1.0-smoothstep(LOCK,LOCK+6000.0,d)
+
+
+## Biome at a planet-centred point. Stub until the biome pass; locked ground
+## is always TEMPERATE.
+func biome(x: float, y: float, z: float) -> int:
+	return Biome.TEMPERATE
+
+
 static func pad_distance(x: float, y: float, z: float) -> float:
 	return RADIUS*atan2(sqrt(x*x+z*z),y)
 
