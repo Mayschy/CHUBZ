@@ -203,7 +203,7 @@ func _pad() -> void:
 		var stripe := _box(Vector3(.6, .02, 5), Vector3(-30.0 - k * 1.2, line, 0), yellow, false)
 		stripe.rotation.y = .5
 	_text("KETTLE FLATS", Vector3(0, line + .01, 24), .045, PAINT, 0.0, true)
-	_text("FUEL  >", Vector3(-27, line + .01, -6), .03, YELLOW, PI / 2, true)
+	_text("<  FUEL", Vector3(-24, line + .01, -5), .03, YELLOW, 0.0, true)
 
 
 func _lights() -> void:
@@ -224,7 +224,7 @@ func _lights() -> void:
 			_mesh(stem, spot + Vector3.UP * .25, post, 3000.0)
 			# Green marks the corners, amber the edges, like a real helipad.
 			var corner: bool = absf(spot.x) > half - .5 and absf(spot.z) > half - .5
-			_mesh(cap, spot + Vector3.UP * .55, green if corner else lamps, 0.0)
+			_mesh(cap, spot + Vector3.UP * .55, green if corner else lamps, 8000.0)
 	for at in [Vector3(-38, 7, -6), Vector3(20, 7, 44)]:
 		var lamp := OmniLight3D.new()
 		lamp.position = at
@@ -311,8 +311,8 @@ func _mast() -> void:
 	for side in [-1, 1]:
 		var guy := _cylinder(.025, 12.5, MAST + Vector3(side * 4.5, 6.0, 0), steel)
 		guy.rotation.z = side * .62
-	# Strobe: a lamp, a halo with a fixed screen size and a light column that
-	# cuts through fog, so the station can be found from the air.
+	# Strobe: a lamp, a halo with a fixed screen size and a light column above
+	# the mast that cuts through fog, so the station can be found from the air.
 	strobe = _glow(RED, 6.0)
 	var lamp := SphereMesh.new()
 	lamp.radius = .45
@@ -342,13 +342,13 @@ func _mast() -> void:
 	beam.albedo_texture = _fade()
 	beam.albedo_color = Color(TEAL, .5)
 	var column := CylinderMesh.new()
-	column.top_radius = 9.0
-	column.bottom_radius = 2.5
+	column.top_radius = 22.0
+	column.bottom_radius = 1.2
 	column.height = BEAM_HEIGHT
 	column.radial_segments = 16
 	column.cap_top = false
 	column.cap_bottom = false
-	var shaft := _mesh(column, Vector3(0, BEAM_HEIGHT * .5, 0), beam, 0.0)
+	var shaft := _mesh(column, MAST + Vector3(0, MAST_HEIGHT + BEAM_HEIGHT * .5, 0), beam, 0.0)
 	shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	shaft.extra_cull_margin = 2000
 
@@ -428,7 +428,7 @@ func animate(seconds: float, night: float) -> void:
 	var on := fmod(seconds, 1.2) < .14
 	strobe.emission_energy_multiplier = 14.0 if on else .6
 	glow.albedo_color = Color(1, .35, .25, .95 if on else .14)
-	beam.albedo_color = Color(TEAL, .22 + .38 * night)
+	beam.albedo_color = Color(TEAL, .32 + .3 * night)
 	lamps.emission_energy_multiplier = 1.2 + 4.0 * night
 	for lamp in night_lights:
 		lamp.light_energy = 3.0 * night

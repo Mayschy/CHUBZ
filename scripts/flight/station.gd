@@ -413,8 +413,10 @@ func _hud(delta: float) -> void:
 		for kind in contract.need:
 			parts.append("%s %d/%d" % [kind, mini(int(zone_counts.get(kind, 0)), int(contract.need[kind])), int(contract.need[kind])])
 		nav_line.text = "AT %s   ·   crates in zone   %s" % [title, "   ".join(parts)]
+	elif metres <= Stations.PAD * 1.3:
+		nav_line.text = "AT %s   ·   on the pad   ·   free fuel at the pump, west edge" % title
 	elif metres <= Stations.FLAT:
-		nav_line.text = "AT %s   ·   %.0f m to the pad   ·   fuel pump on the west edge" % [title, maxf(0.0, metres)]
+		nav_line.text = "AT %s   ·   %.0f m to the pad" % [title, metres]
 	else:
 		nav_line.text = "%s   %s   ·   bearing %03d°" % [title, _km(metres), roundi(bearing_deg) % 360]
 	arrow.visible = metres > Contracts.ZONE * .5
@@ -440,8 +442,10 @@ func _hud(delta: float) -> void:
 	pump_bar.value = fill * 100.0
 	pump_bar.visible = pumping or (near and fill > 0.0)
 	pump_panel.visible = text != "" and not flight.mission.open
+	var screen_text := ("%d%%" % roundi(fill * 100.0)) if pumping else "FREE\nFUEL"
 	for s in sites:
-		s.node.screen.text = ("%d%%" % roundi(fill * 100.0)) if pumping else "FREE\nFUEL"
+		if s.node.screen.text != screen_text:
+			s.node.screen.text = screen_text
 	if banner_left > 0.0:
 		banner_left = maxf(0.0, banner_left - delta)
 		banner.modulate.a = clampf(banner_left / .8, 0.0, 1.0)
@@ -469,7 +473,7 @@ func _build_ui() -> void:
 	ui.add_child(chip)
 	chip.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	chip.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	chip.offset_top = 12
+	_offsets(chip, 12)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	chip.add_child(row)
@@ -490,7 +494,7 @@ func _build_ui() -> void:
 	pump_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	pump_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	pump_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	pump_panel.offset_bottom = -150
+	_offsets(pump_panel, -215)   # above the jetpack gauge and the boarding prompt
 	var stack := VBoxContainer.new()
 	pump_panel.add_child(stack)
 	pump_text = _ui_label(stack, 22, SetDressing.READY)
@@ -514,8 +518,7 @@ func _build_ui() -> void:
 	banner.set_anchors_preset(Control.PRESET_CENTER)
 	banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	banner.grow_vertical = Control.GROW_DIRECTION_BOTH
-	banner.offset_top = -180
-	banner.offset_bottom = -180
+	_offsets(banner, -180)
 	var inside := VBoxContainer.new()
 	banner.add_child(inside)
 	banner_title = _ui_label(inside, 54, SetDressing.HATCH_OPEN)
@@ -524,6 +527,14 @@ func _build_ui() -> void:
 	banner_sub = _ui_label(inside, 24, SetDressing.TEXT)
 	banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner.hide()
+
+
+## A zero-size box on its anchor point that grows around its content.
+static func _offsets(box: Control, y: float) -> void:
+	box.offset_left = 0
+	box.offset_right = 0
+	box.offset_top = y
+	box.offset_bottom = y
 
 
 func _ui_label(parent: Control, px: int, tint: Color) -> Label:
