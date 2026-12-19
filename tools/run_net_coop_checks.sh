@@ -3,7 +3,8 @@
 # (cargo: cargo in flight + guest leaving with a crate; hangar: guest leaves
 # with a crate in the hangar; three: three players, jetpack, drop-out mid-flight;
 # relaunch: relaunching from the pad, twice in a row, with a guest;
-# station: v20 contract, refuel by the guest, delivery at Kettle Flats).
+# station: v20 contract, refuel by the guest, delivery at Kettle Flats;
+# hop: v21 Hopper autopilot online, host pilot and guest pilot).
 # Usage: GODOT_BIN=/path/to/godot tools/run_net_coop_checks.sh [lag_ms]
 #   NET_PORT (default 7880), SCENARIOS="cargo hangar three" picks runs,
 #   CHUBZ_ASYNC_LOAD=1 runs with the threaded scene loading of the real game.
@@ -12,7 +13,7 @@ godot=${GODOT_BIN:-godot}
 root=$(cd "$(dirname "$0")/.." && pwd)
 port=${NET_PORT:-7880}
 lag=${1:-0}
-scenarios=${SCENARIOS:-"cargo hangar three relaunch station"}
+scenarios=${SCENARIOS:-"cargo hangar three relaunch station hop"}
 logs="$root/.godot/checks/net-coop-$lag${CHUBZ_ASYNC_LOAD:+-async}"
 rm -rf "$logs"
 mkdir -p "$logs"
@@ -39,7 +40,13 @@ done
 all=$(cat "$logs"/*.log)
 passes=$(printf '%s\n' "$all" | grep -c "\] PASS")
 # Every engine ERROR counts (Node not found, RPC to a peer that left, ...),
-# except the headless dummy renderer noise and leaks reported at exit.
-fails=$(printf '%s\n' "$all" | grep "\] FAIL\|ERROR" | grep -c -v "dummy\|Dummy\|leaked at exit")
+# except the headless dummy renderer noise and leaks reported at exit. v21: an
+# ERROR whose "at:" line is in servers/rendering/dummy is noise too (the hop
+# scenario frees a pad after re-entry heating: material_get_instance_shader_parameters).
+fails=$(printf '%s\n' "$all" | awk '
+    /\] FAIL/ { n++ }
+    /ERROR/ && !/dummy|Dummy|leaked at exit/ { pending = 1; next }
+    pending { if ($0 !~ /servers\/rendering\/dummy/) n++; pending = 0 }
+    END { if (pending) n++; print n + 0 }')
 echo "NET COOP CHECKS: $passes passed, $fails failed (lag $lag ms, logs in $logs)"
 [ "$fails" -eq 0 ]
