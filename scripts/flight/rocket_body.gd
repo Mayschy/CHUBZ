@@ -313,6 +313,60 @@ func _burn(dt: float) -> void:
 				stack.entries[i].power *= draw/demand
 
 
+# --- v20 station: refuelling ------------------------------------------------------
+
+## Liquid propellant the tanks can hold. Solid grains (S-04) are not refillable.
+func liquid_capacity() -> float:
+	var total := 0.0
+	for i in stack.parts.size():
+		if not stack.parts[i].solid:
+			total += stack.parts[i].propellant
+	return total
+
+
+## Liquid propellant on board now.
+func liquid_fuel() -> float:
+	if not priority:
+		return fuel
+	var total := 0.0
+	for i in stack.parts.size():
+		if not stack.parts[i].solid:
+			total += float(stack.entries[i].get("remaining",0.0))
+	return total
+
+
+## Pumps up to `kg` of liquid propellant into the tanks; returns what went in.
+## Per-part tanks (priority stacks) fill bottom first, the order they drain in;
+## solid boosters keep whatever grain they have left.
+func refuel(kg: float) -> float:
+	if kg<=0.0 or broken:
+		return 0.0
+	var added := 0.0
+	if not priority:
+		added = clampf(stack.fuel_capacity-fuel,0.0,kg)
+		fuel += added
+	else:
+		for i in stack.parts.size():
+			var part := stack.parts[i]
+			if part.solid or part.propellant<=0.0:
+				continue
+			var row: Dictionary = stack.entries[i]
+			var have := float(row.get("remaining",0.0))
+			var take := clampf(part.propellant-have,0.0,kg-added)
+			row.remaining = have+take
+			added += take
+			if added>=kg:
+				break
+		fuel += added
+	_update_mass()
+	return added
+
+
+## Fills every liquid tank to the brim. Returns the kilograms pumped.
+func refuel_full() -> float:
+	return refuel(liquid_capacity())
+
+
 func active_count() -> int:
 	var liquid := fuel
 	for i in engines:
