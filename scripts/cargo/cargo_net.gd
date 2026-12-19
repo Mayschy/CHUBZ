@@ -3,7 +3,8 @@ extends Node
 ## and flight_net.gd, on its own node and RPCs, so the older protocol is untouched.
 ##
 ## Clients ask (cargo_ask: take / drop / load / unload) and the host's yard
-## decides. The host sends 10 Hz reliable state (a few crates: small packets) to clients whose CargoNet said hello:
+## decides. The host sends reliable state at up to 10 Hz (only when it changed, else a
+## 1 s keepalive; a few crates: small packets) to clients whose CargoNet said hello:
 ## every crate (id, kind, carrier, pose) and every loaded bay row (uid, cells).
 ## Poses are hall coordinates in the hangar and planet float64 coordinates in
 ## flight (world.gd), so each machine's floating origin may differ. A crate in
@@ -13,6 +14,8 @@ extends Node
 const STATE_HZ := 10.0
 const MTU_SAFE := 1100
 const FORGET := 1.0                   # client: a crate the beam took is not re-created from an older state
+## v19 build: the 10 Hz tick sends only when the state changed, plus this keepalive.
+const KEEPALIVE := 1.0
 
 var yard: Node
 var ready_peers: Dictionary = {}      # host: clients whose CargoNet exists
@@ -22,6 +25,10 @@ var asked: Array = []                 # client: requests sent (tests)
 var refusals: Array = []              # client: host refusals (tests)
 var beams: int = 0                    # client: beam events applied (tests)
 var gone: Dictionary = {}             # client: crate id -> msec it was taken by the beam
+var sent_ints := PackedInt32Array()   # host: last state sent (unchanged ticks are skipped)
+var sent_coords := PackedFloat64Array()
+var sent_at: int = -1000000           # host: msec of the last state
+var skipped: int = 0                  # host: unchanged ticks not sent (tests, bench)
 
 
 func _ready() -> void:
@@ -124,7 +131,7 @@ func _process(delta: float) -> void:
 	timer += delta
 	if timer >= 1.0 / STATE_HZ:
 		timer = fmod(timer, 1.0 / STATE_HZ)
-		_send_state()
+		_send_state(false)
 
 
 ## Rows that may hold crates: the hangar design, or every stage in flight.
@@ -138,7 +145,9 @@ func _rows() -> Array:
 	return list
 
 
-func _send_state() -> void:
+## `always` false (the 10 Hz tick): skip a state equal to the last one sent,
+## unless KEEPALIVE passed. Hello, beams and doors always send.
+func _send_state(always := true) -> void:
 	var ints := PackedInt32Array([yard.crates.size()])
 	var coords := PackedFloat64Array()
 	for id in yard.crates:
@@ -160,6 +169,13 @@ func _send_state() -> void:
 	ints.append(yard.door_open.size())
 	for uid in yard.door_open:
 		ints.append(int(uid))
+	var now := Time.get_ticks_msec()
+	if not always and ints == sent_ints and coords == sent_coords and now - sent_at < KEEPALIVE * 1000:
+		skipped += 1
+		return
+	sent_ints = ints
+	sent_coords = coords
+	sent_at = now
 	var size := (ints.size() * 4 + coords.size() * 8)
 	var method := "cargo_state_big" if size > MTU_SAFE else "cargo_state"
 	for peer in ready_peers:
