@@ -39,6 +39,7 @@ var leaving := false               # client: the host told this client to leave 
 var rejoin_after := 0.0
 var jet_track: Array = []          # client: [planet] of the own Chubz while the jetpack runs
 var jet_on := false
+var jet_min := 1.0                 # client: lowest jetpack fuel while it runs (it refills right after)
 
 
 func _initialize() -> void:
@@ -535,7 +536,8 @@ func host_three() -> void:
 	await seconds(2.5)
 	var ja = await ask(a, "jet_report")
 	check(ja is Dictionary and ja.max_step < .6 and ja.rise > .5, "Alfa hops with the jetpack without teleports (rise %.2f m, worst step %.2f m)" % [ja.get("rise", -1), ja.get("max_step", -1)])
-	check(ja is Dictionary and ja.fuel < .95, "Alfa's jetpack burnt fuel (%.2f)" % ja.get("fuel", -1))
+	# v22: the lowest level during the hop (since v21 the pack refills as soon as it stops).
+	check(ja is Dictionary and ja.fuel < .95, "Alfa's jetpack burnt fuel (down to %.2f)" % ja.get("fuel", -1))
 	var off := dist64(f.world.planet(body_h.global_position), ja.player) if body_h and ja is Dictionary else INF
 	check(off < .5, "Host shows Alfa where Alfa stands after the hop (%.2f m)" % off)
 	jb = await ask(b, "jet_seen", [a])
@@ -1443,6 +1445,8 @@ func _late_tick() -> void:
 		var player = flight_player(f)
 		if player:
 			jet_track.append(f.world.planet(player.global_position))
+			if player.jetpack:
+				jet_min = minf(jet_min, player.jetpack.fuel)
 
 
 func client_command(command: String, args: Array):
@@ -1494,6 +1498,7 @@ func client_command(command: String, args: Array):
 			var player = flight_player(f)
 			if player:
 				jet_track = []
+				jet_min = 1.0
 				jet_on = true
 				player.forced_jump = true
 				create_timer(args[0], true, false, true).timeout.connect(func():
@@ -1512,7 +1517,7 @@ func client_command(command: String, args: Array):
 					var p: PackedFloat64Array = jet_track[i]
 					rise = maxf(rise, (Vector3(p[0], p[1], p[2]) - Vector3(base[0], base[1], base[2])).dot(up))
 			return {"max_step": worst, "rise": rise, "samples": jet_track.size(),
-				"fuel": player.jetpack.fuel if player and player.jetpack else -1.0,
+				"fuel": jet_min if player and player.jetpack else -1.0,
 				"player": f.world.planet(player.global_position) if player else null}
 		"jet_seen":
 			var body = avatar_of(f, args[0]) if f else null
