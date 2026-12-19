@@ -709,6 +709,12 @@ func lift_info(f) -> Dictionary:
 
 func lift_checks(f, a: int) -> void:
 	var la = await ask(a, "lift")
+	# v22: the deck heights ride on the 20 Hz state; right after the pad loads
+	# Alfa may not have one yet (the old "0 lift states" flake). Wait up to 3 s.
+	var t0 := Time.get_ticks_msec()
+	while la is Dictionary and la.states == 0 and Time.get_ticks_msec() - t0 < 3000:
+		await seconds(.2)
+		la = await ask(a, "lift")
 	var lh := lift_info(f)
 	if not la is Dictionary:
 		check(false, "Alfa answers lift info (%s)" % str(la))
