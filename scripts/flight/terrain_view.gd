@@ -172,6 +172,8 @@ func _surface_point(a: PackedFloat64Array, f: Basis, u: float, v: float, lift: f
 	var e := shaper.elevation(x,y,z)
 	if lift==0.0 and e==0.0:
 		e = -.035   # visual only: let pad aprons and decals win the depth test
+	elif lift==0.0 and Stations.on_pad(x,y,z,e):
+		e -= .035   # v20 station: same for the asphalt of a station pad
 	var k := (R+e+lift)/sqrt(x*x+y*y+z*z)
 	return PackedFloat64Array([x*k,y*k,z*k,e])
 
@@ -312,7 +314,7 @@ func _scatter(a: PackedFloat64Array, f: Basis, center: Vector2i) -> Dictionary:
 				var v := (cj+rng.randf())*CELL
 				var s := _surface_point(a,f,u,v,0.0)
 				var e := s[3]
-				if e<Terrain.SEA+.8 or Terrain.pad_distance(s[0],s[1],s[2])<260.0:
+				if e<Terrain.SEA+.8 or Terrain.pad_distance(s[0],s[1],s[2])<260.0 or Stations.clear_of_trees(s[0],s[1],s[2]):
 					continue
 				var east := _surface_point(a,f,u+3.0,v,0.0)
 				var north := _surface_point(a,f,u,v+3.0,0.0)

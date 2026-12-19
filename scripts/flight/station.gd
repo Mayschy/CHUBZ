@@ -1,0 +1,550 @@
+extends Node3D
+## v0.0.20: ground stations in flight (FlightSession adds this node as "Station").
+##
+## - Builds every station of Stations.LIST (StationSite) and keeps it in planet
+##   coordinates across floating-origin shifts, like the ground patches.
+## - Fuel pump: a Chubz outside holds E at the pump while a rocket stands on the
+##   station plateau (within Stations.FLAT): the liquid tanks fill in about
+##   FILL_SECONDS, solid S-04 grains are never refilled. Free.
+## - Contract: an accepted delivery (Contracts) completes when the crates it
+##   needs rest on the ground within Contracts.ZONE of the station.
+## - HUD: objective line, distance and bearing to the station for everybody
+##   (pilot included), pump prompt / progress and the CONTRACT COMPLETE banner.
+##
+## Authority: Solo and the online host pump fuel and judge the contract. Guests
+## send "I hold E" (Session.to_host -> station_hold); the host answers with
+## Session.station_state (10 Hz) and Session.station_event (completion).
+
+const World := preload("res://scripts/flight/world.gd")
+const FILL_SECONDS := 7.0
+const PUMP_REACH := 2.4          # metres from the pump front to a planet Chubz
+const HOLD_TIMEOUT := .45        # host: a guest's hold expires without refresh
+const STATE_HZ := 10.0
+const REST_SPEED := .5           # crates and rockets slower than this are "resting"
+const BANNER_SECONDS := 6.0
+
+var flight: FlightSession
+var sites: Array = []            # [{station, center (PackedFloat64Array), basis, node}]
+var placed_origin: Vector3i = Vector3i(1 << 30, 0, 0)
+var clock: float = 0.0
+# pump (authority decides, everybody shows)
+var holders: Dictionary = {}     # authority: peer -> time of the last hold
+var pumping: bool = false
+var pump_site: int = -1          # index in sites of the pump in use
+var fill: float = 0.0            # liquid fraction of the target, 0..1
+var pumper: int = 0              # peer holding E
+var pump_note: String = ""       # why nothing flows ("Tanks full", ...)
+var target: RocketBody = null
+var local_hold: bool = false
+var sent_hold: bool = false
+var hold_timer: float = 0.0
+var state_timer: float = 0.0
+var pumped: float = 0.0          # kg pumped this flight (tests, HUD)
+# contract
+var zone_counts: Dictionary = {"L": 0, "S": 0}
+var judge_timer: float = 0.0
+var banner_left: float = 0.0
+var completions: int = 0         # banners shown on this machine (tests)
+# HUD
+var ui := CanvasLayer.new()
+var chip: PanelContainer
+var goal_line: Label
+var nav_line: Label
+var arrow: Control
+var bearing_deg: float = 0.0
+var heading_deg: float = 0.0
+var pump_panel: PanelContainer
+var pump_text: Label
+var pump_bar: ProgressBar
+var banner: PanelContainer
+var banner_title: Label
+var banner_sub: Label
+var hose: MeshInstance3D
+var hose_mesh := ImmediateMesh.new()
+
+
+func _ready() -> void:
+	name = "Station"
+	physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
+	process_physics_priority = 50    # after launch.gd's origin shift and the bodies
+	for info in Stations.LIST:
+		var site := StationSite.new()
+		site.build(info)
+		add_child(site)
+		var dir := Stations.direction(info)
+		var r := Terrain.RADIUS + float(info.level)
+		var center := PackedFloat64Array([dir.x * r, dir.y * r, dir.z * r])
+		sites.append({"station": info, "center": center, "basis": World.tangent(center), "node": site})
+	_place()
+	var hose_mat := StandardMaterial3D.new()
+	hose_mat.albedo_color = Color("#1d262d")
+	hose_mat.roughness = .5
+	hose_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	hose = MeshInstance3D.new()
+	hose.mesh = hose_mesh
+	hose.material_override = hose_mat
+	hose.top_level = true
+	hose.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(hose)
+	_build_ui()
+
+
+func _place() -> void:
+	position = Vector3.ZERO
+	if flight.world.origin == placed_origin:
+		return
+	placed_origin = flight.world.origin
+	for s in sites:
+		s.node.transform = Transform3D(s.basis, flight.world.local(s.center))
+		s.node.reset_physics_interpolation()
+
+
+func authority() -> bool:
+	return not Session.is_client()
+
+
+# ---------------------------------------------------------------- geometry
+
+
+## Index of the station whose plateau holds the scene point p, or -1.
+func site_at(p: Vector3, reach := Stations.FLAT) -> int:
+	var q := flight.world.planet(p)
+	var v := Vector3(q[0], q[1], q[2])
+	for i in sites.size():
+		if Stations.distance(sites[i].station, v) <= reach:
+			return i
+	return -1
+
+
+## Great-circle metres from a scene point to station i.
+func distance_to(i: int, p: Vector3) -> float:
+	var q := flight.world.planet(p)
+	return Stations.distance(sites[i].station, Vector3(q[0], q[1], q[2]))
+
+
+## Pump stand of station i in scene coordinates (front face, ground level).
+func pump_front(i: int) -> Vector3:
+	return sites[i].node.to_global(StationSite.PUMP + Vector3(1.0, 0, 0))
+
+
+## Station whose pump `body` (a Chubz) can reach, or -1.
+func pump_in_reach(body: Node3D, slack := 0.0) -> int:
+	if not is_instance_valid(body):
+		return -1
+	for i in sites.size():
+		var local: Vector3 = sites[i].node.to_local(body.global_position)
+		var front := StationSite.PUMP + Vector3(1.0, 0, 0)
+		if Vector2(local.x - front.x, local.z - front.z).length() < PUMP_REACH + slack and absf(local.y) < 2.0 + slack:
+			return i
+	return -1
+
+
+## The rocket the pump of station i would fill, or null with a reason in pump_note.
+func fuel_target(i: int) -> RocketBody:
+	var bodies: Array = [flight.rocket] + flight.detached
+	var best: RocketBody = null
+	var note := "Land a rocket on the pad first"
+	for body in bodies:
+		if not is_instance_valid(body) or body.broken or not body.is_inside_tree():
+			continue
+		if site_at(body.global_position) != i:
+			continue
+		if body.liquid_capacity() <= 0.0:
+			note = "Solid boosters can't be refuelled"
+			continue
+		if not body.freeze and (not body.on_ground or body.linear_velocity.length() > REST_SPEED):
+			note = "Wait until the rocket stands still"
+			continue
+		if body.delivered_thrust > 0.0:
+			note = "Engines running"
+			continue
+		if best == null or body == flight.rocket:
+			best = body
+	pump_note = "" if best else note
+	return best
+
+
+# ---------------------------------------------------------------- frame
+
+
+func _physics_process(delta: float) -> void:
+	_place()
+	clock += delta
+	_local_hold(delta)
+	if authority():
+		_pump(delta)
+		judge_timer -= delta
+		if judge_timer <= 0.0:
+			judge_timer = .5
+			_judge()
+		if Session.is_host():
+			state_timer -= delta
+			if state_timer <= 0.0:
+				state_timer = 1.0 / STATE_HZ
+				Session.send(Callable(Session, "rpc").bind("station_state", _state()), 24)
+
+
+## Is the local Chubz holding E at a pump? Guests tell the host.
+func _local_hold(delta: float) -> void:
+	var player: CharacterBody3D = flight.boarding.player if flight.boarding.outside else null
+	var free_hands: bool = flight.cargo == null or flight.cargo.focus.is_empty() or flight.cargo.focus.get("action", "") == "drop"
+	local_hold = player != null and is_instance_valid(player) and pump_in_reach(player) >= 0 \
+		and Input.is_physical_key_pressed(KEY_E) and free_hands \
+		and not flight.chart.visible and not flight.mission.open
+	if authority():
+		if local_hold:
+			holders[Session.me()] = clock
+		return
+	hold_timer -= delta
+	if local_hold != sent_hold or (local_hold and hold_timer <= 0.0):
+		sent_hold = local_hold
+		hold_timer = .2
+		Session.to_host(self, "station_hold", [local_hold], 4)
+
+
+## Host: a guest holds (or let go of) E at a pump.
+func station_hold(on: bool) -> void:
+	var peer := multiplayer.get_remote_sender_id() if Session.is_host() else 0
+	if peer == 0:
+		return
+	if on:
+		holders[peer] = clock
+	else:
+		holders.erase(peer)
+
+
+## Authority: run the pump while somebody holds E within reach.
+func _pump(delta: float) -> void:
+	var who := 0
+	var at := -1
+	for peer in holders.keys():
+		if clock - float(holders[peer]) > HOLD_TIMEOUT:
+			holders.erase(peer)
+			continue
+		var body: Node3D = flight.cargo.body_of(peer) if flight.cargo else null
+		# A guest's Chubz is shown a little late here: allow some slack. A guest
+		# whose avatar is not shown (just stepped out) is trusted.
+		var i := pump_in_reach(body, 0.0 if peer == Session.me() else 1.5) if body else (0 if peer != Session.me() else -1)
+		if i >= 0:
+			who = peer
+			at = i
+			break
+	pumper = who
+	pump_site = at
+	if at < 0:
+		pumping = false
+		target = null
+		pump_note = ""
+		return
+	target = fuel_target(at)
+	if target == null:
+		pumping = false
+		fill = 0.0
+		return
+	var capacity := target.liquid_capacity()
+	var before := target.liquid_fuel()
+	if before >= capacity - .001:
+		pumping = false
+		fill = 1.0
+		pump_note = "Tanks full"
+		return
+	var added := target.refuel(capacity / FILL_SECONDS * delta)
+	pumped += added
+	pumping = added > 0.0
+	fill = target.liquid_fuel() / capacity
+
+
+func _state() -> Array:
+	return [int(pumping), fill, pumper, pump_site, pump_note, zone_counts.get("L", 0), zone_counts.get("S", 0)]
+
+
+## Guest: the host's pump and contract progress.
+func receive_state(data: Array) -> void:
+	if data.size() < 7:
+		return
+	pumping = bool(data[0])
+	fill = float(data[1])
+	pumper = int(data[2])
+	pump_site = int(data[3])
+	pump_note = String(data[4])
+	zone_counts = {"L": int(data[5]), "S": int(data[6])}
+	target = flight.rocket if pumping else null
+
+
+func receive_event(kind: String, args: Array) -> void:
+	if kind == "complete":
+		_celebrate()
+
+
+# ---------------------------------------------------------------- contract
+
+
+## Authority: count the crates resting in the zone of the contract's station.
+func _judge() -> void:
+	var contract := Contracts.current()
+	var station_id: StringName = contract.get("station", &"kettle") if not contract.is_empty() else &"kettle"
+	var index := -1
+	for i in sites.size():
+		if sites[i].station.id == station_id:
+			index = i
+	zone_counts = {"L": 0, "S": 0}
+	if index < 0 or flight.cargo == null:
+		return
+	for crate in flight.cargo.loose():
+		if not is_instance_valid(crate) or crate.carrier != 0 or crate.arrive > 0.0 or not crate.is_inside_tree():
+			continue
+		if crate.linear_velocity.length() > REST_SPEED:
+			continue
+		if distance_to(index, crate.global_position) <= Contracts.ZONE and flight.ground.agl(crate.global_position) < crate.half() + .6:
+			zone_counts[crate.kind] = int(zone_counts.get(crate.kind, 0)) + 1
+	if not Contracts.active() or contract.is_empty():
+		return
+	for kind in contract.need:
+		if int(zone_counts.get(kind, 0)) < int(contract.need[kind]):
+			return
+	var crew := []
+	if Session.online():
+		for peer in Session.players:
+			crew.append(Session.player_name(peer))
+	else:
+		crew.append(Session.nick)
+	Contracts.complete(crew)
+	if Session.is_host():
+		Session.send(Callable(Session, "rpc").bind("station_event", "complete", [String(contract.id), crew]), 48)
+	_celebrate()
+
+
+func _celebrate() -> void:
+	completions += 1
+	banner_left = BANNER_SECONDS
+	var c := Contracts.current()
+	banner_sub.text = "%s  ·  %s" % [c.get("title", "Delivery"), c.get("client", "Station")]
+	banner.show()
+	if Navigation.sound and Navigation.sound.has_method("release_air"):
+		Navigation.sound.release_air()
+
+
+# ---------------------------------------------------------------- HUD and hose
+
+
+func _process(delta: float) -> void:
+	var night := float(Navigation.time_index == 3)
+	for s in sites:
+		s.node.animate(clock, night)
+	_hose()
+	_hud(delta)
+
+
+## A sagging hose from the pump to the rocket base while fuel flows.
+func _hose() -> void:
+	hose_mesh.clear_surfaces()
+	if not pumping or pump_site < 0 or pump_site >= sites.size() or not is_instance_valid(target):
+		hose.visible = false
+		return
+	hose.visible = true
+	var node: Node3D = sites[pump_site].node
+	var a: Vector3 = node.to_global(StationSite.NOZZLE)
+	var up: Vector3 = flight.world.up(a)
+	var base := target.global_position + up * .5
+	var side := (a - base).slide(up)
+	var radius := 0.6
+	for part in target.stack.parts:
+		radius = maxf(radius, part.radius)
+	var b := base + (side.normalized() * radius if side.length() > .1 else Vector3.ZERO)
+	var span := a.distance_to(b)
+	var sag := clampf(span * .08, .3, 3.0)
+	var points := PackedVector3Array()
+	var n := 32
+	for k in n + 1:
+		var t := float(k) / n
+		var p := a.lerp(b, t) - up * sag * 4.0 * t * (1.0 - t)
+		# Lie on the ground rather than through it on a long run.
+		var g := flight.ground.agl(p)
+		if g < .08:
+			p += up * (.08 - g)
+		points.append(p)
+	hose_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	var w := .07
+	var eye := get_viewport().get_camera_3d()
+	for k in points.size():
+		var along := (points[mini(k + 1, n)] - points[maxi(k - 1, 0)]).normalized()
+		var toward := (eye.global_position - points[k]).normalized() if eye else up
+		var across := along.cross(toward).normalized() * w
+		hose_mesh.surface_add_vertex(points[k] - across)
+		hose_mesh.surface_add_vertex(points[k] + across)
+	hose_mesh.surface_end()
+
+
+func _hud(delta: float) -> void:
+	# Objective and the way to the station (closest one without a contract).
+	var contract := Contracts.current()
+	var index := 0
+	if not contract.is_empty():
+		for i in sites.size():
+			if sites[i].station.id == contract.station:
+				index = i
+	if not is_instance_valid(flight.rocket):
+		return
+	var here: Vector3 = flight.boarding.player.global_position if flight.boarding.outside and is_instance_valid(flight.boarding.player) else flight.rocket.global_position
+	var q := flight.world.planet(here)
+	var p := Vector3(q[0], q[1], q[2])
+	var info: Dictionary = sites[index].station
+	var metres := Stations.distance(info, p)
+	var up := p.normalized()
+	var north := (Vector3(0, 0, 1) - up * up.z)
+	if north.length() < .01:
+		north = Vector3(1, 0, 0) - up * up.x
+	north = north.normalized()
+	var east := up.cross(north)
+	var to := (Stations.direction(info) - up * up.dot(Stations.direction(info)))
+	bearing_deg = fposmod(rad_to_deg(atan2(to.dot(east), to.dot(north))), 360.0)
+	var cam := get_viewport().get_camera_3d()
+	if cam:
+		var look := -cam.global_basis.z
+		look = look - up * up.dot(look)
+		if look.length() > .01:
+			heading_deg = fposmod(rad_to_deg(atan2(look.dot(east), look.dot(north))), 360.0)
+	var title: String = String(info.title).to_upper()
+	var line := Contracts.objective()
+	goal_line.text = line
+	goal_line.visible = line != ""
+	if metres <= Contracts.ZONE and not contract.is_empty() and Contracts.active():
+		var parts := []
+		for kind in contract.need:
+			parts.append("%s %d/%d" % [kind, mini(int(zone_counts.get(kind, 0)), int(contract.need[kind])), int(contract.need[kind])])
+		nav_line.text = "AT %s   ·   crates in zone   %s" % [title, "   ".join(parts)]
+	elif metres <= Stations.FLAT:
+		nav_line.text = "AT %s   ·   %.0f m to the pad   ·   fuel pump on the west edge" % [title, maxf(0.0, metres)]
+	else:
+		nav_line.text = "%s   %s   ·   bearing %03d°" % [title, _km(metres), roundi(bearing_deg) % 360]
+	arrow.visible = metres > Contracts.ZONE * .5
+	arrow.queue_redraw()
+	chip.visible = not flight.mission.open and not flight.chart.visible
+	# Pump prompt and progress: everybody sees a running pump.
+	var player: CharacterBody3D = flight.boarding.player if flight.boarding.outside else null
+	var near := player != null and is_instance_valid(player) and pump_in_reach(player) >= 0
+	var text := ""
+	if pumping:
+		var who := "" if pumper == Session.me() or pumper == 0 else "%s is refuelling   " % Session.player_name(pumper)
+		text = "%sREFUELLING   %d%%" % [who, roundi(fill * 100.0)]
+	elif near:
+		if authority():
+			var i := pump_in_reach(player)
+			var body := fuel_target(i)
+			if body and body.liquid_fuel() >= body.liquid_capacity() - .001:
+				pump_note = "Tanks full"
+			text = "Hold E   Refuel the rocket (free)" + ("\n" + pump_note if pump_note else "")
+		else:
+			text = "Hold E   Refuel the rocket (free)" + ("\n" + pump_note if pump_note and local_hold else "")
+	pump_text.text = text
+	pump_bar.value = fill * 100.0
+	pump_bar.visible = pumping or (near and fill > 0.0)
+	pump_panel.visible = text != "" and not flight.mission.open
+	for s in sites:
+		s.node.screen.text = ("%d%%" % roundi(fill * 100.0)) if pumping else "FREE\nFUEL"
+	if banner_left > 0.0:
+		banner_left = maxf(0.0, banner_left - delta)
+		banner.modulate.a = clampf(banner_left / .8, 0.0, 1.0)
+		if banner_left <= 0.0:
+			banner.hide()
+
+
+static func _km(m: float) -> String:
+	return "%.1f km" % (m / 1000.0) if m >= 1000.0 else "%d m" % roundi(m)
+
+
+func _build_ui() -> void:
+	ui.name = "StationHud"
+	ui.layer = 3
+	ui.set_meta("keep_outside", true)
+	add_child(ui)
+	chip = PanelContainer.new()
+	var style := SetDressing.surface(SetDressing.PANEL_FILL, 12, SetDressing.PANEL_EDGE, 1)
+	style.content_margin_left = 18
+	style.content_margin_right = 22
+	style.content_margin_top = 6
+	style.content_margin_bottom = 7
+	chip.add_theme_stylebox_override("panel", style)
+	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(chip)
+	chip.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	chip.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	chip.offset_top = 12
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	chip.add_child(row)
+	arrow = Control.new()
+	arrow.custom_minimum_size = Vector2(40, 40)
+	arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	arrow.draw.connect(_draw_arrow)
+	row.add_child(arrow)
+	var lines := VBoxContainer.new()
+	lines.add_theme_constant_override("separation", 0)
+	row.add_child(lines)
+	goal_line = _ui_label(lines, 19, SetDressing.PROMPT)
+	nav_line = _ui_label(lines, 17, SetDressing.TEXT)
+	pump_panel = PanelContainer.new()
+	pump_panel.add_theme_stylebox_override("panel", style.duplicate())
+	pump_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(pump_panel)
+	pump_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	pump_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	pump_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	pump_panel.offset_bottom = -150
+	var stack := VBoxContainer.new()
+	pump_panel.add_child(stack)
+	pump_text = _ui_label(stack, 22, SetDressing.READY)
+	pump_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pump_bar = ProgressBar.new()
+	pump_bar.custom_minimum_size = Vector2(360, 14)
+	pump_bar.show_percentage = false
+	pump_bar.add_theme_stylebox_override("background", SetDressing.surface(Color("#06151d"), 6, SetDressing.PANEL_EDGE, 1))
+	pump_bar.add_theme_stylebox_override("fill", SetDressing.surface(SetDressing.TEAL, 6))
+	stack.add_child(pump_bar)
+	pump_panel.hide()
+	banner = PanelContainer.new()
+	var loud := SetDressing.surface(Color("#0b2a22ee"), 18, SetDressing.HATCH_OPEN, 3)
+	loud.content_margin_left = 48
+	loud.content_margin_right = 48
+	loud.content_margin_top = 18
+	loud.content_margin_bottom = 20
+	banner.add_theme_stylebox_override("panel", loud)
+	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(banner)
+	banner.set_anchors_preset(Control.PRESET_CENTER)
+	banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	banner.grow_vertical = Control.GROW_DIRECTION_BOTH
+	banner.offset_top = -180
+	banner.offset_bottom = -180
+	var inside := VBoxContainer.new()
+	banner.add_child(inside)
+	banner_title = _ui_label(inside, 54, SetDressing.HATCH_OPEN)
+	banner_title.text = "CONTRACT COMPLETE"
+	banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	banner_sub = _ui_label(inside, 24, SetDressing.TEXT)
+	banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	banner.hide()
+
+
+func _ui_label(parent: Control, px: int, tint: Color) -> Label:
+	var label := Label.new()
+	label.add_theme_font_size_override("font_size", px)
+	label.add_theme_font_override("font", SetDressing.font("bold"))
+	label.add_theme_color_override("font_color", tint)
+	label.add_theme_color_override("font_shadow_color", SetDressing.SHADOW)
+	label.add_theme_constant_override("shadow_offset_y", 2)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(label)
+	return label
+
+
+## Arrow toward the station relative to where the camera looks (up = ahead).
+func _draw_arrow() -> void:
+	var c := arrow.size * .5
+	var a := deg_to_rad(bearing_deg - heading_deg)
+	var d := Vector2(sin(a), -cos(a))
+	var side := d.orthogonal()
+	arrow.draw_circle(c, 18, Color(0, 0, 0, .35))
+	arrow.draw_arc(c, 18, 0, TAU, 32, Color(SetDressing.TEAL, .6), 1.5, true)
+	var tri := PackedVector2Array([c + d * 15, c - d * 8 + side * 9, c - d * 3, c - d * 8 - side * 9])
+	arrow.draw_colored_polygon(tri, SetDressing.PROMPT)
