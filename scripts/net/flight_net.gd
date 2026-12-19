@@ -116,7 +116,7 @@ func _ready() -> void:
 		for button in flight.find_children("*", "Button", true, false):
 			if button.text in ["Return to Workshop", "Relaunch from pad", "Return to hangar"]:
 				button.hide()
-		Session.send(rpc_id.bind(1, "hello_flight"), 8)
+		Session.to_host(self, "hello_flight", [], 8)
 	_crew()
 
 
@@ -270,7 +270,7 @@ func request_seat(uid: int) -> void:
 	if Session.is_host():
 		_grant(1, uid)
 	else:
-		Session.send(rpc_id.bind(1, "ask_seat", uid), 8)
+		Session.to_host(self, "ask_seat", [uid], 8)
 
 
 ## boarding: the local Chubz left seat `uid`.
@@ -278,7 +278,7 @@ func seat_left(uid: int) -> void:
 	if Session.is_host():
 		_free(1, uid)
 	else:
-		Session.send(rpc_id.bind(1, "leave_seat", uid), 8)
+		Session.to_host(self, "leave_seat", [uid], 8)
 
 
 @rpc("any_peer", "reliable")
@@ -390,6 +390,9 @@ func _apply_seats() -> void:
 
 func _seat_changed() -> void:
 	outside_of[Session.me()] = flight.boarding.outside
+	# v19 coop: tell the others at once (a seated pose otherwise waits up to
+	# 1 / IDLE_POSE_HZ = .5 s, and the shared lift stayed up that long for them).
+	pose_timer = 1000.0
 	_banner()
 	_crew()
 
@@ -470,7 +473,7 @@ func _show_emote(peer: int, index: int) -> void:
 
 
 func _act(kind: String, args := []) -> void:
-	Session.send(rpc_id.bind(1, "act", kind, args), 16 + 4 * args.size())
+	Session.to_host(self, "act", [kind, args], 16 + 4 * args.size())
 
 
 @rpc("any_peer", "reliable")
@@ -545,7 +548,7 @@ func lift_input(motion: float) -> void:
 		return
 	lift_timer = 0.0
 	lift_sent = motion
-	Session.send(rpc_id.bind(1, "lift_drive", motion), 8)
+	Session.to_host(self, "lift_drive", [motion], 8, false)
 
 
 @rpc("any_peer", "unreliable_ordered")
@@ -913,7 +916,7 @@ func _client_tick(delta: float) -> void:
 	unknown_time = unknown_time + delta if unknown else 0.0
 	if unknown_time > SYNC_AFTER and not sync_asked:
 		sync_asked = true
-		Session.send(rpc_id.bind(1, "need_sync"), 8)
+		Session.to_host(self, "need_sync", [], 8)
 	_watch_legs()
 
 
@@ -1034,7 +1037,7 @@ func _apply_event(kind: String, args: Array, t: float) -> void:
 func _apply_split(old_id: int, cuts: Array, made: Array, t: float) -> void:
 	var old: RocketBody = bodies.get(old_id)
 	if not is_instance_valid(old) or old != flight.rocket:
-		Session.send(rpc_id.bind(1, "need_sync"), 8)
+		Session.to_host(self, "need_sync", [], 8)
 		sync_asked = true
 		return
 	var before := [flight.rocket] + flight.detached

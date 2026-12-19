@@ -217,8 +217,11 @@ func _physics_process(delta: float) -> void:
 			continue
 		var body := body_of(crate.carrier)
 		if not body:
-			# The carrier left (or boarded): online the host drops it where it is.
-			if authority() and not Session.players.has(crate.carrier) and crate.carrier != Session.me():
+			# The carrier left, or (in flight) took a seat: the host / Solo drops it
+			# where it is. v19 coop fix: a seated carrier used to keep the crate
+			# frozen in the air at the hatch, and it jumped back into the hands
+			# anywhere on the planet after the next exit.
+			if authority() and (flight != null or (not Session.players.has(crate.carrier) and crate.carrier != Session.me())):
 				crate.release(crate.global_transform)
 			continue
 		carriers[body] = crate
@@ -244,6 +247,8 @@ func _physics_process(delta: float) -> void:
 func _follow_goal(crate: CargoCrate, delta: float) -> void:
 	if not crate.has_goal:
 		return
+	if not crate.goal_pose.is_empty():
+		crate.goal = _unpack(crate.goal_pose)   # v19: after a floating origin shift too
 	var at := crate.global_transform
 	if at.origin.distance_to(crate.goal.origin) > 4.0 * k:
 		crate.global_transform = crate.goal

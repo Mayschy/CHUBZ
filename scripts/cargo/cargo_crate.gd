@@ -18,6 +18,9 @@ var arrive_from: Vector3 = Vector3.ZERO
 var mirror: bool = false              # online client copy: never simulated
 var goal: Transform3D = Transform3D() # client: latest host pose
 var has_goal: bool = false
+## v19 coop: flight goal as sent ([planet float64, quaternion]); the scene pose is
+## rebuilt from it every tick, so a floating origin shift cannot leave it stale.
+var goal_pose: Array = []
 var model: Node3D
 
 
