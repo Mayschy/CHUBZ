@@ -146,6 +146,7 @@ func _interface() -> void:
 		Session.last_message = ""
 	workshop_button = Navigation.button(solo_box,"Open Workshop",Navigation.go.bind(Navigation.HALL))
 	example_button = Navigation.button(solo_box,"Launch Test Rocket",_launch_example)
+	Navigation.button(solo_box,"Launch Hopper (test)",_launch_hopper)
 	show_mode("solo")
 	if Session.is_host():
 		show_mode("host")
@@ -270,6 +271,12 @@ func launch_pad() -> void:
 	message.text = "No launch-ready design."
 	workshop_button.show()
 	example_button.show()
+
+
+## v0.0.20: the Hopper test rocket straight to the pad (G flies it to the station).
+func _launch_hopper() -> void:
+	if Workshop.decode(FileAccess.get_file_as_string("res://data/hopper.json")):
+		Navigation.go(Navigation.PAD)
 
 
 func _launch_example() -> void:

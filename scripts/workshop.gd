@@ -187,6 +187,21 @@ func encode() -> String:
 	return JSON.stringify(result,"",true,true)
 
 
+## v0.0.20: the current layout is the design stored in `path` (same parts,
+## positions, stages and stops; loaded cargo does not matter).
+func matches_file(path: String) -> bool:
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
+	if not data is Dictionary or not data.get("parts") is Array or data.parts.size() != layout.size():
+		return false
+	for i in layout.size():
+		var row: Dictionary = layout[i]
+		var source: Array = data.parts[i]
+		if row.id != source[0] or row.pos.distance_to(Vector3(source[1],source[2],source[3])) > .02 \
+				or row.limit != source[6] or row.stage != source[7] or row.stop != source[8]:
+			return false
+	return true
+
+
 func integer(value: Variant,low: int,high: int) -> bool:
 	return value is float and is_finite(value) and value==floor(value) and value>=low and value<=high
 

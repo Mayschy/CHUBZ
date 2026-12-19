@@ -13,7 +13,7 @@ var banner_text: Label
 
 
 const HINTS := [["W / S","Pitch"],["A / D","Yaw"],["Q / E","Roll"],["Shift / Ctrl","Throttle"],
-	["Space","Stage"],["T","Stability"],["N","Legs"],["L","Lights"],["I","Cabin view"],
+	["Space","Stage"],["T","Stability"],["N","Legs"],["P","Arm chute"],["L","Lights"],["I","Cabin view"],
 	["M","Map"],["RMB","Look"],["C / F","Cam / Focus"],["H / V","Readouts"],["Hold F","Exit"],
 	["F1–F5","Panels"],["F6","All panels"]]
 
@@ -195,7 +195,10 @@ func refresh(t: FlightSession.Telemetry, delta: float) -> void:
 	if t.warning and t.warning!=t.status: lines.append(t.warning)
 	flight.conditions.text = "\n".join(lines)
 	flight.stage_info.text = "Stage %d / %d    Engines %d\n%s" % [flight.stage,Workshop.stages,t.active_engines,flight.staging.remaining()]
-	if flight.guided_design and (flight.stage==0 or flight.pilot.mode or (flight.stage==2 and t.altitude_asl>t.air_top)): flight.stage_info.text += "\nG   "+(flight.pilot.mode if flight.pilot.mode else "Guidance")+"     X   Cut"
+	if flight.hopper:
+		var hop_text: String = flight.pilot.status if flight.pilot.status else "Hop autopilot"
+		flight.stage_info.text += "\nG   "+(("HOP " + flight.pilot.mode.to_upper()) if flight.pilot.mode else hop_text)+"     X   Cut"
+	elif flight.guided_design and (flight.stage==0 or flight.pilot.mode or (flight.stage==2 and t.altitude_asl>t.air_top)): flight.stage_info.text += "\nG   "+(flight.pilot.mode if flight.pilot.mode else "Guidance")+"     X   Cut"
 	flight.ignition.disabled = t.outside or flight.stage>=Workshop.stages or t.broken
 	flight.ignition.text = "Stage %d [Space]" % (flight.stage+1) if flight.stage<Workshop.stages else "Sequence complete"
 	flight.portrait.stable = t.orbit.get("pe",-1)>t.air_top

@@ -87,7 +87,11 @@ func chute_drop(label: String, spot: Array, floor_h: float, water := false) -> v
 		eva._repack_tick(4.9, b, true)
 		check(r.chute_state == "Cut", "Releasing R resets progress")
 		eva._repack_tick(0.1, b, true)
-		check(r.chute_state == "Armed", "Five seconds repacks and arms")
+		check(r.chute_state == "Packed", "v20: five seconds repacks, not armed yet")
+		check(r.toggle_arm() and r.chute_state == "Armed", "v20: P arms the repacked chute")
+		check(r.toggle_arm() and r.chute_state == "Packed", "v20: P again disarms it")
+
+		r.chute_state = "Packed"
 		# Simulate a fresh spent pack and a remote peer's stream of poses.
 		r.chute_state = "Cut"
 		var host = load("res://scripts/net/flight_net.gd").new()
@@ -98,11 +102,14 @@ func chute_drop(label: String, spot: Array, floor_h: float, water := false) -> v
 		for i in 102:
 			host.clock += 0.05
 			host._repack_pose(7, feet, (i + 1) * 0.05, 1)
-		check(r.chute_state == "Armed", "Host accepts five seconds of nearby EVA poses")
+		check(r.chute_state == "Packed", "Host accepts five seconds of nearby EVA poses (packed, P arms)")
 		host.free()
 		helper.teleport.call(f, spot, floor_h + 120, 15.0)
 		await ticks(60)
-		check(r.inflation > 0 and r.canopy != null, "Repacked chute opens on next descent")
+		check(r.inflation == 0, "v20: a packed (not armed) chute stays shut on the descent")
+		r.toggle_arm()
+		await ticks(60)
+		check(r.inflation > 0 and r.canopy != null, "Repacked chute opens on next descent after P (%s)" % r.chute_state)
 		return
 	# Hop back up and fall: the spent chute must stay inactive.
 	helper.teleport.call(f,spot,floor_h+120,15.0)
@@ -132,3 +139,11 @@ func run():
 	# root window, worlds and fonts are reported as leaks at exit.
 	helper.free()
 	quit(1 if failures else 0)
+
+
+func _key(code: Key) -> InputEventKey:
+	var e := InputEventKey.new()
+	e.physical_keycode = code
+	e.keycode = code
+	e.pressed = true
+	return e

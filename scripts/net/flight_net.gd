@@ -199,6 +199,7 @@ func key(code: int) -> bool:
 		KEY_SPACE: _act("stage")
 		KEY_N: _act("legs", [flight.rocket.get_meta("net_id", 1)])
 		KEY_T: _act("stability")
+		KEY_P: _act("chute")
 		KEY_G: _act("guide")
 		KEY_X: _act("cut")
 		KEY_L: return true
@@ -498,8 +499,11 @@ func act(kind: String, args: Array) -> void:
 			flight._ignite()
 		"stability":
 			flight.rocket.stabilization = not flight.rocket.stabilization
+		"chute":
+			if not flight.rocket.broken:
+				flight.rocket.recovery.toggle_arm()
 		"guide":
-			if flight.guided_design and not flight.finished:
+			if flight.guided_design and (not flight.finished or flight.hopper):
 				flight.pilot.toggle(flight)
 		"cut":
 			flight.pilot.mode = ""

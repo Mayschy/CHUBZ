@@ -61,7 +61,8 @@ var cockpit := preload("res://scripts/flight/cockpit_view.gd").new()
 
 var chart := preload("res://scripts/flight/map.gd").new()
 var guided_design: bool = false
-var pilot := preload("res://scripts/flight/guidance.gd").new()
+var hopper: bool = false          # v0.0.20: hop autopilot instead of the orbiter's
+var pilot = preload("res://scripts/flight/guidance.gd").new()  # v0.0.20: or hop_pilot.gd
 var orbit_camera: bool = false
 ## Online flight (scripts/net/flight_net.gd); null in Solo.
 var net: Node = null
@@ -103,6 +104,11 @@ func _ready() -> void:
 			if row.id!=source[0] or row.limit!=source[6] or row.stage!=source[7] or row.stop!=source[8]:
 				guided_design = false
 				break
+	# v0.0.20: the Hopper test rocket (data/hopper.json) gets the hop autopilot on G.
+	if not guided_design and Workshop.matches_file("res://data/hopper.json"):
+		pilot = preload("res://scripts/flight/hop_pilot.gd").new()
+		guided_design = true
+		hopper = true
 	add_child(rocket)
 	rocket.reset_physics_interpolation()
 	ground.track([rocket])
@@ -175,8 +181,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	match event.physical_keycode:
 		KEY_1,KEY_2,KEY_3,KEY_4: portrait.emote(event.physical_keycode-KEY_1+1)
 		KEY_N: rocket.toggle_legs()
+		KEY_P: rocket.recovery.toggle_arm()
 		KEY_G:
-			if guided_design and not finished:
+			if guided_design and (not finished or hopper):
 				pilot.toggle(self)
 		KEY_X:
 			pilot.mode = ""

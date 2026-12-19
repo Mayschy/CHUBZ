@@ -1,0 +1,241 @@
+extends RefCounted
+## v0.0.20: autopilot of the "Hopper" test rocket (data/hopper.json). G on the
+## ground flies to the nearest other site (launch pad <-> Kettle Flats Station)
+## on a ballistic hop:
+##   Climb   - straight up, then a pitch program toward the target; the engine
+##             is cut when the drag-aware impact prediction reaches the target.
+##   Coast   - above the air: small engine burns move the predicted impact onto
+##             the target, then the hull turns engine first (retrograde).
+##   Descend - falls engine first; the armed parachute opens by itself once
+##             slow enough (reentry.gd).
+##   Brake   - a last burn so the legs touch down at ~2 m/s.
+## It feeds the same stick/throttle a pilot has: any pilot input takes over
+## (launch.gd clears `mode`).
+
+const World = preload("res://scripts/flight/world.gd")
+const LIFT := 300.0           # m AGL straight up before pitching over
+const PITCH_END := 35000.0    # m AGL where the pitch program reaches PITCH
+const PITCH := deg_to_rad(58.0)
+const RESERVE := 420.0        # kg left after the climb, for corrections and the landing
+const LANDING_FUEL := 170.0   # kg never spent on corrections
+const ON_TARGET := 120.0      # m: predicted impact close enough
+const TOUCH_SPEED := 2.0      # m/s at the ground
+const PREDICT_EVERY := 0.25   # s between impact predictions
+
+var mode: String = ""         # "" | Climb | Coast | Descend | Brake
+var target: Vector3 = Vector3.ZERO    # planet-centred unit direction
+var target_level: float = 0.0         # plateau level of the target, m
+var target_name: String = ""
+var status: String = ""
+var area: float = 2.1          # drag area (Cd*A), m^2, refined in flight
+var predicted: Vector3 = Vector3.ZERO # last predicted impact (unit dir)
+var miss: Vector3 = Vector3.ZERO      # target - predicted impact, metres, tangent
+var since_predict: float = 1e9
+var last_v: Vector3 = Vector3.ZERO
+var last_thrust: bool = true
+var g0: float = World.SPEC.get_meta("gravity")
+
+
+## Nearest other site seen from the rocket: the launch pad or a station.
+func pick(f) -> void:
+	var here: Vector3 = f.rocket.world.radial(f.rocket.position).normalized()
+	var sites := [{"dir": Vector3.UP, "level": 0.0, "title": "Launch pad"}]
+	for s in Stations.LIST:
+		sites.append({"dir": Stations.direction(s), "level": float(s.level), "title": s.title})
+	var best: Dictionary = {}
+	var far := -1.0
+	for site in sites:
+		var d: float = here.angle_to(site.dir)
+		# The site we stand on (or landed short of) is not a destination.
+		if d*Terrain.RADIUS < 20000.0:
+			continue
+		if best.is_empty() or d < far:
+			best = site
+			far = d
+	target = best.get("dir", Vector3.ZERO)
+	target_level = best.get("level", 0.0)
+	target_name = best.get("title", "")
+
+
+func toggle(f) -> void:
+	if mode:
+		mode = ""
+		status = "Autopilot off"
+		return
+	if f.rocket.broken or not (f.rocket.on_ground or not f.launched):
+		status = "Hop autopilot starts on the ground"
+		return
+	pick(f)
+	if target == Vector3.ZERO:
+		status = "No destination"
+		return
+	if f.rocket.fuel < RESERVE*4:
+		status = "Not enough fuel - refuel first"
+		return
+	if f.stage == 0:
+		f._ignite()
+	if not f.rocket.gear_down:
+		f.rocket.toggle_legs()
+	# The unused or repacked chute is armed for the landing.
+	if f.rocket.recovery.chute_state == "Packed":
+		f.rocket.recovery.toggle_arm()
+	f.rocket.freeze = false
+	f.launched = true
+	mode = "Climb"
+	since_predict = 1e9
+	status = "Hop to %s" % target_name
+
+
+func max_thrust(b: RocketBody) -> float:
+	var total := 0.0
+	for i in b.stack.parts.size():
+		var part = b.stack.parts[i]
+		var row: Dictionary = b.stack.entries[i]
+		if part.thrust > 0 and not part.solid and row.get("active", false):
+			total += part.thrust*row.limit/100.0
+	return total
+
+
+## Impact of a planet-centred point mass (gravity + drag with `area`) on the
+## target plateau. Returns [unit direction, seconds], or [ZERO, 0].
+func impact(r: Vector3, v: Vector3, mass: float) -> Array:
+	var mu: float = g0*Terrain.RADIUS*Terrain.RADIUS
+	var floor_r := Terrain.RADIUS+target_level
+	var p := r
+	var q := v
+	var t := 0.0
+	for i in 3000:
+		var h := p.length()-Terrain.RADIUS
+		var rho := RocketForces.air(h)
+		var dt := 2.0 if rho < 1e-4 else (.5 if h > 3000 else .25)
+		var a := -p.normalized()*mu/p.length_squared()
+		if rho > 0:
+			a -= q*(.5*rho*area*q.length()/mass)
+		q += a*dt
+		p += q*dt
+		t += dt
+		if p.length() <= floor_r and q.dot(p) < 0:
+			return [p.normalized(), t]
+	return [Vector3.ZERO, 0.0]
+
+
+func step(f) -> void:
+	var b: RocketBody = f.rocket
+	if b.broken:
+		mode = ""
+		status = "Rocket lost"
+		return
+	var dt := b.get_physics_process_delta_time()
+	var r: Vector3 = b.world.radial(b.position+b.basis*b.center_of_mass)
+	var up := r.normalized()
+	var v: Vector3 = b.linear_velocity
+	var agl: float = f.ground.agl(b.position)
+	var vr := v.dot(up)
+	var g := g0*pow(Terrain.RADIUS/r.length(), 2)
+	var toward := (target-up*target.dot(up)).normalized()
+	var range_left := up.angle_to(target)*Terrain.RADIUS
+	var thrust := maxf(max_thrust(b), 1.0)
+	_learn_drag(b, v, up, g, dt, agl)
+	since_predict += dt
+	if since_predict >= PREDICT_EVERY and mode in ["Climb", "Coast", "Descend"]:
+		since_predict = 0.0
+		var hit: Array = impact(r, v, b.mass)
+		predicted = hit[0]
+		if predicted != Vector3.ZERO:
+			var ground_target := target*(Terrain.RADIUS+target_level)
+			var ground_hit := predicted*(Terrain.RADIUS+target_level)
+			miss = ground_target-ground_hit
+			miss -= up*miss.dot(up)
+	var aim_dir := up
+	var power := 0.0
+	match mode:
+		"Climb":
+			var t := clampf((agl-LIFT)/(PITCH_END-LIFT), 0.0, 1.0)
+			var angle := PITCH*smoothstep(0.0, 1.0, t)
+			aim_dir = up*cos(angle)+toward*sin(angle)
+			power = 1.0
+			# Cut once the predicted impact reaches the target (or beyond).
+			if agl > 2000 and predicted != Vector3.ZERO and miss.dot(toward) <= 0:
+				mode = "Coast"
+			if b.fuel <= RESERVE:
+				mode = "Coast"
+		"Coast":
+			aim_dir = -v.normalized()
+			# Above the air, nudge the impact onto the target.
+			var fixing := _correct(b, agl)
+			if not fixing.is_empty():
+				aim_dir = fixing[0]
+				power = fixing[1]
+			if vr < 0 and agl < 30000:
+				mode = "Descend"
+		"Descend":
+			# No corrections in the air: a hull turned broadside loses far more
+			# range to drag than the burn fixes (measured: 5 km miss).
+			aim_dir = -v.normalized() if v.length() > 3 else up
+			var a_max := thrust/b.mass-g
+			var stop := vr*vr/(2.0*maxf(a_max*.7, .4))
+			var canopy: bool = b.recovery.chute_state in ["Deploying", "Deployed"]
+			if vr < -1 and stop*1.15 >= agl-(4.0 if canopy else 15.0):
+				mode = "Brake"
+			if b.on_ground:
+				_landed(range_left)
+		"Brake":
+			var a_max := thrust/b.mass-g
+			var vz_want := -maxf(TOUCH_SPEED, sqrt(2.0*maxf(a_max, .5)*.6*maxf(agl-1.5, 0.0)))
+			var vh := v-up*vr
+			var acc: Vector3 = up*(g+(vz_want-vr)*2.5)-vh*.6
+			var vert := maxf(acc.dot(up), 0.0)
+			var hor := (acc-up*acc.dot(up)).limit_length(vert*tan(deg_to_rad(20)))
+			acc = up*vert+hor
+			aim_dir = acc.normalized() if acc.length() > .01 else up
+			power = clampf(acc.length()*b.mass/thrust, 0.0, 1.0)
+			if b.on_ground or agl < .4:
+				_landed(range_left)
+				power = 0.0
+	_steer(b, aim_dir)
+	f.throttle_command = power
+	b.throttle = power
+	last_thrust = power > 0
+	last_v = v
+
+
+## Small burn moving the predicted impact onto the target: [direction, power]
+## or [] when on target, too low or short of fuel.
+func _correct(b: RocketBody, agl: float) -> Array:
+	if miss.length() <= ON_TARGET or b.fuel <= LANDING_FUEL or agl < 30000:
+		return []
+	var fix := miss.normalized()
+	var power := clampf(miss.length()/5000.0, .05, .5) if b.basis.y.dot(fix) > .97 else 0.0
+	return [fix, power]
+
+
+func _landed(range_left: float) -> void:
+	mode = ""
+	status = "Landed %s from %s" % [("%.0f m" % range_left) if range_left < 2000 else ("%.1f km" % (range_left/1000.0)), target_name]
+
+
+## Measured drag while coasting refines the drag area used by the predictor.
+func _learn_drag(b: RocketBody, v: Vector3, up: Vector3, g: float, dt: float, agl: float) -> void:
+	# Only falling engine first and unpowered: the attitude the prediction assumes.
+	if mode != "Descend" or last_thrust or dt <= 0 or last_v == Vector3.ZERO or b.recovery.inflation > 0:
+		return
+	if b.basis.y.dot(-v.normalized()) < .97:
+		return
+	var rho := RocketForces.air(b.altitude())
+	var q := .5*rho*v.length_squared()
+	if q < 1500 or agl < 2000:
+		return
+	var accel := (v-last_v)/dt+up*g
+	var along := -accel.dot(v.normalized())
+	if along <= 0:
+		return
+	var measured := along*b.mass/q
+	area = lerpf(area, clampf(measured, .3, 8.0), .05)
+
+
+func _steer(b: RocketBody, want: Vector3) -> void:
+	var error: Vector3 = b.basis.y.cross(want)
+	if b.basis.y.dot(want) < -.98: error = b.basis.x
+	var gain := clampf(b.stack.height*b.stack.height/12, .15, 36)
+	var torque: Vector3 = error*gain*1.6-b.angular_velocity*(2.5*gain-1.8)
+	b.steering = (b.basis.inverse()*torque/2.5).limit_length(1)

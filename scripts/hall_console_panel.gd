@@ -36,7 +36,8 @@ func build_console_ui() -> void:
 	hall.status = SetDressing.label(left,"",20)
 	hall.launch = SetDressing.button(left,"Go to launch pad",_launch)
 	for pair in [[["Crane  ▲  2 m",hall.crane.move_crane.bind(2.0)],["Crane  ▼  2 m",hall.crane.move_crane.bind(-2.0)]],
-			[["Save",save_design],["Load",load_design]],[["Dismantle all",dismantle_all],["Close  (Esc)",close_console]]]:
+			[["Save",save_design],["Load",load_design]],[["Load Hopper (test)",load_design.bind("res://data/hopper.json")],["Dismantle all",dismantle_all]],
+			[["Close  (Esc)",close_console]]]:
 		var line := HBoxContainer.new()
 		left.add_child(line)
 		for action in pair:

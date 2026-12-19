@@ -201,7 +201,7 @@ func _warning() -> String:
 func _chute_word() -> String:
 	match telemetry.chute_state:
 		"": return "NO CHUTE"
-		"Packed": return "CHUTE READY"
+		"Packed": return "CHUTE READY  P ARM"
 		"Armed": return "CHUTE ARMED"
 		"Deploying", "Deployed": return "CHUTE OPEN"
 		"Cut": return "CHUTE CUT"

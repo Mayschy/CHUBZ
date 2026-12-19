@@ -47,6 +47,22 @@ func arm() -> void:
 		chute_state = "Armed"
 
 
+## v0.0.20: P arms a packed chute or takes the arming back. An armed chute
+## still opens by itself on the way down once it is safe to deploy.
+## Returns true when something changed.
+func toggle_arm() -> bool:
+	match chute_state:
+		"Packed":
+			chute_state = "Armed"
+			status = "PARACHUTE ARMED"
+			return true
+		"Armed":
+			chute_state = "Packed"
+			status = "PARACHUTE DISARMED"
+			return true
+	return false
+
+
 ## Any touchdown releases a used parachute. Only EVA repacking resets it.
 func cut() -> void:
 	if chute_state not in ["Deploying", "Deployed", "Damaged"]:
@@ -61,10 +77,10 @@ func cut() -> void:
 
 func repack() -> void:
 	if chute_state == "Cut":
-		# The original Arm stage has already been consumed.
+		# v0.0.20: packed, not armed. The pilot arms it with P when the next
+		# descent should end under the canopy (an engine landing stays possible).
 		chute_state = "Packed"
-		arm()
-		status = "PARACHUTE ARMED"
+		status = "PARACHUTE PACKED - P TO ARM"
 
 
 func step(body: RocketBody, state: PhysicsDirectBodyState3D) -> void:
