@@ -158,7 +158,9 @@ func step(delta: float) -> void:
 	var grounded: bool = player.is_on_floor() or player.climbing or player.swimming
 	# v0.0.21: the pack refills whenever it is not burning (walking on bumpy
 	# ground made is_on_floor() flicker and the old floor-only timer never ran).
-	if burning:
+	# Holding Space in the air counts as using the pack (no refill mid-burn,
+	# an empty pack cannot relight while Space stays held).
+	if burning or (space and not grounded):
 		rest = 0.0
 	else:
 		rest += delta

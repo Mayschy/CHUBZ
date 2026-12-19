@@ -130,8 +130,11 @@ func run():
 	var dry: Dictionary = await hold(p,50)
 	await land(p)
 	check(dry.burn==0 and dry.peak<plain+.15,"Empty pack does not relight (%.2f m)" % dry.peak)
-	await ticks(int(Jetpack.RECHARGE_DELAY*60)-8)
-	check(p.jetpack.fuel<.03,"No refill during the pause on the ground (%.2f)" % p.jetpack.fuel)
+	# v0.0.21: the pack refills whenever it is not used, wherever Chubz is
+	# (on bumpy ground is_on_floor() flickers; the old floor-only timer never ran).
+	var before: float = p.jetpack.fuel
+	await ticks(int(Jetpack.RECHARGE_DELAY*60)+30)
+	check(p.jetpack.fuel>before,"Unused pack refills (%.2f -> %.2f)" % [before,p.jetpack.fuel])
 	await ticks(int(Jetpack.RECHARGE*Jetpack.REARM*60)+20)
 	check(not p.jetpack.locked and p.jetpack.fuel>=Jetpack.REARM,"Pack rearms while refilling (%.2f)" % p.jetpack.fuel)
 	await ticks(int(Jetpack.RECHARGE*(1-Jetpack.REARM)*60)+10)
