@@ -54,3 +54,21 @@ static func flatten(x: float, y: float, z: float, e: float) -> float:
 		if d < BLEND:
 			e = lerpf(float(s.level), e, smoothstep(FLAT, BLEND, d))
 	return e
+
+
+## v20 station (terrain_view): a point on a station's levelled plateau close
+## enough to the asphalt that the terrain is drawn a little low under it.
+## `e` is the elevation already sampled there; only exact plateau levels match.
+static func on_pad(x: float, y: float, z: float, e: float) -> bool:
+	for s in LIST:
+		if e==float(s.level) and distance(s,Vector3(x,y,z))<PAD*1.6:
+			return true
+	return false
+
+
+## v20 station (terrain_view scatter): no trees or rocks on and around the pad.
+static func clear_of_trees(x: float, y: float, z: float) -> bool:
+	for s in LIST:
+		if distance(s,Vector3(x,y,z))<PAD+70.0:
+			return true
+	return false

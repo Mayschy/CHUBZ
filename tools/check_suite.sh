@@ -63,7 +63,7 @@ else
     script stages 60 'Failures 0'
     script world 60 '^PASS radial coordinates'
     script controls 60 '^PASS Rebase in flight'
-    for name in boarding landing chute hall seats passenger touchdown jetpack cargo hangar; do
+    for name in boarding landing chute hall seats passenger touchdown jetpack cargo hangar station; do
         script "$name" 60 'Failures: 0'
     done
     # Real-time interpolation check: no --fixed-fps.

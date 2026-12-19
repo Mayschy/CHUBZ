@@ -19,6 +19,11 @@ extends "res://tools/check_net_flight.gd"
 ##           landing, everybody walks out, Alfa's jetpack (flame at the host
 ##           and at Bravo, no teleports, fuel), back to the seats, Bravo
 ##           drops out mid-flight and joins again.
+##   station host + Alfa (v20): the host accepts the Kettle Flats contract in the
+##           hangar, Alfa sees it (terminal read-only, HUD line); landing at
+##           the station, Alfa holds E at the pump and the host's tanks fill,
+##           both see the progress; Alfa unloads L + S onto the pad, the
+##           contract completes on the host and the banner shows at Alfa.
 ## Extends check_net_flight.gd for its helpers (until, ask, land, design, ...).
 
 var scenario := "cargo"
@@ -61,6 +66,7 @@ func run() -> void:
 			"hangar": await host_hangar()
 			"three": await host_three()
 			"relaunch": await host_relaunch()
+			"station": await host_station()
 		finish()
 	else:
 		await client_loop()
@@ -592,6 +598,110 @@ func host_relaunch() -> void:
 	await host_leaves([a], "relaunch")
 
 
+# ---------------------------------------------------------------- scenario: station (v20)
+
+
+func host_station() -> void:
+	session.nick = "Hosty"
+	Contracts.reset()
+	design_cargo()
+	for row in workshop.layout:
+		if row.id == "cargo":
+			Cargo.set_slot(row, 1, "S")
+	check(session.host(port) == OK, "Host opens UDP %d" % port)
+	session.start()
+	await until(func(): return hall() != null and hall().net != null, 30)
+	await until(func(): return session.players.size() == 2, 60)
+	var a := peer_named("Alfa")
+	if not check(a != 0, "Alfa joined"):
+		return
+	await until(func(): return hall().net.ready_peers.has(a), 30)
+	var r = await ask(a, "contract")
+	check(r is Dictionary and r.status == "", "Alfa: no contract yet (%s)" % str(r))
+	check(Contracts.accept(&"supply_kettle") == "", "Host accepts Supply run")
+	await seconds(.8)
+	r = await ask(a, "contract")
+	check(r is Dictionary and r.status == "active" and r.id == "supply_kettle", "Alfa sees the accepted contract (%s)" % str(r))
+	check(r is Dictionary and r.accept_disabled and r.decline_disabled and r.refusal != "", "Alfa's terminal is read-only (%s)" % str(r.get("refusal") if r is Dictionary else r))
+	nav.go(nav.PAD)
+	await until(func(): return flight() != null, 20)
+	var f = flight()
+	if not check(f != null and await wait_flight([a]), "Host and Alfa on the pad"):
+		return
+	await until(func(): return f.cargo.net != null and f.cargo.net.ready_peers.has(a), 10)
+	r = await ask(a, "station")
+	check(r is Dictionary and r.goal.contains("SUPPLY RUN") and r.nav.contains("150.0 km"), "Alfa's HUD: objective and distance (%s / %s)" % [r.get("goal") if r is Dictionary else r, r.get("nav") if r is Dictionary else ""])
+	# Fly (teleport) to Kettle Flats and land on the pad.
+	f._ignite()
+	await until(func(): return f.launched, 2)
+	await seconds(1.0)
+	var s: Dictionary = Stations.by_id(&"kettle")
+	var d := Stations.direction(s)
+	var top := d * (Terrain.RADIUS + float(s.level))
+	await land(f, PackedFloat64Array([top.x, top.y, top.z]))
+	var landed := await until(func(): return f.rocket.on_ground and f.boarding.can_exit(), 20)
+	check(landed and f.station.site_at(f.rocket.global_position) == 0, "Rocket landed on the Kettle Flats plateau")
+	await seconds(1.5)
+	# Alfa refuels: hold E at the pump.
+	var b: RocketBody = f.rocket
+	b.fuel = b.liquid_capacity() * .2
+	await ask(a, "disembark")
+	await seconds(1.0)
+	var site: Node3D = f.station.sites[0].node
+	var pump_at: Vector3 = site.to_global(StationSite.PUMP + Vector3(1.4, 0, 0))
+	await ask(a, "place", [f.world.planet(pump_at + f.world.up(pump_at) * .05), false])
+	await seconds(1.0)
+	await ask(a, "hold", [KEY_E, 9.0])
+	var seen_by_host := await until(func(): return f.station.pumping and f.station.pumper == a, 3)
+	check(seen_by_host, "Host: Alfa's E runs the pump")
+	await seconds(1.5)
+	r = await ask(a, "station")
+	check(r is Dictionary and r.pumping and r.fill > .25 and r.fill < 1.0 and r.bar, "Alfa sees the fuel flowing (%s)" % str(r.get("pump") if r is Dictionary else r))
+	check(f.station.pump_text.text.contains("Alfa is refuelling"), "Host sees who is refuelling (%s)" % f.station.pump_text.text)
+	var full := await until(func(): return b.liquid_fuel() >= b.liquid_capacity() - .01, 9)
+	check(full, "Host rocket tanks full after Alfa's refuel (%.0f / %.0f kg)" % [b.liquid_fuel(), b.liquid_capacity()])
+	await seconds(3.0)
+	check(not f.station.pumping, "Pump stops after Alfa lets go")
+	r = await ask(a, "station")
+	check(r is Dictionary and r.fuel > b.liquid_capacity() - 1.0, "Alfa's rocket copy shows the full tank (%s kg)" % str(r.get("fuel") if r is Dictionary else r))
+	# Alfa unloads both crates onto the pad.
+	var bay = bay_of(f.cargo)
+	var uid: int = bay.uid()
+	await ask(a, "place", [bay_stand(f, bay), true])
+	await until(func(): return f.cargo.body_of(a) != null and f.cargo.torso(f.cargo.body_of(a)).distance_to(bay.mouth_global(0)) < 2.0, 4)
+	await ask(a, "cargo", ["doors", [uid]])
+	check(await until(func(): return bay.open >= 1.0, 4), "Alfa opens the doors at the station")
+	for slot in 2:
+		await ask(a, "place", [bay_stand(f, bay), true])
+		await seconds(.3)
+		await ask(a, "cargo", ["unload", [uid, slot]])
+		var took := await until(func(): return f.cargo.carried_by(a) != null, 4)
+		await seconds(.5)
+		var mouth: Vector3 = bay.mouth_global(0)
+		var up: Vector3 = f.world.up(mouth)
+		var out: Vector3 = bay.forward().slide(up).normalized().rotated(up, .8 * (slot * 2 - 1))
+		var spot: Vector3 = mouth + out * 3.0
+		spot -= up * f.ground.agl(spot)
+		await ask(a, "place", [f.world.planet(spot + up * .05), true])
+		await seconds(.4)
+		await ask(a, "drop")
+		var down := await until(func(): return f.cargo.carried_by(a) == null, 4)
+		check(took and down, "Alfa unloads crate %d and puts it down" % (slot + 1))
+		if slot == 0:
+			await seconds(2.0)
+			check(Contracts.active() and f.station.completions == 0, "One crate on the pad does not complete the contract")
+	await ask(a, "free")
+	var done := await until(func(): return f.station.completions == 1, 8)
+	check(done and Contracts.status() == Contracts.COMPLETE, "Host: CONTRACT COMPLETE with L + S on the pad (zone L %d S %d)" % [f.station.zone_counts.L, f.station.zone_counts.S])
+	check(f.station.banner.visible, "Host shows the banner")
+	await seconds(1.0)
+	r = await ask(a, "station")
+	check(r is Dictionary and r.completions == 1 and r.banner and r.status == "complete" and r.logged >= 1, "Alfa sees CONTRACT COMPLETE and logs it (%s)" % str(r).left(200))
+	check(session.scene_calls_dropped == 0, "No scene calls dropped (%d)" % session.scene_calls_dropped)
+	await host_leaves([a], "station")
+	Contracts.reset()
+
+
 # ---------------------------------------------------------------- client
 
 
@@ -743,6 +853,25 @@ func client_command(command: String, args: Array):
 			return true
 		"shift_result":
 			return {"worst": shift_probe.get("worst", INF), "frames": shift_probe.get("frames", 0)}
+		"contract":   # v20 station
+			var orders = hall().orders if hall() else null
+			var info := {"status": Contracts.status(), "id": String(Contracts.current().get("id", "")),
+				"accept_disabled": false, "decline_disabled": false, "refusal": Contracts.accept(&"supply_kettle")}
+			if orders:
+				if not orders.grid:
+					orders.build_catalog()
+				orders.show_tab("contracts")
+				info.accept_disabled = orders.accept_button.disabled
+				info.decline_disabled = orders.decline_button.disabled
+			return info
+		"station":   # v20 station
+			if not f or not f.station:
+				return null
+			var st = f.station
+			return {"goal": st.goal_line.text, "nav": st.nav_line.text, "pumping": st.pumping, "fill": st.fill,
+				"bar": st.pump_bar.visible, "pump": st.pump_text.text, "completions": st.completions,
+				"banner": st.banner.visible, "status": Contracts.status(), "logged": Contracts._own().log.size(),
+				"fuel": f.rocket.fuel}
 		"leave_rejoin":
 			leaving = true
 			rejoin_after = args[0]

@@ -212,6 +212,7 @@ const SCENE_CALLS := {
 	"HallNet": ["hall_ready", "act"],
 	"FlightNet": ["hello_flight", "ask_seat", "leave_seat", "act", "need_sync", "lift_drive"],
 	"CargoNet": ["cargo_hello", "cargo_ask"],
+	"Station": ["station_hold"],          # v20 station: a guest holds E at the fuel pump
 }
 var scene_calls_dropped: int = 0      # host: calls for a scene it is no longer in (tests)
 
@@ -380,6 +381,7 @@ func hello(client_version: String, protocol: int, client_name: String) -> void:
 	print("CHUBZ NET: %s joined (%d/%d)" % [players[peer].name, players.size(), MAX_PLAYERS])
 	roster.rpc(players)
 	roster_changed.emit()
+	contract_state.rpc_id(peer, Contracts.packed())   # v20 station
 	if host_scene == PAD:
 		flight_layout.rpc_id(peer, Workshop.encode())
 	if host_scene != "":
@@ -546,3 +548,39 @@ func _scene_changed() -> void:
 		var want := Navigation.PAD if host_scene == PAD and flight_ready else Navigation.HALL
 		if path != want:
 			Navigation.go.call_deferred(want)
+
+# ---------------------------------------------------------------- v20 station
+
+
+## Host: the contract changed (Contracts._changed) -> every guest.
+func share_contract() -> void:
+	if is_host():
+		send(Callable(self, "rpc").bind("contract_state", Contracts.packed()), 64)
+
+
+@rpc("authority", "reliable")
+func contract_state(data: Dictionary) -> void:
+	Contracts.mirrored(data)
+
+
+## Host -> guests: fuel pump and contract progress of the pad scene's Station node.
+## Rides on this persistent node so a guest still loading the pad drops it quietly.
+@rpc("authority", "unreliable_ordered")
+func station_state(data: Array) -> void:
+	var node := _station()
+	if node:
+		node.receive_state(data)
+
+
+@rpc("authority", "reliable")
+func station_event(kind: String, args: Array) -> void:
+	if kind == "complete" and args.size() >= 2:
+		Contracts.remember(String(args[0]), args[1])
+	var node := _station()
+	if node:
+		node.receive_event(kind, args)
+
+
+func _station() -> Node:
+	var scene := get_tree().current_scene
+	return scene.get_node_or_null("Station") if scene else null

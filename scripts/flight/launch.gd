@@ -68,6 +68,8 @@ var orbit_camera: bool = false
 var net: Node = null
 ## v18 cargo: crates on the pad and the planet, G-01 doors and beams.
 var cargo: Node = null
+## v20 station: ground stations, fuel pump, contract progress (scripts/flight/station.gd).
+var station: Node = null
 var angles: Vector2 = Vector2(.51,.21)
 var aim: Vector2 = Vector2(.51,.21)
 var zoom: float = 1.0
@@ -136,6 +138,9 @@ func _ready() -> void:
 	cargo = preload("res://scripts/cargo/cargo_yard.gd").new()
 	cargo.flight = self
 	add_child(cargo)
+	station = preload("res://scripts/flight/station.gd").new()   # v20 station
+	station.flight = self
+	add_child(station)
 	_follow_camera(1.0)
 	relief.settle(camera.global_position)
 	if Session.online():

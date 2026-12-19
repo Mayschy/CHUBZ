@@ -417,6 +417,9 @@ func _paint_globe(c: CanvasItem) -> void:
 	# Pad.
 	var pad := Vector3.UP*World.radius
 	_pad(c,project(pad),hidden(pad))
+	for station in Stations.LIST:   # v20 station
+		var spot := Stations.direction(station)*World.radius
+		_station(c,project(spot),station,hidden(spot))
 	# Ship.
 	_ship(c,project(r),(project(r+b.velocity*10)-project(r)),hidden(r))
 
@@ -436,6 +439,23 @@ func _pad(c: CanvasItem, at: Vector2, behind: bool) -> void:
 	c.draw_rect(Rect2(at-Vector2(7,7),Vector2(14,14)),Color(ORANGE,alpha),false,2.5)
 	c.draw_line(at+Vector2(0,-4),at+Vector2(0,4),Color(Color.WHITE,alpha),2)
 	_label(c,at+Vector2(-62,-10),"PAD",Color(Color.WHITE,alpha),15)
+
+
+## v20 station: teal "H" disc with the station name; the contract's target pulses.
+func _station(c: CanvasItem, at: Vector2, station: Dictionary, behind: bool) -> void:
+	var alpha := .45 if behind else 1.0
+	var goal: bool = Contracts.current().get("station",&"")==station.id and Contracts.active()
+	if goal:
+		var t := pulse/1.6
+		c.draw_arc(at,11+t*18,0,TAU,40,Color(TEAL,alpha*(1-t)),2,true)
+	c.draw_circle(at,9,Color(0.02,.07,.11,.9*alpha))
+	c.draw_arc(at,9,0,TAU,32,Color(TEAL,alpha),2.5,true)
+	var white := Color(Color.WHITE,alpha)
+	c.draw_line(at+Vector2(-3.5,-5),at+Vector2(-3.5,5),white,2)
+	c.draw_line(at+Vector2(3.5,-5),at+Vector2(3.5,5),white,2)
+	c.draw_line(at+Vector2(-3.5,0),at+Vector2(3.5,0),white,2)
+	var name := String(station.title).to_upper()
+	_label(c,at+Vector2(16,-10),name+("   ·   GOAL" if goal else ""),Color(TEAL if goal else ICE,alpha),15)
 
 
 func _ship(c: CanvasItem, at: Vector2, heading: Vector2, behind: bool) -> void:
@@ -489,6 +509,12 @@ func _paint_chart(c: CanvasItem) -> void:
 		var hi := Vector2(.5,.5)
 		for p in track:
 			var uv := _uv(p)
+			uv.x = ship_uv.x+fposmod(uv.x-ship_uv.x+.5,1.0)-.5
+			lo = lo.min(uv)
+			hi = hi.max(uv)
+		var goal := Contracts.current()   # v20 station: keep the contract's station in view
+		if not goal.is_empty():
+			var uv := _uv(Stations.direction(Stations.by_id(goal.station)))
 			uv.x = ship_uv.x+fposmod(uv.x-ship_uv.x+.5,1.0)-.5
 			lo = lo.min(uv)
 			hi = hi.max(uv)
@@ -561,6 +587,9 @@ func _paint_chart(c: CanvasItem) -> void:
 			_label(c,at+Vector2(14,-8),"IMPACT  "+clock(impact_time),RED,15)
 	var pad := _chart_point(rect,Vector2(.5,.5))
 	if rect.has_point(pad): _pad(c,pad,false)
+	for station in Stations.LIST:   # v20 station
+		var spot := _chart_point(rect,_uv(Stations.direction(station)))
+		if rect.has_point(spot): _station(c,spot,station,false)
 	var ship := _chart_point(rect,_uv(b.radial))
 	if rect.has_point(ship):
 		var ahead := _chart_point(rect,_uv(b.radial+b.velocity*20))
@@ -626,14 +655,14 @@ func _panel_rect() -> Rect2:
 
 
 func _legend_rect() -> Rect2:
-	return Rect2(size.x-28-300,size.y-28-316-60,300,316)
+	return Rect2(size.x-28-300,size.y-28-342-60,300,342)
 
 
 func _paint_legend(c: CanvasItem) -> void:
 	var items := [
 		["line",TEAL,"Trajectory in space"],["line",ORANGE,"Inside the atmosphere"],
 		["dash",AIR,"Atmosphere top"],["diamond",TEAL,"Apoapsis / periapsis"],
-		["ship",GOLD,"Your ship"],["pad",ORANGE,"Launch pad"],["impact",RED,"Predicted impact"]]
+		["ship",GOLD,"Your ship"],["pad",ORANGE,"Launch pad"],["station",TEAL,"Station"],["impact",RED,"Predicted impact"]]
 	var rect := _legend_rect()
 	c.draw_style_box(SetDressing.drawn("plate"),rect)
 	var head := Rect2(rect.position+Vector2(6,5),Vector2(rect.size.x-12,34))
@@ -651,6 +680,12 @@ func _paint_legend(c: CanvasItem) -> void:
 			"diamond": _diamond(c,at,7,it[1])
 			"ship": c.draw_colored_polygon(PackedVector2Array([at+Vector2(10,0),at+Vector2(-7,-8),at+Vector2(-3,0),at+Vector2(-7,8)]),it[1])
 			"pad": c.draw_rect(Rect2(at-Vector2(6,6),Vector2(12,12)),it[1],false,2.5)
+			"station":
+				c.draw_circle(at,7,Color(0.02,.07,.11,.9))
+				c.draw_arc(at,7,0,TAU,24,it[1],2.5,true)
+				c.draw_line(at+Vector2(-3,-4),at+Vector2(-3,4),Color.WHITE,1.6)
+				c.draw_line(at+Vector2(3,-4),at+Vector2(3,4),Color.WHITE,1.6)
+				c.draw_line(at+Vector2(-3,0),at+Vector2(3,0),Color.WHITE,1.6)
 			"impact":
 				c.draw_line(at+Vector2(-6,-6),at+Vector2(6,6),it[1],3)
 				c.draw_line(at+Vector2(-6,6),at+Vector2(6,-6),it[1],3)
