@@ -70,6 +70,8 @@ var net: Node = null
 var cargo: Node = null
 ## v20 station: ground stations, fuel pump, contract progress (scripts/flight/station.gd).
 var station: Node = null
+## v22 warp: x2 / x4 time warp with a crew vote online (scripts/flight/warp.gd).
+var warp: Node = null
 var angles: Vector2 = Vector2(.51,.21)
 var aim: Vector2 = Vector2(.51,.21)
 var zoom: float = 1.0
@@ -147,6 +149,9 @@ func _ready() -> void:
 		net = preload("res://scripts/net/flight_net.gd").new()
 		net.flight = self
 		add_child(net)
+	warp = preload("res://scripts/flight/warp.gd").new()   # v22 warp, after net (outside check)
+	warp.flight = self
+	add_child(warp)
 
 
 func _leave_seat() -> void:

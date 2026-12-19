@@ -1,0 +1,175 @@
+extends SceneTree
+## v22 time warp in Solo (scripts/flight/warp.gd):
+##   godot --headless --path . --fixed-fps 60 --script res://tools/check_warp.gd
+## . steps x1 -> x2 -> x4 at once (no vote in Solo), , drops to x1. Game time
+## runs N x faster per frame while the physics step stays 1/60 s. The warp
+## stops by itself below 2 km while descending, when the chute opens, on
+## staging and at touchdown; it never starts on the ground. The Hopper's
+## autopilot flies the same climb under x4 as under x1.
+
+var failures := 0
+var f: Node
+
+
+func check(ok: bool, text: String) -> void:
+	if not ok:
+		failures += 1
+	print(("PASS " if ok else "FAIL ") + text)
+
+
+func _init() -> void:
+	run.call_deferred()
+
+
+func press(code: Key) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = code
+	e.keycode = code
+	e.pressed = true
+	if code in [KEY_PERIOD, KEY_COMMA, KEY_Y, KEY_N]:
+		f.warp._unhandled_key_input(e)
+	else:
+		f._unhandled_key_input(e)
+
+
+func frames(n: int) -> void:
+	for i in n:
+		await process_frame
+
+
+func pad() -> void:
+	change_scene_to_file("res://scenes/launch.tscn")
+	await scene_changed
+	f = current_scene
+	for i in 20:
+		await physics_frame
+
+
+## Game seconds and physics ticks during `n` rendered frames.
+func measure(n: int) -> Array:
+	var t0: float = f.duration
+	var k0 := Engine.get_physics_frames()
+	var steps := {}
+	for i in n:
+		await process_frame
+		steps[f.get_physics_process_delta_time()] = true
+	return [f.duration - t0, Engine.get_physics_frames() - k0, steps.keys()]
+
+
+## Altitude of the Hopper after `ticks` physics ticks of G at warp `n`.
+func climb(n: int, ticks: int) -> float:
+	await pad()
+	press(KEY_G)
+	var start := Engine.get_physics_frames()
+	var raised := false
+	while Engine.get_physics_frames() - start < ticks:
+		await physics_frame
+		if not raised and n > 1 and f.ground.agl(f.rocket.position) > 40.0:
+			raised = true
+			while f.warp.factor < n:
+				press(KEY_PERIOD)
+	return f.ground.agl(f.rocket.position)
+
+
+func run() -> void:
+	var w = root.get_node("Workshop")
+	check(w.decode(FileAccess.get_file_as_string("res://data/hopper.json")), "Hopper design loads")
+	await pad()
+	var warp = f.warp
+	press(KEY_PERIOD)
+	check(warp.factor == 1 and Engine.time_scale == 1.0 and warp.reason.contains("launch first"), "On the pad . does nothing (%s)" % warp.reason)
+	press(KEY_G)
+	for i in 400:
+		await physics_frame
+		if f.ground.agl(f.rocket.position) > 60.0:
+			break
+	check(f.ground.agl(f.rocket.position) > 30.0, "The Hopper climbs on G (%.0f m)" % f.ground.agl(f.rocket.position))
+	var one: Array = await measure(30)
+	press(KEY_PERIOD)
+	var two_ok: bool = warp.factor == 2 and Engine.time_scale == 2.0 and Engine.physics_ticks_per_second == 120
+	var two: Array = await measure(30)
+	press(KEY_PERIOD)
+	var four_ok: bool = warp.factor == 4 and Engine.time_scale == 4.0 and Engine.physics_ticks_per_second == 240
+	var four: Array = await measure(30)
+	print("  30 frames: x1 %.3f s %d ticks   x2 %.3f s %d ticks   x4 %.3f s %d ticks   steps %s" % [one[0], one[1], two[0], two[1], four[0], four[1], str(one[2] + two[2] + four[2])])
+	check(two_ok and four_ok, ". . : x2 then x4 (time scale %.0f, %d ticks/s)" % [Engine.time_scale, Engine.physics_ticks_per_second])
+	check(absf(two[0] / one[0] - 2.0) < .1 and absf(four[0] / one[0] - 4.0) < .2, "Game time per frame x2 / x4 (%.2f / %.2f)" % [two[0] / one[0], four[0] / one[0]])
+	var steps: Array = one[2] + two[2] + four[2]
+	check(steps.all(func(s): return absf(s - 1.0 / 60.0) < 1e-6), "Physics step stays 1/60 s (%s)" % str(steps))
+	check(f.warp.badge.visible and f.warp.badge.text.contains("4"), "HUD shows %s" % f.warp.badge.text)
+	press(KEY_PERIOD)
+	check(warp.factor == 4, "No step past x4 (%s)" % warp.reason)
+	press(KEY_COMMA)
+	check(warp.factor == 1 and Engine.time_scale == 1.0 and Engine.physics_ticks_per_second == 60, ", : back to x1 at once")
+	# ---- automatic stops
+	press(KEY_PERIOD)
+	press(KEY_PERIOD)
+	f.rocket.recovery.chute_state = "Deploying"
+	await frames(3)
+	check(warp.factor == 1 and warp.reason.contains("parachute"), "Chute opening stops the warp (%s)" % warp.reason)
+	f.rocket.recovery.chute_state = "Armed"
+	f.rocket.recovery.inflation = 0.0
+	await frames(1)
+	press(KEY_PERIOD)
+	f.stage += 1
+	await frames(3)
+	check(warp.factor == 1 and warp.reason.contains("staging"), "Staging stops the warp (%s)" % warp.reason)
+	press(KEY_PERIOD)
+	press(KEY_PERIOD)
+	check(warp.factor == 4, "Warp x4 again")
+	var b = f.rocket
+	f.pilot.mode = ""
+	b.recovery.chute_state = "Packed"   # no canopy: the altitude rule alone
+	b.recovery.inflation = 0.0
+	var up: Vector3 = b.up()
+	b.global_position += up * (1500.0 - f.ground.agl(b.position))
+	b.linear_velocity = -up * 30.0
+	b.reset_physics_interpolation()
+	await frames(3)
+	check(warp.factor == 1 and warp.reason.contains("below 2 km"), "Below 2 km on the way down stops the warp (%s)" % warp.reason)
+	press(KEY_PERIOD)
+	check(warp.factor == 1 and warp.reason.contains("below 2 km"), "...and it cannot start again there (%s)" % warp.reason)
+	# Touchdown: up again above 2 km, warp, then put it on the ground.
+	b.global_position += up * 1500.0
+	b.linear_velocity = up * 5.0
+	await frames(2)
+	press(KEY_PERIOD)
+	var warped: bool = warp.factor == 2
+	b.global_position -= up * (f.ground.agl(b.position) - .5)
+	b.linear_velocity = Vector3.ZERO
+	b.reset_physics_interpolation()
+	for i in 120:
+		await physics_frame
+		if warp.factor == 1:
+			break
+	check(warped and warp.factor == 1 and (warp.reason.contains("touchdown") or warp.reason.contains("below 2 km")), "Dropping it onto the ground stops the warp (%s)" % warp.reason)
+	press(KEY_PERIOD)
+	check(warp.factor == 1, "No warp on the ground (%s)" % warp.reason)
+	# Leaving the flight always resets x1.
+	b.refuel_full()
+	b.recovery.chute_state = "Packed"
+	b.recovery.inflation = 0.0
+	for i in 60:
+		await physics_frame
+	press(KEY_G)
+	for i in 400:
+		await physics_frame
+		if f.ground.agl(f.rocket.position) > 60.0:
+			break
+	press(KEY_PERIOD)
+	press(KEY_PERIOD)
+	var before: bool = Engine.time_scale == 4.0
+	change_scene_to_file("res://scenes/hall.tscn")
+	await scene_changed
+	await frames(2)
+	check(before and Engine.time_scale == 1.0 and Engine.physics_ticks_per_second == 60, "Leaving the flight resets x1")
+	# ---- the hop autopilot: the same climb at x1 and x4 (same 1/60 s steps)
+	var plain: float = await climb(1, 1800)
+	var fast: float = await climb(4, 1800)
+	print("  Hopper after 1800 ticks: x1 %.2f m   x4 %.2f m AGL" % [plain, fast])
+	check(plain > 1000.0 and absf(plain - fast) < 1.0, "The hop autopilot climbs the same under x4 (%.1f / %.1f m)" % [plain, fast])
+	check(f.pilot.mode == "Climb", "...still climbing (%s)" % f.pilot.mode)
+	change_scene_to_file("res://scenes/hall.tscn")
+	await scene_changed
+	print("Failures: %d" % failures)
+	quit(1 if failures else 0)

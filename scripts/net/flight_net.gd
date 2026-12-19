@@ -120,6 +120,18 @@ func _ready() -> void:
 	_crew()
 
 
+## v22 warp: the client's game clock, + the physics step every tick. Host
+## times are game seconds too (clock), so with the same warp on both machines
+## the two run at the same rate; wall time would run 2-4x slow under warp.
+var game_clock: float = 0.0
+
+
+## v22 warp: the warp changed here; start following the host's clock again
+## (for the short time one machine warps and the other not they drift apart).
+func resync_clock() -> void:
+	offset = INF
+
+
 func now() -> float:
 	return Time.get_ticks_usec() / 1000000.0
 
@@ -591,6 +603,7 @@ func _physics_process(delta: float) -> void:
 			state_timer = fmod(state_timer, 1.0 / STATE_HZ)
 			_send_state()
 	else:
+		game_clock += delta
 		_client_tick(delta)
 		input_timer += delta
 		if input_timer >= 1.0 / INPUT_HZ:
@@ -738,7 +751,7 @@ func state(ints: PackedInt32Array, floats: PackedFloat32Array, coords: PackedFlo
 		return
 	states_received += 1
 	var t := coords[0]
-	var local := now()
+	var local := game_clock
 	offset = minf(offset, local - t) if offset != INF else local - t
 	_push(globals, [t, {"stage": ints[0], "flags": ints[1], "landings": ints[2], "throttle": floats[0],
 		"duration": floats[1], "ceiling": floats[2], "peak": floats[3], "mode": texts[0],
@@ -891,7 +904,7 @@ func _client_tick(delta: float) -> void:
 	# a frame; the copy then moved by uneven steps that the engine interpolated
 	# as even ones (the guest's cabin view shook). Drift toward the wall clock
 	# is corrected gently; a big gap (hitch, first packet) snaps.
-	var wall := now() - offset - DELAY
+	var wall := game_clock - offset - DELAY
 	if not is_finite(shown) or absf(wall - shown) > .25:
 		shown = wall
 	else:

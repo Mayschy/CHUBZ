@@ -213,6 +213,7 @@ const SCENE_CALLS := {
 	"FlightNet": ["hello_flight", "ask_seat", "leave_seat", "act", "need_sync", "lift_drive"],
 	"CargoNet": ["cargo_hello", "cargo_ask"],
 	"Station": ["station_hold"],          # v20 station: a guest holds E at the fuel pump
+	"Warp": ["warp_ask"],                 # v22 warp: a guest proposes, votes or stops
 }
 var scene_calls_dropped: int = 0      # host: calls for a scene it is no longer in (tests)
 
@@ -579,6 +580,15 @@ func station_event(kind: String, args: Array) -> void:
 	var node := _station()
 	if node:
 		node.receive_event(kind, args)
+
+
+## v22 warp: host -> guests, the pad scene's Warp node (factor, vote, note).
+@rpc("authority", "reliable")
+func warp_state(data: Array) -> void:
+	var scene := get_tree().current_scene
+	var node := scene.get_node_or_null("Warp") if scene else null
+	if node:
+		node.receive_state(data)
 
 
 func _station() -> Node:

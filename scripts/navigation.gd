@@ -165,6 +165,10 @@ func resume() -> void:
 
 func go(path: String) -> void:
 	resume()
+	# v22 warp (scripts/flight/warp.gd): never carried out of a flight.
+	Engine.time_scale = 1.0
+	Engine.physics_ticks_per_second = 60
+	Engine.max_physics_steps_per_frame = 8
 	has_session = true
 	if Workshop.valid():
 		last_valid = Workshop.snapshot()

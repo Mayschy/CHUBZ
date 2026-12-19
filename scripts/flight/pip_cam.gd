@@ -39,6 +39,11 @@ var head := Node3D.new()
 var features: Array = []
 var smile := MeshInstance3D.new()
 var crash_time: float = 0.0
+## v22 warp: a raised hand (the crew vote). The right glove and sleeve swing up
+## about the shoulder and wave a little; `raise` eases 0..1.
+var hand_up: bool = false
+var raise: float = 0.0
+const SHOULDER := Vector3(.3, .86, 0)
 
 
 func _ready() -> void:
@@ -69,7 +74,7 @@ func _ready() -> void:
 	for mesh in pip.find_children("*","MeshInstance3D",true,false):
 		var id := String(mesh.name).get_slice(".",0).get_slice("_",0)
 		if id in ["Glove","Thumb","Finger","Hand","Cuff","Sleeve"]:
-			hands.append([mesh,mesh.position])
+			hands.append([mesh,mesh.position,mesh.rotation.z])
 		if id in ["Face","Eye","Catchlight","Cheek","Mouth","Brow"]:
 			mesh.reparent(head)
 			features.append([mesh,id,mesh.scale,mesh.position])
@@ -165,10 +170,18 @@ func animate(delta: float) -> void:
 	head.rotation.y = sin(time*1.6)*.07
 	head.position.y = lerpf(head.position.y,1.14+pose[5]+sin(time*3)*.008,w)
 	suit.scale.y = 1+.007*sin(time*2.7)
+	raise = move_toward(raise,1.0 if hand_up else 0.0,delta*3.5)
+	var swing := smoothstep(0.0,1.0,raise)*(2.55+.16*sin(time*7.0))
 	for hand in hands:
 		var rest: Vector3 = hand[1]
 		var lift := .085 if mood in ["EXCITED","SCARED","ORBIT","AWE","JOY","LAUGH"] else .0
-		hand[0].position = hand[0].position.lerp(rest+Vector3.UP*(lift+.009*sin(time*3+rest.x)),w)
+		var goal: Vector3 = rest+Vector3.UP*(lift+.009*sin(time*3+rest.x))
+		if rest.x>0.0:
+			# Raised hand: rotate the rest pose about the shoulder (z, outward-up).
+			var pivot := Vector3(SHOULDER.x,SHOULDER.y,rest.z)
+			goal = pivot+Basis(Vector3.BACK,swing)*(goal-pivot)
+			hand[0].rotation.z = hand[2]+swing
+		hand[0].position = hand[0].position.lerp(goal,w) if swing<.01 else goal
 	var blink := smoothstep(.0,.09,absf(fmod(time,3.8)-1.9))
 	var happy := mood in ["EXCITED","ZERO_G","ORBIT","RELIEF","JOY"]
 	smile.scale = smile.scale.lerp(Vector3.ONE if happy else Vector3.ONE*.002,w)

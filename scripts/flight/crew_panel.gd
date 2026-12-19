@@ -82,6 +82,16 @@ func emote(peer: int, index: int) -> bool:
 	return false
 
 
+## v22 warp: `peer` raises (or lowers) a hand on its portrait, the local peer on
+## flight.portrait. True when there is a portrait for it.
+func raise_hand(peer: int, up: bool) -> bool:
+	var view = portrait(peer)
+	if view == null or not "hand_up" in view:
+		return false
+	view.hand_up = up
+	return true
+
+
 ## Everybody sits in (or watches) the same rocket, so all faces read the same
 ## telemetry. Shared flags come from the local portrait.
 func react(t: Telemetry, delta: float) -> void:
