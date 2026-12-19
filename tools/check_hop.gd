@@ -30,8 +30,14 @@ func fly(f, title: String) -> bool:
 	var p = f.pilot
 	key(f, KEY_G)
 	check(p.mode == "Climb", "%s: G starts the hop (%s)" % [title, p.status])
+	# v22: CHUBZ_WARP=4 flies the hops under time warp (. as soon as allowed;
+	# the warp stops itself below 2 km on the way down).
+	var warp := int(OS.get_environment("CHUBZ_WARP")) if OS.get_environment("CHUBZ_WARP") else 1
+	var stops := 0
 	for i in 60*900:
 		await physics_frame
+		if warp > 1 and f.warp.factor < warp and f.ground.agl(f.rocket.position) > 2500.0 and f.rocket.linear_velocity.dot(f.rocket.up()) > 0.0:
+			f.warp.ask("propose")
 		if f.rocket.broken:
 			check(false, "%s: rocket intact (lost in %s)" % [title, p.mode])
 			return false
@@ -39,6 +45,8 @@ func fly(f, title: String) -> bool:
 			break
 	for k in 120:
 		await physics_frame
+	if warp > 1:
+		check(f.warp.factor == 1 and f.warp.stops >= 1, "%s: the warp stopped itself (%s)" % [title, f.warp.reason])
 	var b = f.rocket
 	var here: Vector3 = b.world.radial(b.position).normalized()
 	var miss: float = here.angle_to(p.target)*Terrain.RADIUS
