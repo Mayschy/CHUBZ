@@ -71,8 +71,8 @@ func update_sky() -> void:
 		flight.site.sky_mat.set_shader_parameter("solar",light)
 		flight.site.sky_mat.set_shader_parameter("space",blend)
 		flight.site.environment.fog_sky_affect = .03*(1-blend)
-		flight.site.environment.fog_density = .00034*air
-		flight.site.environment.volumetric_fog_density = .00065*air
+		flight.site.environment.fog_density = .00014*air   # v0.0.22: lighter, far mountains and deserts stay readable
+		flight.site.environment.volumetric_fog_density = .00030*air
 		if not flight.site.blend or not flight.site.blend.is_running():
 			var preset: Array = flight.site.TIMES[Navigation.time_index]
 			flight.site.environment.ambient_light_energy = lerpf(preset[7],.075,blend)

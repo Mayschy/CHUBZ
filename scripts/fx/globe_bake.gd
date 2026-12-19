@@ -18,7 +18,7 @@ const W := 4096
 const H := 2048
 const S := 1024          # one polar cap is S x S
 const CAP := 0.56        # radians of colatitude covered by a cap (32 degrees)
-const VERSION := 5
+const VERSION := 6         # v0.0.22: biomes
 
 static var texture: Texture2D
 static var poles: Texture2D
@@ -194,7 +194,20 @@ func _elevation_row(j: int) -> void:
 
 
 ## Map palette by elevation (metres above datum). Lakes sit below Terrain.SEA.
-static func paint(e: float) -> Color:
+## v0.0.22: `w` is Terrain.biome_weights() (snow, desert, alpine); each biome
+## has its own map palette, blended across the borders.
+static func paint(e: float, w := Vector3.ZERO) -> Color:
+	var c := _paint_temperate(e)
+	if w.x>0.0:
+		c = c.lerp(_paint_polar(e,w.x),smoothstep(.25,.6,w.x))
+	if w.y>0.0:
+		c = c.lerp(_paint_desert(e),smoothstep(.2,.6,w.y))
+	if w.z>0.0:
+		c = c.lerp(_paint_alpine(e),smoothstep(.25,.6,w.z))
+	return c
+
+
+static func _paint_temperate(e: float) -> Color:
 	if e<Terrain.SEA:
 		var depth := clampf((Terrain.SEA-e)/30.0,0,1)
 		return Color("#4fa6cf").lerp(Color("#174c8a"),sqrt(depth))
@@ -211,16 +224,54 @@ static func paint(e: float) -> Color:
 	return c.lerp(Color("#f5f8fb"),smoothstep(2260,2680,e))
 
 
+static func _paint_polar(e: float, w: float) -> Color:
+	if e<Terrain.SEA:
+		var depth := clampf((Terrain.SEA-e)/30.0,0,1)
+		return Color("#5d9ec0").lerp(Color("#1c4a72"),sqrt(depth))
+	if e<Terrain.SEA+9:
+		return Color("#d6e9f3")                       # sea ice, frozen lakes
+	var c := Color("#9a9a74").lerp(Color("#f1f6fa"),smoothstep(.45,.8,w))   # tundra -> snow
+	c = c.lerp(Color("#e2ecf5"),smoothstep(150,600,e)*.6)
+	return c.lerp(Color("#f6fafc"),smoothstep(700,1300,e))
+
+
+static func _paint_desert(e: float) -> Color:
+	if e<Terrain.SEA:
+		var depth := clampf((Terrain.SEA-e)/30.0,0,1)
+		return Color("#57b8c9").lerp(Color("#1a5488"),sqrt(depth))
+	if e<Terrain.SEA+9:
+		return Color("#f2e4b8")
+	var c := Color("#f4dfaa")
+	c = c.lerp(Color("#ecc98c"),smoothstep(60,220,e))
+	c = c.lerp(Color("#dca865"),smoothstep(240,360,e))
+	return c.lerp(Color("#c0703f"),smoothstep(380,520,e))
+
+
+static func _paint_alpine(e: float) -> Color:
+	if e<Terrain.SEA:
+		var depth := clampf((Terrain.SEA-e)/30.0,0,1)
+		return Color("#3f8fb4").lerp(Color("#123f6c"),sqrt(depth))
+	if e<Terrain.SEA+9:
+		return Color("#a9a184")
+	var c := Color("#6f9a4c")
+	c = c.lerp(Color("#8c8c5c"),smoothstep(500,800,e))
+	c = c.lerp(Color("#57524f"),smoothstep(850,1350,e))
+	c = c.lerp(Color("#3f3d40"),smoothstep(1500,2000,e)*.6)
+	return c.lerp(Color("#f2f6fa"),smoothstep(2150,2550,e))
+
+
 func _colour_row(j: int) -> void:
 	var here: PackedFloat32Array = rows[j]
 	var above: PackedFloat32Array = rows[maxi(j-1,0)]
 	var below: PackedFloat32Array = rows[mini(j+1,height-1)]
 	var light := Vector3(-.6,.6,.53).normalized()   # east, north, up: from the north-west
+	var t := Terrain.new()
 	var out := PackedByteArray()
 	out.resize(width*3)
 	for i in width:
 		var e := here[i]
-		var c := paint(e)
+		var d := _dir(i,j)
+		var c := paint(e,t.biome_weights(d.x,d.y,d.z))
 		if e>=Terrain.SEA:
 			var lo := i-1
 			var hi := i+1
@@ -231,7 +282,6 @@ func _colour_row(j: int) -> void:
 				var base := S if i>=S else 0
 				lo = maxi(lo,base)
 				hi = mini(hi,base+S-1)
-			var d := _dir(i,j)
 			var px := _dir(hi,j)-_dir(lo,j)
 			var py := _dir(i,j+1)-_dir(i,j-1)
 			var gx := (maxf(here[hi],Terrain.SEA)-maxf(here[lo],Terrain.SEA))/maxf(px.length()*Terrain.RADIUS,20.0)
@@ -242,6 +292,8 @@ func _colour_row(j: int) -> void:
 			var north := d.cross(east)
 			var n := Vector3(-grad.dot(east)*14.0,-grad.dot(north)*14.0,1).normalized()
 			var shade := clampf(.78+.5*(n.dot(light)-light.z),.5,1.3)
+			# v0.0.22: gentler relief shading on snow and ice, or it turns grey.
+			shade = lerpf(shade,1.0,smoothstep(.75,.95,c.get_luminance())*.45)
 			c = Color(c.r*shade,c.g*shade,c.b*shade)
 		out[i*3] = clampi(int(c.r*255),0,255)
 		out[i*3+1] = clampi(int(c.g*255),0,255)
