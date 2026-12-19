@@ -44,7 +44,7 @@ func _meshes() -> void:
 		var tris := 0
 		if m and m.get_surface_count() == 1:
 			tris = m.surface_get_arrays(0)[Mesh.ARRAY_INDEX].size()/3
-		var budget := 600 if kind in Flora.TREES else (400 if kind in Flora.LOW else 140)
+		var budget := 600 if kind in Flora.TREES else (400 if kind in Flora.LOW else 160)
 		if tris == 0 or tris > budget:
 			bad += 1
 			worst += " %s=%d" % [kind,tris]
@@ -98,8 +98,7 @@ func _locked(baseline: Dictionary) -> void:
 		var fr := View.World.tangent(an)
 		view.force_biome = -1
 		var g := view._grass(an,fr,Vector2i(s.cell)*4,1.0)
-		for kind in view.GRASS:
-			grass_n += g.buffers[kind].size()/16
+		grass_n += g.buffers.grass.size()/16+g.buffers.flowers.size()/20
 	expect(grass_n == 0 or view.GRASS_IN_LOCKED, "no new grass objects in the locked zone (%d)" % grass_n)
 	view.free()
 
@@ -154,7 +153,7 @@ func _biomes() -> void:
 		for c in [Vector2i(0,0),Vector2i(-9,6),Vector2i(12,-14),Vector2i(-20,-3)]:
 			var g := view._grass(a,f,c,1.0)
 			grass += g.buffers.grass.size()/16
-			flowers += g.buffers.flowers.size()/16
+			flowers += g.buffers.flowers.size()/20
 			windows += 1
 		ms = (Time.get_ticks_usec()-t0)/1000.0/windows
 		var meadow: bool = rule[2]

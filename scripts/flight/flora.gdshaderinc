@@ -10,6 +10,11 @@ uniform float roughness_value = 0.86;
 void vertex() {
 	vec3 c = COLOR.rgb;
 	COLOR.rgb = mix(pow((c + vec3(0.055)) * (1.0 / 1.055), vec3(2.4)), c * (1.0 / 12.92), lessThan(c, vec3(0.04045)));
+	if (UV.y > 0.5 && INSTANCE_CUSTOM.a > 0.0) {
+		// Petals: the spot's colour (MultiMesh custom data, sRGB).
+		vec3 t = INSTANCE_CUSTOM.rgb;
+		COLOR.rgb *= mix(pow((t + vec3(0.055)) * (1.0 / 1.055), vec3(2.4)), t * (1.0 / 12.92), lessThan(t, vec3(0.04045)));
+	}
 	vec3 root = MODEL_MATRIX[3].xyz;
 	float w = UV.x;
 	if (w > 0.0) {

@@ -60,11 +60,12 @@ class Geo:
 	var idx := PackedInt32Array()
 	var height := 1.0   # sway weight = (y / height)
 
-	func add(p: Vector3, nn: Vector3, col: Color, sway := -1.0) -> int:
+	## `mark` (UV.y) 1 = petal: tinted by the instance's custom colour.
+	func add(p: Vector3, nn: Vector3, col: Color, sway := -1.0, mark := 0.0) -> int:
 		v.append(p)
 		n.append(nn.normalized())
 		c.append(col)
-		w.append(Vector2(clampf(p.y/height,0.0,1.0) if sway < 0.0 else sway, 0.0))
+		w.append(Vector2(clampf(p.y/height,0.0,1.0) if sway < 0.0 else sway, mark))
 		return v.size()-1
 
 	## Godot treats clockwise triangles as front faces; orient by the normals.
@@ -309,18 +310,18 @@ static func _tuft(g: Geo, at: Vector3, blades: int, length: float, rng: RandomNu
 		_blade(g,at+off,ang+rng.randf_range(-.4,.4),rng.randf_range(.25,.75),length*rng.randf_range(.6,1.15),rng.randf_range(.035,.05),base,t)
 
 
-static func _flower(g: Geo, at: Vector3, height: float, petal: Color, heart: Color, rng: RandomNumberGenerator) -> void:
+static func _flower(g: Geo, at: Vector3, height: float, petal: Color, heart: Color, rng: RandomNumberGenerator, grow := 1.0, mark := 0.0) -> void:
 	var stem := Color("#4d7a34")
 	_blade(g,at,rng.randf()*TAU,.15,height,.012,stem,stem.lightened(.15))
 	var head := at+Vector3(0,height*.98,0)
-	var size := rng.randf_range(.06,.09)
+	var size := rng.randf_range(.08,.12)*grow
 	var centre := g.add(head+Vector3(0,.012,0),Vector3.UP,heart,1.0)
 	var ring := []
 	var rot := rng.randf()*TAU
 	for i in 10:
 		var ang := rot+TAU*i/10.0
 		var r := size*(1.0 if i%2 == 0 else .45)
-		ring.append(g.add(head+Vector3(cos(ang)*r,(.01 if i%2 == 0 else .0),sin(ang)*r),Vector3.UP,petal if i%2 == 0 else petal.lerp(heart,.3),1.0))
+		ring.append(g.add(head+Vector3(cos(ang)*r,(.01 if i%2 == 0 else .0),sin(ang)*r),Vector3.UP,petal if i%2 == 0 else petal.lerp(heart,.3),1.0,mark))
 	for i in 10:
 		g.idx.append_array([centre,ring[i],ring[(i+1)%10]])
 
@@ -423,21 +424,25 @@ static func _build(kind: String) -> ArrayMesh:
 			_limb(g,Vector3(-.3,2.7,-.08),Vector3(-.5,3.1,.4),.04,.02,4,light,light)
 			_limb(g,Vector3(.1,2.4,0),Vector3(.3,3.3,-.6),.05,.02,4,grey,light)
 		"pine":
-			# Low wind-bent mountain pine with flat cloud pads.
-			g.height = 3.8
-			var k1 := Vector3(.35,1.2,0)
-			var k2 := Vector3(.05,2.3,.15)
-			var k3 := Vector3(.55,3.1,.05)
-			_limb(g,Vector3.ZERO,k1,.23,.17,6,bark,bark_hi)
-			_limb(g,k1,k2,.17,.12,6,bark,bark_hi)
-			_limb(g,k2,k3,.12,.07,5,bark,bark_hi)
-			_limb(g,k1+Vector3(0,.1,0),Vector3(1.4,1.9,-.3),.08,.05,5,bark,bark_hi)
-			_limb(g,k2,Vector3(-.95,2.6,.4),.07,.05,5,bark,bark_hi)
-			var low := Color("#203f2b")
-			var high := Color("#4f7f4a")
-			_blob(g,Vector3(1.45,2.0,-.3),Vector3(.95,.36,.8),low,high,rng,.12)
-			_blob(g,Vector3(-.95,2.72,.4),Vector3(.85,.34,.75),low,high,rng,.12)
-			_blob(g,Vector3(.55,3.25,.05),Vector3(1.05,.42,.95),low,high,rng,.12)
+			# Wind-bent mountain pine: a crooked trunk and a ragged cone of
+			# small dark pads, heavier on the lee side.
+			g.height = 3.9
+			var k1 := Vector3(.3,1.0,.05)
+			var k2 := Vector3(.05,2.0,.12)
+			var k3 := Vector3(.35,3.5,0)
+			_limb(g,Vector3.ZERO,k1,.2,.15,6,bark,bark_hi)
+			_limb(g,k1,k2,.15,.11,6,bark,bark_hi)
+			_limb(g,k2,k3,.11,.05,5,bark,bark_hi)
+			var low := Color("#1d3a2c")
+			var high := Color("#4a7650")
+			var pads := [[Vector3(.95,1.35,.1),Vector3(.72,.3,.6)],[Vector3(-.6,1.75,.3),Vector3(.62,.28,.55)],
+				[Vector3(.75,2.3,-.35),Vector3(.6,.27,.52)],[Vector3(-.35,2.75,-.2),Vector3(.52,.25,.48)],
+				[Vector3(.5,3.15,.25),Vector3(.45,.24,.42)],[Vector3(.32,3.62,0),Vector3(.34,.3,.32)]]
+			for pad in pads:
+				var at: Vector3 = pad[0]
+				var stem := Vector3(lerpf(k1.x,k3.x,clampf((at.y-1.0)/2.5,0,1)),at.y-.25,0)
+				_limb(g,stem,at,.05,.035,4,bark,bark_hi,[],false)
+				_blob(g,at,pad[1],low,high,rng,.14)
 		"bush", "bush_berry":
 			g.height = 1.1
 			var low := Color("#355f2b")
@@ -513,8 +518,8 @@ static func _build(kind: String) -> ArrayMesh:
 							_limb(g,c+turn*_ico_v[i]*radius,c+turn*_ico_v[j]*radius*1.05,.024,.02,3,straw[i%3],straw[j%3],[],false)
 		"drift":
 			g.height = 1.0
-			_blob(g,Vector3(0,-.12,0),Vector3(1.6,.6,1.05),Color("#bcd3e8"),Color("#ffffff"),rng,.05,0.0)
-			_blob(g,Vector3(1.05,-.1,.35),Vector3(.8,.38,.6),Color("#bcd3e8"),Color("#ffffff"),rng,.05,0.0)
+			_blob(g,Vector3(0,-.12,0),Vector3(1.6,.6,1.05),Color("#9fbcd8"),Color("#ffffff"),rng,.05,0.0)
+			_blob(g,Vector3(1.05,-.1,.35),Vector3(.8,.38,.6),Color("#9fbcd8"),Color("#ffffff"),rng,.05,0.0)
 		"ice":
 			var pale := Color("#bfe2f2")
 			var top := Color("#f4fbff")
@@ -527,10 +532,10 @@ static func _build(kind: String) -> ArrayMesh:
 			var lichen := [Color("#b8b45a"),Color("#c99a52"),Color("#9fb860"),Color("#d9d6b0")]
 			var low := Color("#3f5c2c")
 			var high := Color("#7f9c48")
-			_blob(g,Vector3(0,-.05,0),Vector3(.55,.32,.5),low,high,rng,.14,0.0,lichen)
-			_blob(g,Vector3(.5,-.06,.28),Vector3(.36,.24,.34),low,high.lightened(.06),rng,.14,0.0,lichen)
-			_blob(g,Vector3(-.42,-.07,.3),Vector3(.3,.2,.3),low,high,rng,.14,0.0,lichen)
-			_blob(g,Vector3(.1,-.06,-.48),Vector3(.32,.2,.3),low,high.darkened(.05),rng,.14,0.0,lichen)
+			_blob(g,Vector3(0,-.02,0),Vector3(.55,.34,.5),low,high,rng,.07,0.0,lichen)
+			_blob(g,Vector3(.52,-.03,.3),Vector3(.36,.26,.34),low,high.lightened(.06),rng,.07,0.0,lichen)
+			_blob(g,Vector3(-.44,-.04,.3),Vector3(.3,.22,.3),low,high,rng,.07,0.0,lichen)
+			_blob(g,Vector3(.1,-.03,-.5),Vector3(.32,.22,.3),low,high.darkened(.05),rng,.07,0.0,lichen)
 		"grass":
 			# A patch of five tufts about two metres across.
 			g.height = .5
@@ -539,16 +544,21 @@ static func _build(kind: String) -> ArrayMesh:
 				var at := Vector3(cos(ang),0,sin(ang))*rng.randf_range(.15,.95) if i > 0 else Vector3.ZERO
 				_tuft(g,at,8,rng.randf_range(.32,.5),rng,Color("#3b6a2a"),Color("#9cc65a"))
 		"flowers":
-			g.height = .5
+			g.height = .7
 			var palette := [[Color("#fbfbf4"),Color("#ffd23f")],[Color("#ffd84a"),Color("#f08b2c")],
 				[Color("#f58fb6"),Color("#ffe8a0")],[Color("#8fb0ff"),Color("#fff1a8")]]
-			for i in 6:
-				var ang := TAU*i/6.0+rng.randf()
-				var at := Vector3(cos(ang),0,sin(ang))*rng.randf_range(.1,.8)
-				var pair: Array = palette[(i+rng.randi()%2)%palette.size()]
-				_flower(g,at,rng.randf_range(.26,.42),pair[0],pair[1],rng)
-			_tuft(g,Vector3(.3,0,-.2),5,.32,rng,Color("#3b6a2a"),Color("#9cc65a"))
-			_tuft(g,Vector3(-.35,0,.25),5,.28,rng,Color("#3b6a2a"),Color("#9cc65a"))
+			for i in 9:
+				var ang := TAU*i/9.0+rng.randf()
+				var at := Vector3(cos(ang),0,sin(ang))*rng.randf_range(.05,.85)
+				# White petals take the spot's colour (instance custom data);
+				# a few strays keep their own.
+				if rng.randf() < .75:
+					_flower(g,at,rng.randf_range(.42,.62),Color("#fbfbf4"),Color("#ffd23f"),rng,1.35,1.0)
+				else:
+					var pair: Array = palette[rng.randi()%palette.size()]
+					_flower(g,at,rng.randf_range(.38,.55),pair[0],pair[1],rng,1.2)
+			_tuft(g,Vector3(.3,0,-.2),6,.38,rng,Color("#3b6a2a"),Color("#9cc65a"))
+			_tuft(g,Vector3(-.35,0,.25),6,.34,rng,Color("#3b6a2a"),Color("#9cc65a"))
 		"tuft":
 			g.height = .4
 			_tuft(g,Vector3.ZERO,7,.34,rng,Color("#43702e"),Color("#a2c75c"))

@@ -17,12 +17,14 @@ const DECOR := ["spruce","fir","spruce_snow","broadleaf","birch","dead","pine","
 const GRASS := ["grass","flowers"]
 const LEGACY := ["trunk","cone","crown","shrub","rock"]   # pre-v22 kinds, for the placement trace
 ## Share of the 13 candidates per cell kept, by Terrain.Biome.
-const DENSITY := [1.0,.5,.42,.85]
-const GRASS_CELL := 24.0        # grass window step, a multiple of BASE
-const GRASS_SPAN := 2           # grass cells on each side of the camera
+const DENSITY := [1.0,.55,.55,.85]
+const GRASS_CELL := 18.0        # grass window step, a multiple of BASE
+const GRASS_SPAN := 3           # grass cells on each side of the camera (>= 54 m reach)
 const GRASS_AGL := 140.0
-const GRASS_PER_CELL := 84      # patches per grass cell at full vegetation
+const GRASS_PER_CELL := 48      # patches per grass cell at full vegetation
 const GRASS_SHARE := [1.0,0.0,0.0,.4]
+## Flower spot colours (white petals times this), one per grass cell.
+const PETALS := [Color("#ffffff"),Color("#ffe066"),Color("#ff9cc6"),Color("#a9c2ff"),Color("#d7a8ff"),Color("#ffffff")]
 ## The near grass layer adds objects, so it stays out of the locked zone.
 const GRASS_IN_LOCKED := false
 
@@ -43,12 +45,22 @@ var grass_cell: Vector2i = Vector2i(1<<30,1<<30)
 var grass_on: bool = false
 var grass_paint: ShaderMaterial
 var flower_noise := FastNoiseLite.new()   # worker thread only
+var grove_noise := FastNoiseLite.new()    # worker thread only
 var force_biome: int = -1     # tests and renders: biome for every unlocked cell
 var trace: bool = false       # tests: also return the pre-v22 rows
 var task: int = -1
 var job: Dictionary = {}
 var builds: int = 0               # completed swaps, for tests
 var lowest: int = 0               # finest level drawn; finer ones add nothing from high up
+
+
+func _init() -> void:
+	# v22 flora: noise for flower spots and groves (read on the worker only).
+	flower_noise.seed = 4127
+	flower_noise.frequency = 1.0/70.0
+	grove_noise.seed = 2609
+	grove_noise.frequency = 1.0/700.0
+	grove_noise.fractal_octaves = 2
 
 
 func _ready() -> void:
@@ -77,13 +89,12 @@ func _ready() -> void:
 	water.extra_cull_margin = 1200
 	add_child(water)
 	# v22 flora: decor kinds (trees cast shadows) and the near grass layer.
-	flower_noise.seed = 4127
-	flower_noise.frequency = 1.0/70.0
 	grass_paint = Flora.material("grass").duplicate()
 	for kind in DECOR+GRASS:
 		var batch := MultiMesh.new()
 		batch.transform_format = MultiMesh.TRANSFORM_3D
 		batch.use_colors = true
+		batch.use_custom_data = kind == "flowers"   # petal colour per spot
 		batch.mesh = Flora.mesh(kind)
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = batch
@@ -186,8 +197,9 @@ func _grass_density() -> float:
 	if settings and "options" in settings and settings.options.has("vegetation"):
 		level = float(settings.options.vegetation)
 	if grass_paint:
-		grass_paint.set_shader_parameter("fade_near",22.0+8.0*level)
-		grass_paint.set_shader_parameter("fade_far",34.0+10.0*level)
+		# The window reaches at least GRASS_SPAN cells (54 m) past the camera.
+		grass_paint.set_shader_parameter("fade_near",16.0+8.0*level)
+		grass_paint.set_shader_parameter("fade_far",26.0+9.0*level)
 	return clampf(level/3.0,.25,1.0)
 
 
@@ -443,7 +455,12 @@ func _settled_cell(a: PackedFloat64Array, f: Basis, ci: int, cj: int, rng: Rando
 
 ## v22 flora beyond the locked zone: one draw per candidate, sets per biome.
 func _wild_cell(a: PackedFloat64Array, f: Basis, ci: int, cj: int, rng: RandomNumberGenerator, look: RandomNumberGenerator, buffers: Dictionary) -> void:
-	for n in 13:
+	# Groves and clearings: a slow noise sets how many candidates a cell gets
+	# and how many of them grow into trees.
+	var u0 := (ci+.5)*CELL
+	var v0 := (cj+.5)*CELL
+	var grove := clampf(grove_noise.get_noise_3d(a[0]+f.x.x*u0+f.z.x*v0,a[1]+f.x.y*u0+f.z.y*v0,a[2]+f.x.z*u0+f.z.z*v0)*1.1+.5,0.0,1.0)
+	for n in 7+int(grove*16.0):
 		var u := (ci+rng.randf())*CELL
 		var v := (cj+rng.randf())*CELL
 		var pick := rng.randf()
@@ -474,11 +491,11 @@ func _wild_cell(a: PackedFloat64Array, f: Basis, ci: int, cj: int, rng: RandomNu
 					kind = "rock_snow"
 					shape = Vector3(look.randf_range(.8,2.0),look.randf_range(.6,1.3),look.randf_range(.8,1.8))*size
 					lift = .15*size
-				elif pick<.44:
+				elif pick<.58-.3*grove:
 					kind = "drift"
 					shape = Vector3(look.randf_range(.8,1.4),look.randf_range(.6,1.1),look.randf_range(.8,1.3))*size
 					lean = .03
-				elif pick<.56:
+				elif pick<.68-.3*grove:
 					kind = "ice"
 				else:
 					kind = "spruce_snow"
@@ -506,13 +523,13 @@ func _wild_cell(a: PackedFloat64Array, f: Basis, ci: int, cj: int, rng: RandomNu
 					kind = "rock"
 					shape = Vector3(look.randf_range(.8,2.4),look.randf_range(.5,1.4),look.randf_range(.8,2.2))*size
 					lift = .15*size
-				elif pick<.6:
+				elif pick<.72-.3*grove:
 					kind = "moss"
 					shape = Vector3(look.randf_range(.7,1.3),look.randf_range(.7,1.2),look.randf_range(.7,1.3))*size
 					lean = .03
-				elif pick<.9 or e>900:
+				elif pick<.92 or e>900:
 					kind = "pine"
-					shape = Vector3(1,look.randf_range(.75,1.1),1)*size
+					shape = Vector3(1,look.randf_range(.8,1.15),1)*size*1.3
 					lean = .12
 				else:
 					kind = "spruce"
@@ -522,7 +539,7 @@ func _wild_cell(a: PackedFloat64Array, f: Basis, ci: int, cj: int, rng: RandomNu
 					kind = "rock"
 					shape = Vector3(look.randf_range(.8,2.2),look.randf_range(.5,1.4),look.randf_range(.8,2.0))*size
 					lift = .15*size
-				elif e<Terrain.SEA+5.0 or pick<.42:
+				elif e<Terrain.SEA+5.0 or pick<.78-.5*grove:
 					var r := look.randf()
 					kind = "bush" if r<.5 else ("bush_berry" if r<.68 else "hummock")
 					shape = (Vector3(1,.8,.9) if kind!="hummock" else Vector3.ONE*1.15)*size
@@ -569,6 +586,7 @@ func _grass(a: PackedFloat64Array, f: Basis, center: Vector2i, density: float) -
 			rng.seed = hash(Vector3i(gi,gj,(int(a[0])^int(a[2]))+77))
 			var bloom := clampf(flower_noise.get_noise_3d(mid[0],mid[1],mid[2])*1.6,0.0,1.0) if biome==Terrain.Biome.TEMPERATE else 0.0
 			var dry := flower_noise.get_noise_3d(mid[1],mid[2],mid[0])
+			var petals: Color = PETALS[absi(hash(Vector2i(gi,gj)))%PETALS.size()]
 			var count := int(GRASS_PER_CELL*density*share)
 			for n in count:
 				var fu := rng.randf()*steps
@@ -576,7 +594,7 @@ func _grass(a: PackedFloat64Array, f: Basis, center: Vector2i, density: float) -
 				var turn := rng.randf()*TAU
 				var grow := rng.randf_range(.8,1.25)
 				var tall := rng.randf_range(.8,1.3)
-				var flower := rng.randf()<bloom*.55
+				var flower := rng.randf()<bloom*.8
 				var shade := rng.randf_range(-.07,.07)
 				var i := mini(int(fu),steps-1)
 				var j := mini(int(fv),steps-1)
@@ -610,7 +628,11 @@ func _grass(a: PackedFloat64Array, f: Basis, center: Vector2i, density: float) -
 				var b := Basis(Quaternion(Vector3.UP,normal))*Basis(Vector3.UP,turn)*Basis.from_scale(Vector3(grow,grow*tall*(.75 if biome==Terrain.Biome.ALPINE else 1.0),grow))
 				var at := Vector3(px*k-a[0],py*k-a[1],pz*k-a[2])-normal*.03
 				var tint := Color(1.0+dry*.22+shade,1.0+dry*.06+shade,1.0-dry*.3+shade)
-				_push(buffers.flowers if flower else buffers.grass,b,at,tint)
+				if flower:
+					_push(buffers.flowers,b,at,tint)
+					buffers.flowers.append_array([petals.r,petals.g,petals.b,1.0])
+				else:
+					_push(buffers.grass,b,at,tint)
 	return {"buffers":buffers,"cell":center}
 
 
@@ -661,14 +683,14 @@ func _apply(order: Dictionary) -> void:
 		scatter_on = true
 	if out.has("grass"):
 		for kind in GRASS:
-			_fill(scatter[kind].multimesh,out.grass.buffers[kind])
+			_fill(scatter[kind].multimesh,out.grass.buffers[kind],20 if kind == "flowers" else 16)
 		grass_cell = out.grass.cell
 		grass_on = true
 	builds += 1
 	_place()
 
 
-static func _fill(batch: MultiMesh, buffer: PackedFloat32Array) -> void:
-	batch.instance_count = buffer.size()/16
+static func _fill(batch: MultiMesh, buffer: PackedFloat32Array, stride := 16) -> void:
+	batch.instance_count = buffer.size()/stride
 	if buffer.size()>0:
 		batch.buffer = buffer
