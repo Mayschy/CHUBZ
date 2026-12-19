@@ -251,10 +251,8 @@ func crate_in_the_way() -> void:
 	player.velocity = Vector3.ZERO
 	player.rotation = Vector3.ZERO
 	await ticks(4)
-	var crate: CargoCrate = null
-	for id in yard.crates:
-		if yard.crates[id].carrier == 0:
-			crate = yard.crates[id]
+	# v21: no crate stack in the hangar; the test brings its own crate.
+	var crate: CargoCrate = yard.spawn("S", Transform3D(Basis(), Vector3(-6, 1, 4)))
 	var tank := free_part("tank")
 	var ahead := -player.global_basis.z
 	crate.global_position = player.global_position + ahead * 4.0 + Vector3.UP * crate.half()
@@ -282,19 +280,28 @@ func crate_in_the_way() -> void:
 # ---------------------------------------------------------------- crate bookkeeping
 
 
+## v21: no hangar stock any more (crates wait at the pad with a contract). The
+## crates of the design stay in its bay, a loaded bay leaving the rocket drops
+## them on the floor, nothing is added or removed behind the players' backs.
 func bookkeeping() -> void:
-	# Re-entering the hangar with a loaded bay (back from the pad): 2 S + 2 L in all.
+	# Re-entering the hangar with a loaded bay (back from the pad): just those two.
 	await enter_hall(cargo_rocket(["S", "L"]))
 	var c := census()
-	check(c.S == 2 and c.L == 2 and c.loaded == 2 and c.loose == 2, "Back in the hangar with a loaded bay: 2 S + 2 L, 2 loose (%s)" % str(c))
+	check(c.S == 1 and c.L == 1 and c.loaded == 2 and c.loose == 0, "v21: back in the hangar with a loaded bay: only its S + L, no stack (%s)" % str(c))
 	await ticks(150)
 	c = census()
-	check(c.S == 2 and c.L == 2, "Restock keeps 2 S + 2 L (%s)" % str(c))
-	# Load a design with crates while the hangar already has its crates loose.
+	check(c.S == 1 and c.L == 1 and c.loose == 0, "v21: no restock (%s)" % str(c))
+	# Dismantle all: the bay's crates drop out onto the floor.
 	hall.console_panel.dismantle_all()
 	await ticks(130)
 	c = census()
-	check(c.S == 2 and c.L == 2 and c.loaded == 0, "Dismantle all: crates back on the stack, 2 S + 2 L (%s)" % str(c))
+	check(c.S == 1 and c.L == 1 and c.loaded == 0 and c.loose == 2, "Dismantle all: the bay's S + L land on the floor (%s)" % str(c))
+	var resting := 0
+	for id in yard.crates:
+		var r: CargoCrate = yard.crates[id]
+		if absf(r.global_position.y - r.half()) < .15 and r.linear_velocity.length() < .2:
+			resting += 1
+	check(resting == 2, "Both spilled crates rest on the floor (%d)" % resting)
 	var path := "user://hangar_check.json"
 	workshop.layout = cargo_rocket(["L", "L"])
 	hall.save_design(path)
@@ -304,7 +311,7 @@ func bookkeeping() -> void:
 	hall.load_design(path)
 	await ticks(150)
 	c = census()
-	check(c.loaded == 2 and c.S == 2 and c.L == 2, "Loading a design with crates: no duplicates (%s)" % str(c))
+	check(c.loaded == 2 and c.loose == 2 and c.S == 1 and c.L == 3, "Loading a design with crates: its 2 L, the 2 loose stay, no duplicates (%s)" % str(c))
 	var carried_ok := true
 	for id in yard.crates:
 		carried_ok = carried_ok and is_instance_valid(yard.crates[id]) and yard.crates[id].is_inside_tree()
@@ -322,11 +329,11 @@ func bookkeeping() -> void:
 	hall.rebuild(true)
 	await ticks(150)
 	c = census()
-	check(c.S == 2 and c.L == 2, "Swap in a design with 2 S loaded: still 2 S + 2 L (%s)" % str(c))
+	check(c.loaded == 2 and c.loose == 2 and c.S == 3 and c.L == 1, "Swap in a design with 2 S loaded: its 2 S, the 2 loose stay (%s)" % str(c))
 	check(hall.detach(row_of("cargo").uid), "A loaded G-01 detaches")
 	await ticks(150)
 	c = census()
-	check(c.S == 2 and c.L == 2 and c.loaded == 0, "Detached bay: its crates return to the stack (%s)" % str(c))
+	check(c.S == 3 and c.L == 1 and c.loaded == 0 and c.loose == 4, "Detached bay: its crates drop onto the floor (%s)" % str(c))
 	var empty_bay := true
 	for body in hall.free_parts.get_children():
 		if body.get_meta("id") == "cargo" and body.has_meta("cargo"):
@@ -371,9 +378,7 @@ func crate_under_rocket() -> void:
 	await enter_hall(cargo_rocket(["L", "L"]))
 	hall.refresh()
 	check(not hall.launch.disabled and hall.info.text.contains("%.0f kg" % _wet()), "Launch ready with a loaded bay, console mass counts the crates (%s)" % hall.info.text.get_slice("\n", 1))
-	var crate: CargoCrate = null
-	for id in yard.crates:
-		crate = yard.crates[id]
+	var crate: CargoCrate = yard.spawn("L", Transform3D(Basis(), Vector3(8, 1, 8)))   # v21: no stack, bring one
 	crate.global_position = Vector3(hall.rocket.global_position.x, crate.half() + .05, hall.rocket.global_position.z)
 	crate.linear_velocity = Vector3.ZERO
 	await ticks(20)

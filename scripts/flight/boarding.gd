@@ -422,10 +422,18 @@ func _show_lift(on: bool) -> void:
 	if not rig or rig.visible==on:
 		return
 	rig.visible = on
+	# v21: the mask too. Layer 0 alone still lets the rocket (layer 1) hit the
+	# hidden bridge: Jolt collides when either side's mask has the other's
+	# layer. The Hopper's wide tanks touched it 3 m up -> on_ground -> _finish()
+	# cut the hop autopilot in co-op (owner's bug, v0.0.20).
 	for body in [lift,bridge]:
-		if is_instance_valid(body): body.collision_layer = 16 if on else 0
+		if is_instance_valid(body):
+			body.collision_layer = 16 if on else 0
+			body.collision_mask = 1 if on else 0
 	for child in rig.get_children():
-		if child is StaticBody3D: child.collision_layer = 16 if on else 0
+		if child is StaticBody3D:
+			child.collision_layer = 16 if on else 0
+			child.collision_mask = 1 if on else 0
 
 
 ## Online: FlightNet turns the shared pad lift on (see shared_lift).

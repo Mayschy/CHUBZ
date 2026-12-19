@@ -381,7 +381,7 @@ func build_board(rows: VBoxContainer) -> void:
 	board_brief.modulate = Color("#cfe6e4")
 	lines.add_child(board_brief)
 	var terms := Label.new()
-	terms.text = "Crates: take them from the cargo corner, load them into a G-01 Cargo Bay.\nDone when both crates stand on the ground at the station.   Fuel at the station is free.\nReward: eternal gratitude (payment department still under construction)."
+	terms.text = "Crates: wait on the launch pad once you take the contract. Load them into a G-01 Cargo Bay.\nDone when both crates stand on the ground at the station.   Fuel at the station is free.\nReward: eternal gratitude (payment department still under construction)."
 	terms.add_theme_font_size_override("font_size",19)
 	terms.modulate = Color("#97d4d7")
 	lines.add_child(terms)

@@ -73,6 +73,7 @@ func run() -> void:
 	await part_checks()
 	await hall_checks()
 	await pad_checks()
+	await supply_checks()
 	await planet_checks()
 	print("Failures: ", failures)
 	quit(1 if failures else 0)
@@ -157,10 +158,11 @@ func hall_checks() -> void:
 	hall.tests = true
 	await ticks(30)
 	var yard: Node = hall.cargo
-	check(yard != null and yard.crates.size() == 4, "Hangar stocks 4 crates (%d)" % (yard.crates.size() if yard else -1))
-	var kinds := {"S": 0, "L": 0}
-	for id in yard.crates: kinds[yard.crates[id].kind] += 1
-	check(kinds.S == 2 and kinds.L == 2, "2 S + 2 L crates")
+	# v21: no crate stack in the hangar (crates wait at the pad with a contract).
+	check(yard != null and yard.crates.size() == 0, "v21: no crate stack in the hangar (%d)" % (yard.crates.size() if yard else -1))
+	# The test brings its own crates onto the floor of the cargo corner.
+	yard.spawn("L", Transform3D(Basis(), Vector3(22.8, Cargo.SIZE.L * hall.K * .5 + .05, 17.5)))
+	yard.spawn("S", Transform3D(Basis(), Vector3(24.4, Cargo.SIZE.S * hall.K * .5 + .05, 17.5)))
 	var bays_on_floor: int = hall.free_parts.get_children().filter(func(b): return b.get_meta("id") == "cargo").size()
 	check(bays_on_floor == 2, "Two G-01 bays on the cargo pallets")
 	check(hall.orders.ITEMS.has("cargo"), "G-01 in the parts counter")
@@ -168,9 +170,9 @@ func hall_checks() -> void:
 	var resting := 0
 	for id in yard.crates:
 		var c: CargoCrate = yard.crates[id]
-		if c.global_position.y > c.half() and c.global_position.y < 3.0 and c.linear_velocity.length() < .1:
+		if absf(c.global_position.y - c.half()) < .1 and c.linear_velocity.length() < .1:
 			resting += 1
-	check(resting == 4, "Crates rest on the stack (%d)" % resting)
+	check(resting == 2, "Crates rest on the floor (%d)" % resting)
 	var bays: Array = yard.bays()
 	check(bays.size() == 1, "One bay on the hanging rocket")
 	if bays.is_empty(): return
@@ -265,9 +267,7 @@ func hall_checks() -> void:
 	yard.request("load", [bay.uid(), 1])
 	check(yard.notice_text != "", "Refusal text when there is nothing to load")
 	await ticks(130)
-	yard.restock()
-	var loose: int = yard.crates.size()
-	check(loose == 2, "Stock: 2 loose + 2 loaded (%d loose)" % loose)
+	check(yard.crates.size() == 0, "v21: no restock in the hangar (%d loose, both loaded)" % yard.crates.size())
 	hall.refresh()
 	check(hall.info.text.contains("%.0f kg" % (mass0 + 110.0)) or hall.info.text.contains("%.0f" % (mass0 + 110.0)), "Console mass includes the crates")
 
@@ -336,6 +336,75 @@ func pad_checks() -> void:
 
 var pad_crate: CargoCrate
 var pad_planet: PackedFloat64Array
+
+
+## v21 (owner): the crates of an active contract wait on the pad, only those the
+## rocket does not carry; none without a contract or after it is done.
+func supply_checks() -> void:
+	var saved: Array = workshop.layout.duplicate(true)
+	Contracts.reset()
+	# The relaunched pad from pad_checks: L + S aboard, contract taken -> nothing.
+	check(Contracts.accept(&"supply_kettle") == "", "Contract taken")
+	await ticks(80)
+	check(flight.cargo.crates.is_empty() and flight.cargo.supplied.is_empty(), "Supply: L + S already aboard, no crates on the pad (%d)" % flight.cargo.crates.size())
+	# Empty bay: L + S appear beside the rocket, once.
+	var row := row_of(workshop.layout, "cargo")
+	Cargo.set_slot(row, 0, "")
+	Cargo.set_slot(row, 1, "")
+	flight.relaunch()
+	await scene_changed
+	await ticks(80)
+	flight = current_scene
+	var yard: Node = flight.cargo
+	var kinds := {}
+	for id in yard.crates: kinds[yard.crates[id].kind] = int(kinds.get(yard.crates[id].kind, 0)) + 1
+	check(kinds == {"L": 1, "S": 1}, "Supply: L + S wait on the pad (%s)" % str(kinds))
+	var rocket: RocketBody = flight.rocket
+	var up: Vector3 = flight.world.up(rocket.global_position)
+	for id in yard.crates:
+		var c: CargoCrate = yard.crates[id]
+		var agl: float = flight.ground.agl(c.global_position)
+		var off: float = (c.global_position - rocket.global_position).slide(up).length()
+		check(absf(agl - c.half()) < .15 and c.linear_velocity.length() < .1 and off > 2.5 and off < 9.0,
+			"Supply: %s rests on the pad beside the rocket (agl %.2f, %.1f m from the axis)" % [c.kind, agl, off])
+	# Taken and loaded: no second set.
+	flight.boarding.disembark()
+	await ticks(4)
+	var bay: CargoBay = yard.bays()[0]
+	var player: CharacterBody3D = flight.boarding.player
+	var large: CargoCrate = null
+	for id in yard.crates:
+		if yard.crates[id].kind == "L": large = yard.crates[id]
+	player.global_position = large.global_position - up * large.half() + Vector3(0, 0, 1.0)
+	await ticks(2)
+	yard.request("take", [large.net_id])
+	await ticks(2)
+	stand_at(player, bay, 0, 1.4, rocket.global_position.y + .05)
+	await ticks(3)
+	yard.request("doors", [bay.uid()])
+	await until(func(): return bay.open >= 1.0, 90)
+	yard.request("load", [bay.uid(), 0])
+	await ticks(80)
+	var cells := Cargo.contents(row_of(rocket.stack.entries, "cargo"))
+	check(cells[0] == "L" and yard.crates.size() == 1 and yard.supplied == {"L": 1, "S": 1}, "Supply: L loaded, S still waits, nothing new (%s, %d loose)" % [str(cells), yard.crates.size()])
+	# Done or declined: no crates.
+	Contracts.decline()
+	Cargo.set_slot(row, 0, "")
+	flight.relaunch()
+	await scene_changed
+	await ticks(80)
+	flight = current_scene
+	check(flight.cargo.crates.is_empty(), "Supply: no contract, no crates (%d)" % flight.cargo.crates.size())
+	check(Contracts.accept(&"supply_kettle") == "", "Contract taken again")
+	Contracts.complete(["Test"])
+	await ticks(80)
+	check(flight.cargo.crates.is_empty(), "Supply: completed contract, no crates (%d)" % flight.cargo.crates.size())
+	Contracts.reset()
+	workshop.layout = saved
+	flight.relaunch()
+	await scene_changed
+	await ticks(6)
+	flight = current_scene
 
 
 # ---------------------------------------------------------------- planet

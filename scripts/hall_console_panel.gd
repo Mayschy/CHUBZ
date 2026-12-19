@@ -122,6 +122,7 @@ func dismantle_all() -> void:
 		placed.append([spot,part.radius * hall.K])
 		var body := hall.assembly.spawn_part(String(row.id),spot)
 		body.global_position = spot + Vector3(0,part.height * hall.K / 2 + .05,0)
+		if hall.cargo: hall.cargo.spill(row,spot + Vector3(part.radius * hall.K + .6,0,0))   # v21: crates out of a loaded G-01
 	Workshop.layout = []
 	Workshop.stages = 1
 	hall.selected = -1

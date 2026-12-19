@@ -96,7 +96,14 @@ func host_run() -> void:
 	check(yard().net.ready_peers.has(a), "Guest's CargoNet said hello")
 	await until(func(): return false, 1.0)
 	var report = await ask(a, "report")
-	check(report is Dictionary and report.crates == 4 and report.states > 0, "Guest mirrors 4 crates (%s)" % str(report))
+	check(report is Dictionary and report.crates == 0 and report.states > 0, "v21: no crate stack in the hangar, the guest agrees (%s)" % str(report))
+	# The test brings an L and an S onto the floor of the cargo corner (host).
+	var k: float = hall().K
+	yard().spawn("L", Transform3D(Basis(), Vector3(22.8, Cargo.SIZE.L * k * .5 + .05, 17.5)))
+	yard().spawn("S", Transform3D(Basis(), Vector3(24.4, Cargo.SIZE.S * k * .5 + .05, 17.5)))
+	await until(func(): return false, 1.0)
+	report = await ask(a, "report")
+	check(report is Dictionary and report.crates == 2, "Guest mirrors the 2 crates the host put down (%s)" % str(report))
 	var avatar: CharacterBody3D = hall().net.avatars[a]
 	var crate: CargoCrate = null
 	for id in yard().crates:
@@ -127,7 +134,7 @@ func host_run() -> void:
 	check(loaded and yard().carried_by(a) == null, "Host loads the guest's crate into the bay")
 	await until(func(): return false, .8)
 	report = await ask(a, "report")
-	check(report is Dictionary and report.cells.has("L") and report.mine == "" and report.beams >= 1 and report.crates == 3,
+	check(report is Dictionary and report.cells.has("L") and report.mine == "" and report.beams >= 1 and report.crates == 1,
 		"Guest sees the crate in the cell, its hands empty (%s)" % str(report))
 	await ask(a, "unload", [bay.uid(), 0])
 	var back := await until(func(): return yard().carried_by(a) != null and Cargo.contents(cargo_row()) == ["", ""], 4)
@@ -140,7 +147,7 @@ func host_run() -> void:
 	check(dropped, "Guest puts the crate down")
 	await until(func(): return false, 1.5)
 	report = await ask(a, "report")
-	check(report is Dictionary and report.mine == "" and report.crates == 4, "Guest sees it on the floor (%s)" % str(report))
+	check(report is Dictionary and report.mine == "" and report.crates == 2, "Guest sees it on the floor (%s)" % str(report))
 	session.leave("", false)
 
 
