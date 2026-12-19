@@ -19,6 +19,9 @@ const PITCH := deg_to_rad(58.0)
 const RESERVE := 420.0        # kg left after the climb, for corrections and the landing
 const LANDING_FUEL := 170.0   # kg never spent on corrections
 const ON_TARGET := 120.0      # m: predicted impact close enough
+const DRIFT := 600.0          # m: once on target, correct again only past this
+const FIX_ABOVE := 45000.0    # m AGL: no corrections below, the hull must be
+                              # engine first before the air thickens
 const TOUCH_SPEED := 2.0      # m/s at the ground
 const PREDICT_EVERY := 0.25   # s between impact predictions
 
@@ -33,6 +36,7 @@ var miss: Vector3 = Vector3.ZERO      # target - predicted impact, metres, tange
 var since_predict: float = 1e9
 var last_v: Vector3 = Vector3.ZERO
 var last_thrust: bool = true
+var on_target: bool = false
 var g0: float = World.SPEC.get_meta("gravity")
 
 
@@ -82,6 +86,7 @@ func toggle(f) -> void:
 	f.rocket.freeze = false
 	f.launched = true
 	mode = "Climb"
+	on_target = false
 	since_predict = 1e9
 	status = "Hop to %s" % target_name
 
@@ -202,7 +207,11 @@ func step(f) -> void:
 ## Small burn moving the predicted impact onto the target: [direction, power]
 ## or [] when on target, too low or short of fuel.
 func _correct(b: RocketBody, agl: float) -> Array:
-	if miss.length() <= ON_TARGET or b.fuel <= LANDING_FUEL or agl < 30000:
+	if miss.length() <= ON_TARGET:
+		on_target = true
+	elif miss.length() > DRIFT:
+		on_target = false
+	if on_target or b.fuel <= LANDING_FUEL or agl < FIX_ABOVE:
 		return []
 	var fix := miss.normalized()
 	var power := clampf(miss.length()/5000.0, .05, .5) if b.basis.y.dot(fix) > .97 else 0.0
