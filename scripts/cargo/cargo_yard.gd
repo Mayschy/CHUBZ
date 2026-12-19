@@ -12,11 +12,13 @@ extends Node3D
 ## Authority: Solo and the online host decide everything here (do_*). Online
 ## clients ask through scripts/cargo/cargo_net.gd and show the host's state.
 ## Crates in a bay are the bay row's (Cargo.contents) and count as rocket mass.
+## v21: no crate stack in the hangar any more. The crates a contract needs wait
+## on the launch pad next to the rocket (pad_supply), only while a contract is
+## active and only those the rocket does not carry already.
 
 const Crate := preload("res://scripts/cargo/cargo_crate.gd")
-const STOCK := {"S": 2, "L": 2}       # crates in the hangar: loose + loaded
 ## Hangar cargo corner (right of the spawn, behind the assembly console).
-const STACK := Vector3(23.5, 0, 17.5)
+const SIGN_AT := Vector3(23.5, 0, 17.5)
 const BAY_PALLETS := [Vector3(21.6, 0, 24.0), Vector3(25.8, 0, 24.0)]
 const THROW := 5.5                    # m/s at Chubz scale 1 (the planet Chubz is .5)
 
@@ -30,7 +32,9 @@ var focus: Dictionary = {}            # local player's possible action: {action,
 var prompt: Label
 var notice_text: String = ""
 var notice_time: float = 0.0
-var stock_timer: float = 0.0
+var supply_timer: float = 0.0
+## v21: crates pad_supply() put on this pad, by kind (tests).
+var supplied: Dictionary = {}
 var pending_arrivals: Dictionary = {} # crate id -> slot position (global) of a beam hand-over
 ## v19: bays whose doors were opened with R (host / Solo decide, clients mirror).
 var door_open: Dictionary = {}        # bay uid -> true
@@ -237,11 +241,11 @@ func _physics_process(delta: float) -> void:
 		body.set("carry_slow", Cargo.SLOW[crate.kind] if crate else 1.0)
 		body.set("cargo_hands", _hands(body, crate.global_transform, crate) if crate else [])
 	_doors()
-	if hall and authority():
-		stock_timer -= delta
-		if stock_timer <= 0.0:
-			stock_timer = 2.0
-			restock()
+	if flight and authority():
+		supply_timer -= delta
+		if supply_timer <= 0.0:
+			supply_timer = 1.0
+			pad_supply()
 
 
 func _follow_goal(crate: CargoCrate, delta: float) -> void:
@@ -287,62 +291,73 @@ func _doors() -> void:
 		bay.want_open = may and door_open.has(bay.uid())
 
 
-## Hangar stock: crates that went missing (a bay detached or dismantled, a crate
-## left on the planet) come back on the stack, so the hangar always has 2 S + 2 L.
-## v19: and extra ones go (a loaded design was loaded, or the layout swapped):
-## loose crates nobody holds leave, those nearest the stack first.
-func restock() -> void:
-	if not hall:
-		return
-	var have := _stock_count()
-	for kind in ["L", "S"]:
-		var spare: int = have[kind] - STOCK[kind]
-		if spare <= 0:
-			continue
-		var idle := []
-		for id in crates:
-			var crate: CargoCrate = crates[id]
-			if crate.kind == kind and crate.carrier == 0 and crate.arrive <= 0.0:
-				idle.append(crate)
-		idle.sort_custom(func(a, b): return a.global_position.distance_to(STACK) < b.global_position.distance_to(STACK))
-		for i in mini(spare, idle.size()):
-			remove(idle[i])
-			have[kind] -= 1
-	var n := 0
-	for kind in ["L", "S"]:
-		for i in STOCK[kind] - have[kind]:
-			var spot: Vector3 = STACK + Vector3((n % 2 - .5) * 1.5, 0, 0)
-			var lift := 3.2 + n * 1.4
-			spawn(kind, Transform3D(Basis(), spot + Vector3.UP * lift))
-			n += 1
-
-
-## Crates of the hangar by kind: loose, carried and loaded in a bay of the layout.
-func _stock_count() -> Dictionary:
-	var have := {"S": 0, "L": 0}
+## v21 (owner): the crates of the active contract wait on the launch pad, beside
+## the rocket, instead of a 2 S + 2 L stack in the hangar. Host / Solo only;
+## guests see them through CargoNet like any crate. Before launch only, and only
+## what is missing: crates of that kind already in a bay of the rocket (the
+## Hopper arrives with L + S) or anywhere in this scene count. A finished or
+## declined contract brings none. Returns the kinds spawned (tests).
+func pad_supply() -> Array:
+	var made := []
+	if not flight or not authority() or flight.launched or flight.rocket.broken or not Contracts.active():
+		return made
+	var need: Dictionary = Contracts.current().get("need", {})
+	if need.is_empty():
+		return made
+	var have := {}
 	for id in crates:
-		have[crates[id].kind] += 1
-	for row in Workshop.layout:
-		for kind in Cargo.contents(row):
-			if kind != "":
-				have[kind] += 1
-	return have
+		have[crates[id].kind] = int(have.get(crates[id].kind, 0)) + 1
+	for body in [flight.rocket] + flight.detached:
+		if is_instance_valid(body) and body.stack:
+			for row in body.stack.entries:
+				for kind in Cargo.contents(row):
+					if kind != "":
+						have[kind] = int(have.get(kind, 0)) + 1
+	var kinds := need.keys()
+	kinds.sort()
+	var n := 0
+	for kind in kinds:
+		for i in int(need[kind]) - int(have.get(kind, 0)):
+			spawn(kind, pad_spot(n, kind))
+			supplied[kind] = int(supplied.get(kind, 0)) + 1
+			made.append(kind)
+			n += 1
+	return made
 
 
-## First stack in the hangar: two L on the pallet, two S on top of them.
-## v19: crates already loaded in the rocket's bays (back from the pad) are part
-## of the stock, so only the rest are stacked.
-func stock_hangar() -> void:
-	var size_l: float = Cargo.SIZE.L * k
-	var size_s: float = Cargo.SIZE.S * k
-	var deck := .3
-	var have := _stock_count()
-	for i: int in int(STOCK.L - have.L):
-		var x := (i - .5) * (size_l + .08)
-		spawn("L", Transform3D(Basis(Vector3.UP, (i - .5) * .12), STACK + Vector3(x, deck + size_l * .5 + .01, 0)))
-	for i: int in int(STOCK.S - have.S):
-		var x := (i - .5) * (size_l + .08)
-		spawn("S", Transform3D(Basis(Vector3.UP, (.5 - i) * .3), STACK + Vector3(x, deck + size_l + size_s * .5 + .03, 0)))
+## v21: a loaded G-01 leaving the hangar rocket (detach, Dismantle all) drops
+## its crates on the floor beside `at` (there is no stock to bring them back).
+func spill(row: Dictionary, at: Vector3) -> void:
+	if not hall or not authority():
+		return
+	var n := 0
+	for kind in Cargo.contents(row):
+		if kind == "":
+			continue
+		var half: float = Cargo.SIZE[kind] * k * .5
+		var spot := Vector3(at.x + (float(n) - .5) * 1.7, half + .05, at.z + 2.2)
+		spot.x = clampf(spot.x, -hall.INNER + 1.0, hall.INNER - 1.0)
+		spot.z = clampf(spot.z, -hall.INNER + 1.0, hall.INNER - 1.0)
+		spawn(kind, Transform3D(Basis(), spot))
+		n += 1
+
+
+## Where the n-th supplied crate waits: on the ground east of the rocket, clear
+## of the hull and of the crew lift (built on the least obstructed side, +Z for
+## a round stack), side by side.
+func pad_spot(n: int, kind: String) -> Transform3D:
+	var rocket: RocketBody = flight.rocket
+	var radius := 0.0
+	for part in rocket.stack.parts:
+		radius = maxf(radius, part.radius)
+	var base: Vector3 = rocket.global_position
+	var up: Vector3 = flight.world.up(base)
+	var east: Vector3 = Vector3.RIGHT.slide(up).normalized()
+	var north: Vector3 = up.cross(east).normalized()
+	var spot: Vector3 = base + east * (radius + 3.0 + 1.2 * float(n / 2)) + north * (float(n % 2) - .5) * 1.6
+	spot -= up * flight.ground.agl(spot)
+	var half: float = Cargo.SIZE[kind] * k * .5
+	return Transform3D(Basis(Quaternion(Vector3.UP, up)) * Basis(Vector3.UP, .15 * float(n)), spot + up * (half + .03))
 
 
 # ---------------------------------------------------------------- hangar corner
@@ -364,7 +379,7 @@ func _build_corner() -> void:
 	support.name = "CargoCorner"
 	support.collision_layer = hall.FLOOR_LAYER
 	add_child(support)
-	var pads := [[STACK, Vector3(3.4, .295, 2.2)]]
+	var pads := []
 	for spot in BAY_PALLETS:
 		pads.append([spot, Vector3(3.5, .295, 3.5)])
 	for pad in pads:
@@ -379,12 +394,12 @@ func _build_corner() -> void:
 	SetDressing.box(self, Vector3(9.6, .012, .14), Vector3(23.7, .012, 14.9), stripe.albedo_color)
 	SetDressing.box(self, Vector3(9.6, .012, .14), Vector3(23.7, .012, 26.6), stripe.albedo_color)
 	var sign := Label3D.new()
-	sign.text = "CARGO   /   S 30 kg   L 80 kg"
+	sign.text = "CARGO   /   S 30 kg   L 80 kg\nCrates wait at the pad with a contract"
 	sign.font_size = 96
 	sign.pixel_size = .005
 	sign.outline_size = 14
 	sign.visibility_range_end = 22
-	sign.position = STACK + Vector3(0, 3.4, 0)
+	sign.position = SIGN_AT + Vector3(0, 3.4, 0)
 	sign.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	add_child(sign)
 	var bay_sign := Label3D.new()
@@ -399,7 +414,6 @@ func _build_corner() -> void:
 	if authority():
 		for spot in BAY_PALLETS:
 			hall.spawn_part(Cargo.BAY_ID, spot + Vector3.UP * .3)
-		stock_hangar()
 
 
 # ---------------------------------------------------------------- local player

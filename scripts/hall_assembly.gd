@@ -355,6 +355,7 @@ func detach(uid: int) -> bool:
 	Workshop.layout.remove_at(index)
 	hall.selected = -1
 	rebuild()
+	if hall.cargo: hall.cargo.spill(row,world.origin)   # v21: its crates drop out (no hangar stock)
 	var body := spawn_part(String(row.id),Vector3(world.origin.x,0,world.origin.z))
 	body.global_position = world.origin + Vector3(0,.3,0)
 	body.rotation.y = world.basis.get_euler().y
