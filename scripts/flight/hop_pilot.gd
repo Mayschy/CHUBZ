@@ -76,6 +76,15 @@ func toggle(f) -> void:
 	if f.rocket.fuel < RESERVE*4:
 		status = "Not enough fuel - refuel first"
 		return
+	# v22 (owner: "G home climbs, turns about, opens the chute and hangs AFK"):
+	# with too little fuel the Climb ran dry at a few km (b.fuel <= RESERVE),
+	# Coast turned the hull about, Descend began in thick air and the armed chute
+	# opened at ~9 km: minutes under the canopy, then down far short.
+	# Full tanks always go: nothing more to pump, and the estimate is only that.
+	var need := minf(fuel_needed(f), f.rocket.liquid_capacity()*.995)
+	if f.rocket.fuel < need:
+		status = "Refuel first: %.0f of %.0f kg for %s" % [f.rocket.fuel, need, target_name]
+		return
 	if f.stage == 0:
 		f._ignite()
 	if not f.rocket.gear_down:
@@ -89,6 +98,57 @@ func toggle(f) -> void:
 	on_target = false
 	since_predict = 1e9
 	status = "Hop to %s" % target_name
+
+
+## v22: fuel this hop needs: the Climb of step() flown by a point mass (full
+## throttle, the same pitch program, drag with `area`) until the predicted
+## impact reaches the target, plus RESERVE for the corrections and the landing
+## and MARGIN for the real hull's steering. INF if it never gets there.
+const MARGIN := 1.02
+func fuel_needed(f) -> float:
+	var b: RocketBody = f.rocket
+	# Every liquid engine, lit or not yet (G ignites the first stage after this).
+	var thrust := 0.0
+	var isp := 0.0
+	for i in b.engines:
+		var part = b.stack.parts[i]
+		if not part.solid:
+			thrust += part.thrust*b.stack.entries[i].limit/100.0
+			isp = maxf(isp, part.specific_impulse)
+	if thrust <= 0.0 or isp <= 0.0:
+		return INF
+	var flow := thrust/(isp*RocketForces.STANDARD_GRAVITY)
+	var mu: float = g0*Terrain.RADIUS*Terrain.RADIUS
+	var r: Vector3 = b.world.radial(b.position+b.basis*b.center_of_mass)
+	var ground_r: float = r.length()-f.ground.agl(b.position)
+	var v := Vector3.ZERO
+	var mass: float = b.mass
+	var burned := 0.0
+	var dt := .5
+	var t := 0.0
+	while t < 600.0:
+		var up := r.normalized()
+		var agl: float = r.length()-ground_r
+		var toward := (target-up*target.dot(up)).normalized()
+		var k := clampf((agl-LIFT)/(PITCH_END-LIFT), 0.0, 1.0)
+		var angle := PITCH*smoothstep(0.0, 1.0, k)
+		var aim := up*cos(angle)+toward*sin(angle)
+		var a := aim*thrust/mass-up*mu/r.length_squared()
+		var rho := RocketForces.air(r.length()-Terrain.RADIUS)
+		if rho > 0.0:
+			a -= v*(.5*rho*area*v.length()/mass)
+		v += a*dt
+		r += v*dt
+		mass -= flow*dt
+		burned += flow*dt
+		t += dt
+		if agl > 2000.0 and fmod(t, 2.0) < dt*.5:
+			var hit: Array = impact(r, v, mass)
+			if hit[0] != Vector3.ZERO:
+				var miss_now: Vector3 = target*(Terrain.RADIUS+target_level)-hit[0]*(Terrain.RADIUS+target_level)
+				if miss_now.dot(toward) <= 0.0:
+					return burned*MARGIN+RESERVE
+	return INF
 
 
 func max_thrust(b: RocketBody) -> float:

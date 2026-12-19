@@ -114,7 +114,7 @@ func _ready() -> void:
 		# Nobody flies from here until the host hands out seats.
 		_enter(-1, "")
 		for button in flight.find_children("*", "Button", true, false):
-			if button.text in ["Return to Workshop", "Relaunch from pad", "Return to hangar"]:
+			if button.text in ["Return to Workshop", "Relaunch from Pad"]:
 				button.hide()
 		Session.to_host(self, "hello_flight", [], 8)
 	_crew()
@@ -605,6 +605,7 @@ func _physics_process(delta: float) -> void:
 
 func _bind(body: RocketBody, id: int) -> void:
 	body.set_meta("net_id", id)
+	body.puppet = Session.is_client()   # v22: see RocketBody.puppet
 	bodies[id] = body
 	next_id = maxi(next_id, id + 1)
 	if Session.is_host() and not body.shattered.is_connected(_shattered):
@@ -696,7 +697,9 @@ func _send_state() -> void:
 	var ints := PackedInt32Array([flight.stage, flags, flight.landings, list.size()])
 	var floats := PackedFloat32Array([flight.throttle_command, flight.duration, flight.ceiling, flight.peak])
 	var coords := PackedFloat64Array([clock])
-	var texts := PackedStringArray([flight.pilot.mode, flight.rocket.recovery.status, flight.rocket.recovery.warning])
+	# v22: + the autopilot's status line (hop: "Refuel first: ..."), for a guest pilot's HUD.
+	var texts := PackedStringArray([flight.pilot.mode, flight.rocket.recovery.status, flight.rocket.recovery.warning,
+		String(flight.pilot.get("status")) if flight.pilot.get("status") != null else ""])
 	for body: RocketBody in list:
 		var r := body.recovery
 		var bits := int(body.gear_down) | int(body.on_ground) << 1 | int(body.broken) << 2 | int(body.stabilization) << 3
@@ -739,7 +742,7 @@ func state(ints: PackedInt32Array, floats: PackedFloat32Array, coords: PackedFlo
 	offset = minf(offset, local - t) if offset != INF else local - t
 	_push(globals, [t, {"stage": ints[0], "flags": ints[1], "landings": ints[2], "throttle": floats[0],
 		"duration": floats[1], "ceiling": floats[2], "peak": floats[3], "mode": texts[0],
-		"status": texts[1], "warning": texts[2]}])
+		"status": texts[1], "warning": texts[2], "pilot_status": texts[3] if texts.size() > 3 else ""}])
 	var i := 4
 	var f := 4
 	var c := 1
@@ -883,7 +886,16 @@ func _client_tick(delta: float) -> void:
 		events.clear()
 		return
 	offset += delta * .01            # creep back if one early packet set it too low
-	shown = now() - offset - DELAY
+	# v22: advance the shown host time by the tick, not by the wall clock. Ticks
+	# run in bursts at the start of a frame, so now() at a tick wanders by up to
+	# a frame; the copy then moved by uneven steps that the engine interpolated
+	# as even ones (the guest's cabin view shook). Drift toward the wall clock
+	# is corrected gently; a big gap (hitch, first packet) snaps.
+	var wall := now() - offset - DELAY
+	if not is_finite(shown) or absf(wall - shown) > .25:
+		shown = wall
+	else:
+		shown += delta + (wall - shown) * .05
 	while not events.is_empty() and events[0][0] <= shown:
 		var item: Array = events.pop_front()
 		_apply_event(item[1], item[2], item[0])
@@ -941,6 +953,8 @@ func _apply_globals(data: Dictionary) -> void:
 	flight.ceiling = data.ceiling
 	flight.peak = data.peak
 	flight.pilot.mode = data.mode
+	if flight.pilot.get("status") != null:
+		flight.pilot.set("status", data.pilot_status)
 	flight.rocket.recovery.status = data.status
 	flight.rocket.recovery.warning = data.warning
 
@@ -1069,6 +1083,7 @@ func _apply_split(old_id: int, cuts: Array, made: Array, t: float) -> void:
 	for body: RocketBody in fresh:
 		if not body.has_meta("net_id"):
 			body.freeze = true            # never simulate a copy, even an unmatched one
+			body.puppet = true
 
 
 # ---------------------------------------------------------------- outside poses

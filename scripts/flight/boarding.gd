@@ -753,7 +753,7 @@ func _roam() -> void:
 	var target := _target()
 	if boardable().is_empty():
 		marker.visible = false
-		label.text = "The rocket is gone. %s watched it from outside.\nWASD   Walk     Tab   Mission" % Session.nick
+		label.text = "The rocket is gone. %s watched it from outside.\nWASD   Walk     Esc   Menu" % Session.nick
 		return
 	var near := near_seat()
 	var prompt := _board_prompt(near) if not near.is_empty() else _noun(target).left(1).to_upper()+_noun(target).substr(1)+" hatch"
@@ -765,7 +765,7 @@ func _roam() -> void:
 	var movement := "WASD   Swim" if player.swimming else "WASD   Walk     Space   Jump"
 	if not get_tree().get_nodes_in_group("chubz_ladder").is_empty():
 		movement += "     W / S   Climb"
-	label.text = prompt+"\n"+movement+"     Tab   Mission"
+	label.text = prompt+"\n"+movement
 	var sunk: bool = ground.agl(player.global_position)< -4.0
 	if away>ROAM or sunk:
 		place_player()

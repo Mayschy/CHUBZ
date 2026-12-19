@@ -52,6 +52,9 @@ var delivered_thrust: float = 0.0
 var wet: float = 0.0                # submerged volume fraction
 var splash: float = 0.0             # entry speed of the latest splash, consumed by the flight scene
 var shaper := Terrain.main()
+## v22: an online client's copy, placed every tick by FlightNet from the host's
+## state. Never snapped to the pad height (see _physics_process).
+var puppet: bool = false
 
 
 func toggle_legs() -> void:
@@ -255,7 +258,13 @@ func _water(state: PhysicsDirectBodyState3D) -> bool:
 func _physics_process(_delta: float) -> void:
 	if not stack.hardware.legs.is_empty():
 		stack.hardware.step(_delta)
-		if freeze and not broken:
+		# A rocket frozen on the pad keeps its feet on the deck while the legs move.
+		# v22: never a client's copy: far from the pad scene +Y is not "up" and
+		# this moved it up to the floating-origin radius (512 m) during every
+		# physics tick until FlightNet put it back. A guest stepping out (F runs
+		# in a physics tick) left from the displaced hatch, metres to 100+ m
+		# away, and its ladders were out of reach (owner's bugs, v0.0.21).
+		if freeze and not broken and not puppet:
 			position.y = .02-stack.hardware.lowest_y()
 	# Set Jolt mass properties outside its integration callback.
 	_update_mass()

@@ -28,7 +28,10 @@ function Invoke-ChubzSuite {
         } elseif ($Name -eq 'import') {
             $arguments += '--path',"`"$root`"",'--editor','--import'
         } else {
-            $arguments += '--path',"`"$root`"",'--fixed-fps',"$Fps",'--script',"res://tools/check_$Name.gd"
+            $arguments += '--path',"`"$root`""
+            # Fps 0: real time (v22 cockpit_jitter measures frames against ticks).
+            if ($Fps -gt 0) { $arguments += '--fixed-fps',"$Fps" }
+            $arguments += '--script',"res://tools/check_$Name.gd"
         }
         Write-Host "Running $Name ($log)"
         [IO.File]::WriteAllText($log, '')
@@ -66,9 +69,10 @@ function Invoke-ChubzSuite {
             Invoke-ChubzCheck stages 60 'Failures 0'
             Invoke-ChubzCheck world 60 '^PASS radial coordinates'
             Invoke-ChubzCheck controls 60 '^PASS Rebase in flight'
-            foreach ($name in 'boarding','landing','chute','hall','seats','passenger','touchdown','gimbal','booster','aero','jetpack','cargo','hangar','station','terrain_lock','flora','biomes') {
+            foreach ($name in 'boarding','landing','chute','hall','seats','passenger','touchdown','gimbal','booster','aero','jetpack','cargo','hangar','station','terrain_lock','flora','biomes','hop_fuel') {
                 Invoke-ChubzCheck $name 60 'Failures: 0'
             }
+            Invoke-ChubzCheck cockpit_jitter 0 'Failures: 0'
         }
         Write-Host "PASS $suite suite"
     } finally {

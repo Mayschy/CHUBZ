@@ -24,6 +24,11 @@ extends "res://tools/check_net_flight.gd"
 ##           the station, Alfa holds E at the pump and the host's tanks fill,
 ##           both see the progress; Alfa unloads L + S onto the pad, the
 ##           contract completes on the host and the banner shows at Alfa.
+##   far     host + Alfa (v22): Hopper on Kettle Flats (FAR_OUT=1: flown there
+##           on the hop autopilot), no mission plate, Esc / F4 ways home only at
+##           the host, Alfa steps out (held F) beside the pod, refuels at the
+##           pump, climbs the ladders into the pod, the host into the capsule,
+##           G home past 30 km (FAR_LAND=1: down at the pad).
 ## Extends check_net_flight.gd for its helpers (until, ask, land, design, ...).
 
 var scenario := "cargo"
@@ -52,9 +57,13 @@ func _initialize() -> void:
 	late.name = "NetCoopSampler"
 	late.tick = _late_tick
 	root.add_child(late)
-	create_timer(420.0, true, false, true).timeout.connect(func():
+	# v22: the far scenario flies the Hopper home in real time (FAR_LAND=1: to the pad).
+	var watchdog := 420.0
+	if scenario == "far" or role == "client":   # clients do not know the scenario
+		watchdog = 600.0 + (900.0 if OS.get_environment("FAR_LAND") == "1" else 0.0) + (900.0 if OS.get_environment("FAR_OUT") == "1" else 0.0)
+	create_timer(watchdog, true, false, true).timeout.connect(func():
 		if not done:
-			check(false, "Watchdog: scenario %s did not finish in 420 s" % scenario)
+			check(false, "Watchdog: scenario %s did not finish in %.0f s" % [scenario, watchdog])
 			finish())
 	run.call_deferred()
 
@@ -69,6 +78,7 @@ func run() -> void:
 			"station": await host_station()
 			"hop": await host_hop()
 			"supply": await host_supply()
+			"far": await host_far()
 		finish()
 	else:
 		await client_loop()
@@ -700,9 +710,14 @@ func host_station() -> void:
 	var done := await until(func(): return f.station.completions == 1, 8)
 	check(done and Contracts.status() == Contracts.COMPLETE, "Host: CONTRACT COMPLETE with L + S on the pad (zone L %d S %d)" % [f.station.zone_counts.L, f.station.zone_counts.S])
 	check(f.station.banner.visible, "Host shows the banner")
+	# v22 (owner): the banner came up right over the objective plate.
+	var over := over_chip(f)
+	check(over.is_empty() and not f.station.banner.get_global_rect().intersects(f.station.chip.get_global_rect()),
+		"Host: nothing covers the objective plate while the banner shows (%s)" % str(over))
 	await seconds(1.0)
 	r = await ask(a, "station")
 	check(r is Dictionary and r.completions == 1 and r.banner and r.status == "complete" and r.logged >= 1, "Alfa sees CONTRACT COMPLETE and logs it (%s)" % str(r).left(200))
+	check(r is Dictionary and r.over.is_empty(), "Alfa: nothing covers the objective plate while the banner shows (%s)" % str(r.get("over") if r is Dictionary else r))
 	check(session.scene_calls_dropped == 0, "No scene calls dropped (%d)" % session.scene_calls_dropped)
 	await host_leaves([a], "station")
 	Contracts.reset()
@@ -890,6 +905,323 @@ func host_hop() -> void:
 	Contracts.reset()
 
 
+# ---------------------------------------------------------------- scenario: far (v22)
+
+
+## v22: puts the Hopper down on the Kettle Flats plateau `metres` east of the
+## station centre, legs down, like the hop autopilot's landing (teleport from
+## 20 m, 4 m/s until the legs touch). Host only.
+func land_far(f, metres := 200.0) -> void:
+	var b = f.rocket
+	if not b.gear_down:
+		b.toggle_legs()
+	var s: Dictionary = Stations.by_id(&"kettle")
+	var d := Stations.direction(s)
+	var east := Vector3.RIGHT.slide(d).normalized()
+	var spot := (d * (Terrain.RADIUS + float(s.level)) + east * metres).normalized() * (Terrain.RADIUS + float(s.level) + 20.0)
+	b.global_transform = Transform3D(Basis(Quaternion(Vector3.UP, spot.normalized())), f.world.local(PackedFloat64Array([spot.x, spot.y, spot.z])))
+	b.linear_velocity = -b.up() * 4.0
+	b.angular_velocity = Vector3.ZERO
+	b.reset_physics_interpolation()
+	for i in 1200:
+		await physics_frame
+		if b.on_ground or b.broken:
+			break
+		b.linear_velocity = -b.up() * 4.0
+		b.angular_velocity = Vector3.ZERO
+
+
+## Visible on-screen plates of the flight scene: [{text, rect}] for every shown
+## Control larger than `share` of the 1920x1080 canvas or with "MISSION" in it.
+func big_plates(f, share := .05) -> Array:
+	var list := []
+	for node in f.find_children("*", "Control", true, false):
+		var c := node as Control
+		if not c.is_visible_in_tree():
+			continue
+		var r := c.get_global_rect()
+		var text := String(c.get("text")) if c.get("text") != null else ""
+		# Plates and buttons only: full-screen layout Controls and the HUD frames draw nothing.
+		if not (c is PanelContainer or c is Panel or c is Button):
+			continue
+		if r.get_area() > 1920.0 * 1080.0 * share or text.contains("MISSION"):
+			list.append({"name": String(c.name), "class": c.get_class(), "text": text.left(40), "rect": r})
+	return list
+
+
+## Visible top-centre plates (station chip, contract banner, ...) overlapping the
+## objective chip: [{name, text, rect}].
+func over_chip(f) -> Array:
+	var list := []
+	var chip: Control = f.station.chip
+	if not chip.is_visible_in_tree():
+		return list
+	var area := chip.get_global_rect()
+	for node in f.find_children("*", "Control", true, false):
+		var c := node as Control
+		if c == chip or chip.is_ancestor_of(c) or c.is_ancestor_of(chip) or not c.is_visible_in_tree():
+			continue
+		if c is Container or c is Label or c is Button or c is Panel:
+			var r := c.get_global_rect()
+			if r.get_area() > 1.0 and r.intersects(area) and c.modulate.a > .05:
+				list.append({"name": String(c.name), "text": String(c.get("text")).left(40) if c.get("text") != null else "", "rect": r})
+	return list
+
+
+## Texts of visible buttons under `node` (`own`: not hidden themselves, the
+## panel around them may be folded).
+func button_texts(node: Node, own := false) -> Array:
+	var list := []
+	if node == null:
+		return list
+	for b in node.find_children("*", "Button", true, false):
+		if b.visible if own else b.is_visible_in_tree():
+			list.append(String(b.text))
+	return list
+
+
+## The pause menu's buttons (opened and closed again) and the CONTROLS panel's.
+func menus(f) -> Dictionary:
+	nav.pause_game()
+	var pause := button_texts(nav.overlay)
+	nav.resume()
+	return {"pause": pause, "controls": button_texts(f.hud.controls, true)}
+
+
+## Planet position of the hatch of seat `uid` as this machine shows it.
+func hatch_planet(f, uid: int) -> PackedFloat64Array:
+	for h in f.boarding.hatches():
+		if h.uid == uid:
+			return f.world.planet(h.position)
+	return PackedFloat64Array()
+
+
+## The local Chubz climbs the lowest ladder of the rocket to a hatch (as
+## tools/check_hop.gd climb()) and boards there. Async: the result lands in
+## climb_note (clients) and is returned.
+func climb_board(f, kind := "passenger", repack := false) -> Dictionary:
+	var bd = f.boarding
+	var b = f.rocket
+	var note := {"outside": bd.outside, "rails": 0, "top": -INF, "near": "", "seat": ""}
+	if not bd.outside or not is_instance_valid(bd.player):
+		return note
+	var rail: Node3D = null
+	var low := INF
+	for r in get_nodes_in_group("chubz_ladder"):
+		if not b.is_ancestor_of(r):
+			continue
+		note.rails += 1
+		var y: float = b.to_local(r.global_position).y
+		if y < low:
+			low = y
+			rail = r
+	if rail == null:
+		return note
+	var p = bd.player
+	var out: Vector3 = rail.global_basis.x.normalized()
+	var foot: Vector3 = rail.global_position + out * .3
+	foot -= b.up() * (b.up().dot(foot - b.global_position) - b.up().dot(b.to_global(Vector3(0, b.stack.hardware.lowest_y(), 0)) - b.global_position))
+	p.global_position = foot + b.up() * .2
+	p.look_at(p.global_position - out, b.up())
+	p.velocity = Vector3.ZERO
+	p.reset_physics_interpolation()
+	for i in 30:
+		await physics_frame
+	note.start = b.to_local(p.global_position).y
+	p.forced_move = Vector2(0, -1)
+	p.forced_jump = true
+	for i in 12:
+		await physics_frame
+	p.forced_jump = false
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 16000:
+		await physics_frame
+		if not is_instance_valid(p):
+			break
+		note.top = maxf(note.top, b.to_local(p.global_position).y)
+		if String(bd.near_seat().get("kind", "")) == kind:
+			break
+	if is_instance_valid(p):
+		p.forced_move = Vector2.ZERO
+	if repack and is_instance_valid(p):
+		# Hold R by the chute at the top of the ladders (5 s), as a player would.
+		key(KEY_R, true)
+		await seconds(5.6)
+		key(KEY_R, false)
+		note.chute = b.recovery.chute_state
+	note.near = String(bd.near_seat().get("kind", ""))
+	note.climbing = is_instance_valid(p) and p.climbing
+	bd.board()
+	await until(func(): return not bd.outside, 3)
+	note.outside = bd.outside
+	note.seat = bd.seat
+	return note
+
+
+var climb_note: Dictionary = {}
+
+
+func _climb_async(f, kind: String) -> void:
+	climb_note = {"pending": true}
+	climb_note = await climb_board(f, kind)
+
+
+## Tangent (along the ground) and vertical distance between two planet points.
+func flat_gap(a: PackedFloat64Array, b: PackedFloat64Array) -> Vector2:
+	if a.size() < 3 or b.size() < 3:
+		return Vector2(INF, INF)
+	var d := Vector3(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+	var up := Vector3(b[0], b[1], b[2]).normalized()
+	return Vector2(d.slide(up).length(), d.dot(up))
+
+
+## v22 (owner, after playing v0.0.21 as two): far from home the guest
+## (1) had a mission plate over half the screen, (4) stepped out 100-150 m
+## from the crew pod, (5) could not use the Hopper's ladders, and (6) the
+## Hopper's G home climbed, wobbled, opened the chute and stopped. Hopper on
+## Kettle Flats; host pilot, Alfa in the C-02 pod.
+func host_far() -> void:
+	session.nick = "Hosty"
+	Contracts.reset()
+	check(workshop.decode(FileAccess.get_file_as_string("res://data/hopper.json")), "Hopper design loads")
+	check(session.host(port) == OK, "Host opens UDP %d" % port)
+	session.start()
+	await until(func(): return hall() != null and hall().net != null, 30)
+	await until(func(): return session.players.size() == 2, 60)
+	var a := peer_named("Alfa")
+	if not check(a != 0, "Alfa joined"):
+		return
+	await until(func(): return hall().net.ready_peers.has(a), 30)
+	await seconds(1.0)
+	nav.go(nav.PAD)
+	await until(func(): return flight() != null, 20)
+	var f = flight()
+	if not check(f != null and await wait_flight([a]), "Host and Alfa on the Hopper pad"):
+		return
+	await until(func(): return f.net.ready_peers.has(a), 10)
+	await seconds(1.5)
+	var pod := -999
+	for seat in f.net.seat_list:
+		if seat.kind == "passenger": pod = seat.uid
+	# ---- out: G, a short climb, then put down on Kettle Flats
+	host_key(f, KEY_G)
+	await seconds(3.0)
+	check(f.pilot.mode == "Climb" and f.ground.agl(f.rocket.position) > 5.0, "G: the Hopper climbs (%s, %.0f m)" % [f.pilot.mode, f.ground.agl(f.rocket.position)])
+	var b: RocketBody = f.rocket
+	if OS.get_environment("FAR_OUT") == "1":
+		# The whole way out on the hop autopilot, as the owner flew it (~8 min).
+		var t1 := Time.get_ticks_msec()
+		var last := 0.0
+		while f.pilot.mode != "" and not b.broken and Time.get_ticks_msec() - t1 < 900000:
+			await physics_frame
+			var t := (Time.get_ticks_msec() - t1) / 1000.0
+			if t - last >= 10.0:
+				last = t
+				print("[host] out t %.0f agl %.0f mode '%s' chute %s fuel %.0f" % [t, f.ground.agl(b.position), f.pilot.mode, b.recovery.chute_state, b.fuel])
+		check(not b.broken and f.pilot.mode == "", "Out on the hop autopilot: %s (chute %s, fuel %.0f kg)" % [f.pilot.status, b.recovery.chute_state, b.fuel])
+	else:
+		f.pilot.mode = ""
+		await land_far(f)
+	var down := await until(func(): return b.on_ground and f.boarding.can_exit() and f.finished, 20)
+	var sa = null
+	for i in 20:
+		sa = await ask(a, "fstate")
+		if sa is Dictionary and sa.exit is Array and sa.exit[0] == "ok":
+			break
+		await seconds(.5)
+	check(down and not b.broken and f.station.site_at(b.global_position) == 0 and sa is Dictionary and sa.exit is Array and sa.exit[0] == "ok",
+		"Hopper down on the Kettle Flats plateau, exit open for both (%s / %s)" % [str(f.boarding.exit_state()), str(sa.get("exit") if sa is Dictionary else sa)])
+	await seconds(1.5)
+	# ---- (6) the tanks are not full yet: G refuses, both HUDs say why
+	host_key(f, KEY_G)
+	var said: String = f.pilot.status
+	await seconds(1.0)
+	var told = await ask(a, "hop_status")
+	check(f.pilot.mode == "" and said.to_lower().contains("refuel first") and told == said,
+		"(6) G before refuelling: no take-off, the host and Alfa read '%s' / '%s'" % [said, str(told)])
+	# ---- (1) no mission plate; the ways home are the host's, in Esc and F4
+	var ui = await ask(a, "ui")
+	var mine := big_plates(f)
+	check(ui is Dictionary and ui.plates.is_empty(), "Alfa: no big plate after the touchdown (%s)" % str(ui.get("plates") if ui is Dictionary else ui))
+	check(mine.is_empty(), "Host: no big plate after the touchdown (%s)" % str(mine))
+	var m := menus(f)
+	check(m.pause.has("Relaunch from Pad") and m.pause.has("Return to Workshop") and m.controls.has("Relaunch from Pad") and m.controls.has("Return to Workshop"),
+		"Host: Relaunch / Return to Workshop in Esc and F4 (%s / %s)" % [str(m.pause), str(m.controls)])
+	check(ui is Dictionary and not ui.pause.has("Relaunch from Pad") and not ui.pause.has("Return to Workshop") and ui.controls.is_empty(),
+		"Alfa: no Relaunch / Return in Esc or F4, the host decides (%s / %s)" % [str(ui.get("pause") if ui is Dictionary else ""), str(ui.get("controls") if ui is Dictionary else "")])
+	# ---- (4) Alfa steps out beside the crew pod, on both machines. Hold F like
+	# a player: disembark() then runs inside a physics tick (the bug was there).
+	await ask(a, "hold", [KEY_F, 1.3])
+	await until(func(): return f.net.outside_of.get(a, false), 5)
+	await seconds(1.5)
+	# On the ground under the hatch: along the ground within 3 m of the pod's hatch.
+	var gap = await ask(a, "exit_gap")
+	var g2: Vector2 = flat_gap(gap.player, gap.hatch) if gap is Dictionary else Vector2(INF, INF)
+	check(g2.x <= 3.0, "(4) Alfa steps out %.1f m from the C-02 hatch along the ground, %.1f m below it (Alfa's view)" % [g2.x, -g2.y])
+	var seen = avatar_of(f, a)
+	var h2: Vector2 = flat_gap(f.world.planet(seen.global_position), hatch_planet(f, pod)) if seen else Vector2(INF, INF)
+	check(h2.x <= 3.0, "(4) Host sees Alfa %.1f m from the C-02 hatch along the ground, %.1f m below it" % [h2.x, -h2.y])
+	# ---- refuel at the pump (Alfa holds E), repack, both back in by the ladders
+	f.boarding.disembark()
+	await seconds(1.0)
+	var site: Node3D = f.station.sites[0].node
+	var pump_at: Vector3 = site.to_global(StationSite.PUMP + Vector3(1.4, 0, 0))
+	await ask(a, "place", [f.world.planet(pump_at + f.world.up(pump_at) * .05), false])
+	await seconds(1.0)
+	await ask(a, "hold", [KEY_E, 9.0])
+	var pumped := await until(func(): return b.liquid_fuel() >= b.liquid_capacity() - .01, 10)
+	await seconds(1.0)
+	check(pumped, "Alfa refuels the Hopper at the pump (%.0f / %.0f kg)" % [b.liquid_fuel(), b.liquid_capacity()])
+	if not pumped:
+		b.refuel_full()
+	# FAR_SWAP=1: Alfa takes the capsule and flies, the host rides in the pod.
+	var swap := OS.get_environment("FAR_SWAP") == "1"
+	var alfa_seat := "pilot" if swap else "passenger"
+	var host_seat := "passenger" if swap else "pilot"
+	var alfa_uid: int = f.net.pilot_uid if swap else pod
+	await ask(a, "climb", [alfa_seat])
+	var note = null
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 25000:
+		await seconds(.5)
+		note = await ask(a, "climb_note")
+		if note is Dictionary and not note.get("pending", false):
+			break
+	check(note is Dictionary and note.get("top", -INF) > 10.0, "(5) Alfa climbs the Hopper's ladder line (%s)" % str(note))
+	check(note is Dictionary and note.get("seat", "") == alfa_seat and await until(func(): return f.net.seats.get(alfa_uid, 0) == a, 3),
+		"(5) ...and boards the %s seat from the ladder (%s)" % [alfa_seat, str(note.get("seat") if note is Dictionary else note)])
+	var mine_climb := await climb_board(f, host_seat, b.recovery.chute_state == "Cut")
+	check(mine_climb.top > 10.0 and mine_climb.seat == host_seat, "Host climbs the ladders and boards the %s seat (%s)" % [host_seat, str(mine_climb)])
+	await seconds(1.0)
+	# ---- (6) G home
+	if OS.get_environment("FAR_QUICK") == "1":   # debugging the ground part only
+		await host_leaves([a], "far")
+		return
+	if swap:
+		await ask(a, "tap", [KEY_G])
+		await until(func(): return f.pilot.mode != "", 3)
+	else:
+		host_key(f, KEY_G)
+	check(f.pilot.mode == "Climb" and f.pilot.target_name == "Launch pad", "G at the station: hop to %s (%s)" % [f.pilot.target_name, f.pilot.status])
+	# (3) Alfa looks out of the pod window on the way up: smooth against the ground?
+	var cam_ok = await ask(a, "cam_start")
+	var cam_timer := create_timer(25.0, true, false, true)
+	cam_timer.timeout.connect(func():
+		if cam_ok:
+			var r = await ask(a, "cam_report")
+			check(r is Dictionary and r.frames > 600 and r.shifts >= 1 and r.spikes == 0 and r.worst_mm < 50.0,
+				"(3) Alfa's cabin view (%s) climbing: worst step off the track %.1f mm, %d frames over 50 mm, %d frames, %d origin shifts" % [
+				r.get("kind"), r.get("worst_mm", INF), r.get("spikes", -1), r.get("frames", 0), r.get("shifts", 0)]))
+	if await watch_hop(f, "Home", 30000.0, 240.0):
+		if OS.get_environment("FAR_LAND") == "1":
+			var landed := await until(func(): return f.pilot.mode == "" or f.rocket.broken, 900)
+			var here: Vector3 = b.world.radial(b.position).normalized()
+			var miss: float = here.angle_to(Vector3.UP) * Terrain.RADIUS
+			check(landed and not b.broken and miss < Stations.FLAT, "Home: landed %.0f m from the pad (%s)" % [miss, f.pilot.status])
+	await host_leaves([a], "far")
+	Contracts.reset()
+
+
 # ---------------------------------------------------------------- client
 
 
@@ -918,10 +1250,25 @@ func client_loop() -> void:
 
 var errors_seen := 0
 var shift_probe: Dictionary = {}
+const Jitter = preload("res://tools/jitter.gd")
+var cam_rec: Array = []           # v22: cockpit camera track, see "cam_start"
+var cam_on := false
+var cam_clock := 0.0
+var cam_shifts := 0
+var cam_origin := Vector3i.ZERO
 
 
 func _late_tick() -> void:
 	sample_rocket()
+	if cam_on and flight():
+		var cf = flight()
+		var cam: Camera3D = root.get_viewport().get_camera_3d()
+		cam_clock += root.get_process_delta_time()
+		if cam:
+			cam_rec.append([cam_clock, cf.world.planet(cam.global_position), -cam.global_basis.z])
+		if cf.world.origin != cam_origin:
+			cam_shifts += 1
+			cam_origin = cf.world.origin
 	if shift_probe.has("crate") and shift_probe.frames < 40:
 		var f0 = flight()
 		if f0 and is_instance_valid(shift_probe.crate):
@@ -1059,7 +1406,42 @@ func client_command(command: String, args: Array):
 			return {"goal": st.goal_line.text, "nav": st.nav_line.text, "pumping": st.pumping, "fill": st.fill,
 				"bar": st.pump_bar.visible, "pump": st.pump_text.text, "completions": st.completions,
 				"banner": st.banner.visible, "status": Contracts.status(), "logged": Contracts._own().log.size(),
-				"fuel": f.rocket.fuel}
+				"fuel": f.rocket.fuel, "over": over_chip(f)}
+		"ui":   # v22 far: plates on screen, Esc and F4 buttons
+			if not f:
+				return null
+			var m := menus(f)
+			return {"plates": big_plates(f), "pause": m.pause, "controls": m.controls, "over_chip": over_chip(f)}
+		"exit_gap":   # v22 far: own Chubz vs the hatch it left
+			if not f or not f.boarding.outside or not is_instance_valid(f.boarding.player):
+				return null
+			var hatch := hatch_planet(f, f.boarding.exit_uid)
+			var me: PackedFloat64Array = f.world.planet(f.boarding.player.global_position)
+			return {"gap": dist64(me, hatch), "player": me, "hatch": hatch, "remote": f.boarding.remote}
+		"climb":   # v22 far: up the ladder and into the seat (async, see climb_note)
+			if f:
+				_climb_async(f, args[0])
+			return f != null
+		"climb_note":
+			return climb_note
+		"hop_status":   # v22 far
+			return String(f.pilot.get("status")) if f else null
+		"cam_start":   # v22 far: cabin view on, every frame sampled (tools/jitter.gd)
+			if not f or not f.cockpit.enable():
+				return false
+			Engine.max_fps = 144
+			cam_rec = []
+			cam_clock = 0.0
+			cam_shifts = 0
+			cam_origin = f.world.origin
+			cam_on = true
+			return true
+		"cam_report":
+			cam_on = false
+			var r := Jitter.stats(cam_rec, 50.0)   # the copy follows 10 Hz samples: centimetre bends
+			r.shifts = cam_shifts
+			r.kind = f.cockpit.kind if f else ""
+			return r
 		"seat":   # v21: ask the host for a seat (moves from the current one)
 			if f and f.net:
 				f.net.request_seat(args[0])

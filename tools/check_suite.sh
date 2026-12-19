@@ -63,10 +63,12 @@ else
     script stages 60 'Failures 0'
     script world 60 '^PASS radial coordinates'
     script controls 60 '^PASS Rebase in flight'
-    for name in boarding landing chute hall seats passenger touchdown jetpack cargo hangar station terrain_lock flora biomes; do
+    for name in boarding landing chute hall seats passenger touchdown jetpack cargo hangar station terrain_lock flora biomes hop_fuel; do
         script "$name" 60 'Failures: 0'
     done
     # Real-time interpolation check: no --fixed-fps.
     check crew 'CREW CHECKS OK' "$godot" --headless --path "$root" --script res://tools/check_crew.gd
+    # v22: cockpit view against the ground, 144 frames per second (no --fixed-fps).
+    check cockpit_jitter 'Failures: 0' "$godot" --headless --path "$root" --script res://tools/check_cockpit_jitter.gd
 fi
 echo "PASS $suite suite"

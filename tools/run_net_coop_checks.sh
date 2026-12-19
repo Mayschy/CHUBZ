@@ -5,7 +5,9 @@
 # relaunch: relaunching from the pad, twice in a row, with a guest;
 # station: v20 contract, refuel by the guest, delivery at Kettle Flats;
 # supply: v21 contract crates waiting on the pad; hop: v21 Hopper autopilot
-# online, host pilot and guest pilot).
+# online, host pilot and guest pilot; far: v22 Hopper on Kettle Flats - no
+# mission plate, guest exit beside the pod, guest ladder, G home past 30 km,
+# FAR_LAND=1 also waits for the landing at the pad).
 # Usage: GODOT_BIN=/path/to/godot tools/run_net_coop_checks.sh [lag_ms]
 #   NET_PORT (default 7880), SCENARIOS="cargo hangar three" picks runs,
 #   CHUBZ_ASYNC_LOAD=1 runs with the threaded scene loading of the real game.
@@ -14,7 +16,7 @@ godot=${GODOT_BIN:-godot}
 root=$(cd "$(dirname "$0")/.." && pwd)
 port=${NET_PORT:-7880}
 lag=${1:-0}
-scenarios=${SCENARIOS:-"cargo hangar three relaunch station supply hop"}
+scenarios=${SCENARIOS:-"cargo hangar three relaunch station supply hop far"}
 logs="$root/.godot/checks/net-coop-$lag${CHUBZ_ASYNC_LOAD:+-async}"
 rm -rf "$logs"
 mkdir -p "$logs"
@@ -23,13 +25,19 @@ n=0
 for scenario in $scenarios; do
     run_port=$((port + n))
     n=$((n + 1))
-    timeout 440 "$godot" --headless --path "$root" --script res://tools/check_net_coop.gd -- \
+    limit=440
+    if [ "$scenario" = far ]; then
+        limit=620
+        [ "${FAR_LAND:-0}" = 1 ] && limit=$((limit + 900))
+        [ "${FAR_OUT:-0}" = 1 ] && limit=$((limit + 900))
+    fi
+    timeout "$limit" "$godot" --headless --path "$root" --script res://tools/check_net_coop.gd -- \
         --role host --scenario "$scenario" --port "$run_port" --net-lag "$lag" > "$logs/$scenario-host.log" 2>&1 &
     sleep 3
-    timeout 440 "$godot" --headless --path "$root" --script res://tools/check_net_coop.gd -- \
+    timeout "$limit" "$godot" --headless --path "$root" --script res://tools/check_net_coop.gd -- \
         --role client --name Alfa --port "$run_port" --net-lag "$lag" > "$logs/$scenario-alfa.log" 2>&1 &
     if [ "$scenario" = three ]; then
-        timeout 440 "$godot" --headless --path "$root" --script res://tools/check_net_coop.gd -- \
+        timeout "$limit" "$godot" --headless --path "$root" --script res://tools/check_net_coop.gd -- \
             --role client --name Bravo --port "$run_port" --net-lag "$lag" > "$logs/$scenario-bravo.log" 2>&1 &
     fi
     wait
