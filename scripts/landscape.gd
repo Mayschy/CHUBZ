@@ -2,6 +2,8 @@ extends Node3D
 ## Places repeatable groups of trees, shrubs and grass around the launch site.
 
 var rng := RandomNumberGenerator.new()
+## Placement per group, kept for tools/check_flora.gd.
+var poses: Dictionary = {}
 
 
 func _ready() -> void:
@@ -26,6 +28,7 @@ func _ready() -> void:
 			continue
 		var scale_factor := rng.randf_range(.45,1.28)
 		blades.append(Transform3D(Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*scale_factor),point+Vector3.UP*.14*scale_factor))
+	poses = {"trunks":trunks,"crowns":crowns,"shrubs":shrubs,"blades":blades}
 	_scatter(trunks,.17,.22,2,Color("#594739"),250)
 	_scatter(crowns,.03,1.28,4.55,Color("#295340"),250)
 	_scatter(shrubs,.36,.91,1.47,Color("#537337"),136)
