@@ -214,6 +214,7 @@ func cargo_state(ints: PackedInt32Array, coords: PackedFloat64Array) -> void:
 					if bay:
 						bay.push_out(info[2], crate)
 		crate.goal = at
+		crate.goal_pose = pose if yard.flight else []
 		crate.has_goal = true
 	for id in yard.crates.keys():
 		if not present.has(id):

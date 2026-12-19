@@ -245,6 +245,8 @@ func _physics_process(delta: float) -> void:
 func _follow_goal(crate: CargoCrate, delta: float) -> void:
 	if not crate.has_goal:
 		return
+	if not crate.goal_pose.is_empty():
+		crate.goal = _unpack(crate.goal_pose)   # v19: after a floating origin shift too
 	var at := crate.global_transform
 	if at.origin.distance_to(crate.goal.origin) > 4.0 * k:
 		crate.global_transform = crate.goal
