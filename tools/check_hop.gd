@@ -48,6 +48,56 @@ func fly(f, title: String) -> bool:
 	return true
 
 
+## v0.0.21: from the ground at the lowest rung up the ladder line to the capsule.
+func climb(f) -> void:
+	var bd = f.boarding
+	bd.disembark()
+	for i in 90:
+		await physics_frame
+	check(bd.outside and is_instance_valid(bd.player), "Chubz steps out at the station")
+	if not bd.outside:
+		return
+	var b = f.rocket
+	var rail: Node3D = null
+	var low := INF
+	for r in root.get_tree().get_nodes_in_group("chubz_ladder"):
+		var y: float = b.to_local(r.global_position).y
+		if y < low:
+			low = y
+			rail = r
+	check(rail != null, "The Hopper has ladders")
+	if rail == null:
+		return
+	var p = bd.player
+	# Stand on the ground in front of the lowest rung, facing it.
+	var out: Vector3 = rail.global_basis.x.normalized()
+	var foot: Vector3 = rail.global_position + out*.3
+	foot -= b.up()*(b.up().dot(foot-b.global_position) - b.up().dot(b.to_global(Vector3(0,-.4,0))-b.global_position))
+	p.global_position = foot + b.up()*.2
+	p.look_at(p.global_position - out, b.up())
+	p.velocity = Vector3.ZERO
+	for i in 30:
+		await physics_frame
+	p.forced_move = Vector2(0, -1)
+	p.forced_jump = true
+	for i in 12:
+		await physics_frame
+	p.forced_jump = false
+	var top := -INF
+	for i in 60*14:
+		await physics_frame
+		top = maxf(top, b.to_local(p.global_position).y)
+		if bd.near_hatch() and b.to_local(p.global_position).y > 11.5:
+			break
+	p.forced_move = Vector2.ZERO
+	check(top > 11.5, "Chubz climbs the ladder line past the adapter (top %.1f m)" % top)
+	check(bd.near_hatch(), "...and reaches a hatch from the ladder")
+	bd.board()
+	for i in 30:
+		await physics_frame
+	check(not bd.outside, "Chubz boards again from the ladder")
+
+
 func run() -> void:
 	var w = root.get_node("Workshop")
 	check(w.decode(FileAccess.get_file_as_string("res://data/hopper.json")), "Hopper design loads")
@@ -61,6 +111,7 @@ func run() -> void:
 	var ok: bool = await fly(f, "Pad -> Kettle Flats")
 	if ok:
 		var b = f.rocket
+		await climb(f)
 		b.refuel_full()
 		check(b.liquid_fuel() >= b.liquid_capacity()-1.0, "Refuelled to %.0f kg" % b.liquid_fuel())
 		b.recovery.repack()

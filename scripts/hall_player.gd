@@ -254,7 +254,8 @@ func reachable_ladder() -> Node3D:
 	for rail in get_tree().get_nodes_in_group("chubz_ladder"):
 		if not rail.is_inside_tree() or not rail.is_visible_in_tree(): continue
 		var point: Vector3 = rail.to_local(torso)
-		if point.x<0 or point.x>.59 or absf(point.z)>.34 or absf(point.y)>.92: continue
+		# v0.0.21: 1.05 (was .92) bridges a short gap between ladder runs (Hopper adapter).
+		if point.x<0 or point.x>.62 or absf(point.z)>.34 or absf(point.y)>1.05: continue
 		if global_basis.z.normalized().dot(rail.global_basis.x.normalized())>.35:
 			return rail
 	return null
@@ -310,7 +311,8 @@ func _move(delta: float, level: Basis) -> void:
 		ladder_cooldown = .28
 		if jump: velocity = level.transposed()*global_basis.z*3.0+Vector3.UP*JUMP*unit
 	var run := active and Input.is_physical_key_pressed(KEY_SHIFT) or remote and forced_run
-	var wish := (transform.basis * Vector3(d.x,0,d.y)) * (RUN if run else WALK) * carry_slow   # v18 cargo
+	# v0.0.21: on the planet (half speed scale) Shift runs twice as fast as before.
+	var wish := (transform.basis * Vector3(d.x,0,d.y)) * ((RUN*(1.0 if hall_mode else 2.0)) if run else WALK) * carry_slow   # v18 cargo
 	var flat := Vector2(velocity.x,velocity.z)
 	var goal := Vector2(wish.x,wish.z)
 	if swimming:

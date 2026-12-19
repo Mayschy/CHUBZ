@@ -156,17 +156,21 @@ func step(delta: float) -> void:
 	choke = 1.0
 	var space := held()
 	var grounded: bool = player.is_on_floor() or player.climbing or player.swimming
-	if grounded:
-		ground_height = player.position.y
-		held_time = 0.0
-		burning = false
+	# v0.0.21: the pack refills whenever it is not burning (walking on bumpy
+	# ground made is_on_floor() flicker and the old floor-only timer never ran).
+	if burning:
+		rest = 0.0
+	else:
 		rest += delta
 		if rest>=RECHARGE_DELAY:
 			fuel = minf(1.0,fuel+delta/RECHARGE)
 		if locked and fuel>=REARM:
 			locked = false
+	if grounded:
+		ground_height = player.position.y
+		held_time = 0.0
+		burning = false
 		return
-	rest = 0.0
 	held_time = held_time+delta if space else 0.0
 	var lift := player.position.y-ground_height
 	if locked and space and held_time>=IGNITE:

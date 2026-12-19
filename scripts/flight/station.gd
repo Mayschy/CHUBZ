@@ -473,7 +473,8 @@ func _build_ui() -> void:
 	ui.add_child(chip)
 	chip.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	chip.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_offsets(chip, 12)
+	# v0.0.21: below the annunciator plate (y 12..76) and its warning strip (..112).
+	_offsets(chip, 120)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	chip.add_child(row)
