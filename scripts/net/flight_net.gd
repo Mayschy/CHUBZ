@@ -605,6 +605,7 @@ func _physics_process(delta: float) -> void:
 
 func _bind(body: RocketBody, id: int) -> void:
 	body.set_meta("net_id", id)
+	body.puppet = Session.is_client()   # v22: see RocketBody.puppet
 	bodies[id] = body
 	next_id = maxi(next_id, id + 1)
 	if Session.is_host() and not body.shattered.is_connected(_shattered):
@@ -1069,6 +1070,7 @@ func _apply_split(old_id: int, cuts: Array, made: Array, t: float) -> void:
 	for body: RocketBody in fresh:
 		if not body.has_meta("net_id"):
 			body.freeze = true            # never simulate a copy, even an unmatched one
+			body.puppet = true
 
 
 # ---------------------------------------------------------------- outside poses
