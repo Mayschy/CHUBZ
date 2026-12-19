@@ -18,6 +18,18 @@ var aim_left: float = 0.0
 var aim_from: Vector2 = Vector2.ZERO
 var aim_to: Vector2 = Vector2.ZERO
 var orderer: int = 0              # online host: peer whose order is pending (0 = local)
+# v20 station: the Contracts tab (scripts/contracts.gd)
+var tab: String = "parts"
+var tabs: Dictionary = {}         # "parts" / "contracts" -> tab Button
+var grid: GridContainer
+var board: PanelContainer
+var board_title: Label
+var board_goal: Label
+var board_brief: Label
+var board_status: Label
+var accept_button: Button
+var decline_button: Button
+var board_revision: int = -1
 
 func _ready() -> void:
 	var desk := preload("res://assets/models/dispatch.glb").instantiate()
@@ -113,8 +125,8 @@ func open() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if not ui.get_child_count():
 		build_catalog()
-	status.text = "Select a part to deliver it through the chute."
 	ui.visible = true
+	show_tab(tab)
 
 func hide_ui() -> void:
 	ui.visible = false
@@ -122,6 +134,10 @@ func hide_ui() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and event.relative.length_squared()>0:
 		aim_left = 0
+
+func _process(_dt: float) -> void:
+	if ui.visible and board and board.visible and board_revision != Contracts.revision:
+		refresh_board()
 
 func _physics_process(dt: float) -> void:
 	if aim_left>0 and hall.player.active:
@@ -247,7 +263,8 @@ func build_catalog() -> void:
 	SetDressing.label(header,"02   /   SUPPLY",25).modulate = Color("#ffb75a")
 	SetDressing.label(header,"Parts counter",40).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	SetDressing.button(header,"   Close   [ Esc ]   ",close_requested.emit)
-	var grid := GridContainer.new()
+	build_tabs(rows)
+	grid = GridContainer.new()
 	grid.columns = 5 if ITEMS.size() <= 20 else 6
 	grid.add_theme_constant_override("h_separation",15)
 	grid.add_theme_constant_override("v_separation",15)
@@ -286,7 +303,158 @@ func build_catalog() -> void:
 		mass.position = Vector2(0,157)
 		mass.size.x = 260
 		card.add_child(mass)
+	build_board(rows)
 	status = Label.new()
 	rows.add_child(status)
 	status.add_theme_font_size_override("font_size",23)
 	status.modulate = SetDressing.PROMPT
+
+
+# ---------------------------------------------------------------- v20 station: contracts
+
+## Parts | Contracts switch under the header (tools/check_orders.gd tells the
+## part cards from these buttons by their icons).
+func build_tabs(rows: VBoxContainer) -> void:
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation",10)
+	rows.add_child(bar)
+	for pair in [["parts","   Parts   "],["contracts","   Contracts   "]]:
+		var button := Button.new()
+		button.text = pair[1]
+		button.toggle_mode = true
+		button.add_theme_font_size_override("font_size",22)
+		button.add_theme_stylebox_override("normal",surface("#10293a","#2c4b57"))
+		button.add_theme_stylebox_override("hover",surface("#1b4050","#78e6d6"))
+		button.add_theme_stylebox_override("pressed",surface("#127e79","#a7ffeb"))
+		button.pressed.connect(show_tab.bind(pair[0]))
+		bar.add_child(button)
+		tabs[pair[0]] = button
+	var hint := Label.new()
+	hint.add_theme_font_size_override("font_size",18)
+	hint.modulate = Color("#97d4d7")
+	hint.text = "     New: delivery contracts"
+	bar.add_child(hint)
+
+func show_tab(name: String) -> void:
+	tab = name if name in ["parts","contracts"] else "parts"
+	if not grid:
+		return
+	grid.visible = tab=="parts"
+	board.visible = tab=="contracts"
+	for key in tabs:
+		tabs[key].set_pressed_no_signal(key==tab)
+	if tab=="parts":
+		status.text = "Select a part to deliver it through the chute."
+	else:
+		refresh_board()
+
+func build_board(rows: VBoxContainer) -> void:
+	board = PanelContainer.new()
+	var skin := surface("#173543","#2c4b57")
+	skin.content_margin_left = 34
+	skin.content_margin_right = 34
+	skin.content_margin_top = 24
+	skin.content_margin_bottom = 26
+	board.add_theme_stylebox_override("panel",skin)
+	board.custom_minimum_size = Vector2(1100,560)
+	board.visible = false
+	rows.add_child(board)
+	var lines := VBoxContainer.new()
+	lines.add_theme_constant_override("separation",14)
+	board.add_child(lines)
+	var small := Label.new()
+	small.text = "CONTRACT BOARD   /   1 OPEN"
+	small.add_theme_font_size_override("font_size",18)
+	small.modulate = Color("#ffb75a")
+	lines.add_child(small)
+	board_title = Label.new()
+	board_title.add_theme_font_size_override("font_size",44)
+	lines.add_child(board_title)
+	board_goal = Label.new()
+	board_goal.add_theme_font_size_override("font_size",25)
+	board_goal.modulate = SetDressing.PROMPT
+	lines.add_child(board_goal)
+	board_brief = Label.new()
+	board_brief.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	board_brief.custom_minimum_size = Vector2(1030,0)
+	board_brief.add_theme_font_size_override("font_size",22)
+	board_brief.modulate = Color("#cfe6e4")
+	lines.add_child(board_brief)
+	var terms := Label.new()
+	terms.text = "Crates: take them from the cargo corner, load them into a G-01 Cargo Bay.\nDone when both crates stand on the ground at the station.   Fuel at the station is free.\nReward: eternal gratitude (payment department still under construction)."
+	terms.add_theme_font_size_override("font_size",19)
+	terms.modulate = Color("#97d4d7")
+	lines.add_child(terms)
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lines.add_child(spacer)
+	board_status = Label.new()
+	board_status.add_theme_font_size_override("font_size",24)
+	lines.add_child(board_status)
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation",16)
+	lines.add_child(buttons)
+	accept_button = Button.new()
+	accept_button.custom_minimum_size = Vector2(260,52)
+	accept_button.add_theme_font_size_override("font_size",24)
+	accept_button.add_theme_stylebox_override("normal",surface("#127e79","#a7ffeb"))
+	accept_button.add_theme_stylebox_override("hover",surface("#19a39c","#d9fff6"))
+	accept_button.add_theme_stylebox_override("disabled",surface("#1b3440","#2c4b57"))
+	accept_button.pressed.connect(accept_contract)
+	buttons.add_child(accept_button)
+	decline_button = Button.new()
+	decline_button.custom_minimum_size = Vector2(260,52)
+	decline_button.add_theme_font_size_override("font_size",24)
+	decline_button.add_theme_stylebox_override("normal",surface("#3a2320","#a0573c"))
+	decline_button.add_theme_stylebox_override("hover",surface("#57302a","#ffb08a"))
+	decline_button.add_theme_stylebox_override("disabled",surface("#1b3440","#2c4b57"))
+	decline_button.pressed.connect(decline_contract)
+	buttons.add_child(decline_button)
+
+## The only contract so far: Contracts.LIST[0].
+func offered() -> Dictionary:
+	return Contracts.LIST[0]
+
+func refresh_board() -> void:
+	board_revision = Contracts.revision
+	var c := offered()
+	var mine: bool = Contracts.current().get("id",&"")==c.id
+	var state := Contracts.status() if mine else Contracts.IDLE
+	var done := Contracts.times_done(c.id)
+	board_title.text = "%s   ·   %s" % [c.title,c.client]
+	board_goal.text = c.goal
+	board_brief.text = c.brief
+	var guest := Session.is_client()
+	match state:
+		Contracts.ACTIVE:
+			board_status.text = "ACCEPTED  ·  crates to Kettle Flats, then set them down on the pad"
+			board_status.modulate = SetDressing.READY
+		Contracts.COMPLETE:
+			board_status.text = "DELIVERED  ·  the station says thanks. Take it again?"
+			board_status.modulate = SetDressing.HATCH_OPEN
+		_:
+			board_status.text = "OPEN  ·  nobody has taken it yet"
+			board_status.modulate = Color("#cfe6e4")
+	if done>0:
+		board_status.text += "     (done %d×)" % done
+	accept_button.text = "Accepted" if state==Contracts.ACTIVE else ("Accept again" if state==Contracts.COMPLETE else "Accept")
+	decline_button.text = "Drop contract" if state!=Contracts.IDLE else "Decline"
+	accept_button.disabled = guest or state==Contracts.ACTIVE
+	decline_button.disabled = guest or state==Contracts.IDLE
+	status.text = "The host picks the contract. You see it here and in flight." if guest else "Accept a contract, then fly it. The goal shows at the top of the flight screen."
+
+func accept_contract() -> void:
+	var refusal := Contracts.accept(offered().id)
+	if refusal!="":
+		status.text = refusal
+		return
+	refresh_board()
+	notice_requested.emit("Contract accepted   /   %s" % offered().goal,SetDressing.SIGN_TEXT)
+
+func decline_contract() -> void:
+	var refusal := Contracts.decline()
+	if refusal!="":
+		status.text = refusal
+		return
+	refresh_board()
+	status.text = "Contract dropped. Kettle Flats will survive. Probably."
