@@ -411,6 +411,14 @@ func _desert(x: float, y: float, z: float, t: float, b: float, shelf: float) -> 
 		var s2 := (x*wind2.x+y*wind2.y+z*wind2.z)/210.0+.9*warp
 		var f2 := s2-floorf(s2)
 		var ripple := smoothstep(0.0,.7,f2) if f2<.7 else 1.0-smoothstep(.7,1.0,f2)
+		# Secondary slip faces break up the long ridges beyond station approaches.
+		var dune_gain := 1.0
+		for station in station_dirs:
+			var dot_m := x*station.x+y*station.y+z*station.z
+			dune_gain = minf(dune_gain,smoothstep(0.0,1.0,(RADIUS*cos(LOCK/RADIUS)-dot_m)/750.0))
+		var short_wave := fposmod((x*wind.x+y*wind.y+z*wind.z)/94.0+warp*2.7,1.0)
+		var short_crest := smoothstep(0,.72,short_wave)*(1.0-smoothstep(.72,1.0,short_wave))
+		e += erg*dune_gain*(13.0*crest+4.4*short_crest)
 		e += erg*(44.0*crest*(.62+.38*warp)+7.0*ripple*crest)
 	# Clay pans (takyr) where wetter regions would have lakes: dead flat.
 	var pan := smoothstep(-.14,-.42,b)*(1.0-smoothstep(.22,.5,t))

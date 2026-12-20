@@ -17,7 +17,7 @@ const DECOR := ["spruce","fir","spruce_snow","broadleaf","birch","dead","pine","
 const GRASS := ["grass","flowers"]
 const LEGACY := ["trunk","cone","crown","shrub","rock"]   # pre-v22 kinds, for the placement trace
 ## Share of the 13 candidates per cell kept, by Terrain.Biome.
-const DENSITY := [1.0,.55,.55,.85]
+const DENSITY := [1.0,.55,.86,.85]
 const GRASS_CELL := 18.0        # grass window step, a multiple of BASE
 const GRASS_SPAN := 3           # grass cells on each side of the camera (>= 54 m reach)
 const GRASS_AGL := 140.0
@@ -33,6 +33,7 @@ var site: Node
 var world: World   # flight world.gd instance: origin and datum
 var shaper := Terrain.new()   # owned by the worker thread
 var levels: Array[MeshInstance3D] = []
+var ground := ShaderMaterial.new()
 var water: MeshInstance3D
 var scatter: Dictionary = {}
 var anchor: PackedFloat64Array = PackedFloat64Array([0.0,R,0.0])
@@ -65,16 +66,15 @@ func _init() -> void:
 
 func _ready() -> void:
 	physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
-	var ground := StandardMaterial3D.new()
-	ground.vertex_color_use_as_albedo = true
-	ground.vertex_color_is_srgb = true
-	ground.roughness = .94
-	ground.metallic = 0
-	ground.metallic_specular = .28
-	if site and site.has_method("finish_surface"):
-		site.finish_surface(ground)
-		ground.metallic = 0
-		ground.uv1_scale = Vector3.ONE*.11
+	ground.shader = preload("res://scripts/flight/soil.gdshader")
+	var grit := NoiseTexture2D.new()
+	grit.seamless = true
+	var noise := FastNoiseLite.new()
+	noise.frequency = .054
+	noise.fractal_octaves = 5
+	noise.seed = 275
+	grit.noise = noise
+	ground.set_shader_parameter("grit",grit)
 	for k in LEVELS:
 		var mesh := MeshInstance3D.new()
 		mesh.material_override = ground
@@ -131,6 +131,8 @@ func follow(eye: Vector3) -> void:
 		_apply(job)
 	_place()
 	var p := world.planet(eye)
+	var biome := Terrain.main().biome_weights(p[0],p[1],p[2])
+	ground.set_shader_parameter("biome",biome)
 	var height := world.altitude(eye)
 	# Blend the coarse outer rings into the baked globe during ascent.
 	visible = height<HIDE_ABOVE
@@ -511,19 +513,19 @@ func _wild_cell(a: PackedFloat64Array, f: Basis, ci: int, cj: int, rng: RandomNu
 					kind = "spruce_snow"
 					shape = Vector3(1,look.randf_range(.9,1.15),1)*size*1.15
 			Terrain.Biome.DESERT:
-				if steep>.42 or pick<.14:
+				if steep>.42 or pick<.36:
 					kind = "rock_sand"
 					shape = Vector3(look.randf_range(.8,2.2),look.randf_range(.5,1.3),look.randf_range(.8,2.0))*size
 					lift = .12*size
-				elif pick<.24:
+				elif pick<.44:
 					kind = "hoodoo"
 					shape = Vector3.ONE*size*look.randf_range(.8,1.6)
 					lean = .02
-				elif pick<.48:
+				elif pick<.63:
 					kind = "cactus"
 					shape = Vector3(1,look.randf_range(.85,1.3),1)*size
 					lean = .1
-				elif pick<.68:
+				elif pick<.78:
 					kind = "cactus_barrel"
 				else:
 					kind = "tumbleweed"
@@ -564,6 +566,15 @@ func _wild_cell(a: PackedFloat64Array, f: Basis, ci: int, cj: int, rng: RandomNu
 					shape = Vector3(1,look.randf_range(.92,1.1),1)*size
 					lift = -.12
 		_push(buffers[kind],spin*_lean(look,lean)*Basis.from_scale(shape),at+up*lift,_tint(tone,look,.07))
+		if kind=="rock_sand" and steep<.18:
+			# Loose chips beside sandstone blocks. Follow the local slope.
+			for k in 3:
+				var angle := turn+k*2.35
+				var offset := Vector2(cos(angle),sin(angle))*(.8+.46*k)*size
+				var rise := ((east[3]-e)*offset.x+(north[3]-e)*offset.y)/3.0
+				var place := at+f.x*offset.x+f.z*offset.y+up*rise
+				var chip := spin.rotated(up,angle).scaled_local(shape*(.32-.075*k))
+				_push(buffers[kind],chip,place,_tint(tone,look,.09))
 
 
 ## v22 flora: grass patches and flower spots in a small window around the
@@ -671,6 +682,9 @@ func _apply(order: Dictionary) -> void:
 		return
 	var out: Dictionary = order.result
 	anchor = order.anchor
+	# Texture coordinates follow the planet through floating-origin shifts.
+	var offset := Vector3(fposmod(anchor[0],256),fposmod(anchor[1],256),fposmod(anchor[2],256))
+	ground.set_shader_parameter("tile_offset",offset)
 	frame = order.frame
 	if order.full:
 		centers.clear()
