@@ -133,11 +133,13 @@ func host_run() -> void:
 	await until(func(): return net.ready_peers.has(a) and net.ready_peers.has(b), 30)
 	var report = await ask(a, "report")
 	for i in 30:
-		if report is Dictionary and report.has_layout and report.states > 0 and report.names.size() == 2:
+		if not report is Dictionary or (report.has_layout and report.states > 0 and report.names.size() == 2):
 			break
 		await seconds(.1)
 		report = await ask(a, "report")
 	check(report is Dictionary and report.has_layout and report.states > 0, "Alfa got layout and state")
+	if not report is Dictionary or not report.has_layout:
+		return finish()
 	check(report is Dictionary and report.names.has("Hosty") and report.names.has("Bravo") and not report.names.has("Alfa"), "Alfa sees name signs of others only: %s" % str(report.get("names") if report is Dictionary else ""))
 
 	# --- positions: the host walks, a client walks
