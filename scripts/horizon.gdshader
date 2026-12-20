@@ -37,7 +37,28 @@ vec3 globe(vec3 n, float light){
 		ground = ground*vec3(.83,.88,.92)+vec3(.018,.035,.055);
 	}
 	float vapor = terrain(n*2.7+vec3(.1,0.,0.))+.23*terrain(n*12.);
-	ground = mix(ground,vec3(.82),smoothstep(.70,.97,vapor)*.38*smoothstep(.04,.48,space));
+	float density = .78*smoothstep(.64,.93,vapor);
+	float altitude = smoothstep(.04,.48,space);
+	vec3 mist = mix(vec3(.48,.56,.67),vec3(.96,.97,1.),smoothstep(.61,.9,vapor));
+	// North is +Z. Wind the weather texture around a clear eye over the ice.
+	if(n.z>.91 && altitude>0.){
+		vec2 p = n.xy/.39;
+		float r = length(p);
+		float gust = textureLod(weather,p*.6+.3,0.).r-.5;
+		float twist = 5.45*log(1.+3.*r)+.18*gust-TIME*TAU/180.;
+		vec2 q = mat2(vec2(cos(twist),sin(twist)),vec2(-sin(twist),cos(twist)))*p;
+		float streak = textureLod(weather,q*.32+.5,0.).r;
+		float fine = textureLod(weather,q*.85+p*.85+.3,0.).r;
+		float eye = smoothstep(.052,.098,r+.025*(fine-.5));
+		float bands = smoothstep(.34,.72,streak+.49*(fine-.5)+.18*(1.-r));
+		float core = 1.-smoothstep(.12,.32,r);
+		float storm = 1.-smoothstep(.55,1.,r);
+		float wall = max(core,bands)*eye;
+		ground *= 1.-altitude*storm*(.52-.26*wall);
+		density = mix(density,wall,storm);
+		mist = mix(mist,mix(vec3(.36,.44,.55),vec3(1.),clamp(.49*wall+.80*fine,0.,1.)),storm);
+	}
+	ground = mix(ground,mist,density*altitude);
 	return ground*(.019+1.18*light);
 }
 
