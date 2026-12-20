@@ -43,7 +43,7 @@ func update(peer: int, planet: PackedFloat64Array, yaw: float, look: float, emot
 		a.offset = 0.0
 	if outside and not a.outside:
 		a.history.clear()            # appear at the new spot instead of gliding there
-		a.last = PackedFloat64Array()
+		a.offset = now() - stamp if stamp >= 0.0 else 0.0
 	a.outside = outside
 	a.emotion = emotion
 	if not outside:
@@ -109,7 +109,7 @@ func _make(peer: int) -> Dictionary:
 	tag.position.y = 2.3
 	chubz.add_child(tag)
 	var a := {"frame": frame, "body": chubz, "tag": tag, "history": [], "outside": false,
-		"emotion": 0, "offset": INF, "last": PackedFloat64Array(), "speed": Vector3.ZERO}
+		"emotion": 0, "offset": INF, "speed": Vector3.ZERO}
 	avatars[peer] = a
 	return a
 
@@ -135,15 +135,14 @@ func _process(delta: float) -> void:
 		chubz.rotation = Vector3(0,lerp_angle(s[2],e[2],w),0)
 		chubz.look_x = lerpf(s[3],e[3],w)
 		chubz.head.rotation.x = chubz.look_x
-		# Walk animation speed from planet-space motion (immune to origin shifts).
-		var last: PackedFloat64Array = a.last
+		# The slope of the current pair is in sender seconds. Render delta can
+		# differ (warp, hitches) and tiny steps at a remote origin lose precision.
 		var speed := Vector3.ZERO
-		if last.size()==3 and delta>0:
-			speed = (pos-world.local(last))/delta
+		if e[0] > s[0]:
+			speed = Vector3(e[1][0]-s[1][0], e[1][1]-s[1][1], e[1][2]-s[1][2]) / (e[0]-s[0])
 			if speed.length()>60: speed = Vector3.ZERO      # a teleport, not a walk
 		a.speed = a.speed.lerp(speed,1.0-exp(-12.0*delta))
 		chubz.velocity = a.speed
-		a.last = planet
 		chubz.swimming = Terrain.SEA-world.altitude(pos)>Avatar.FLOAT_DEPTH-.04
 		if a.emotion>0:
 			chubz.emotion = a.emotion

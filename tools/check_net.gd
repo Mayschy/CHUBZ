@@ -112,7 +112,31 @@ func host_run() -> void:
 	var net = hall().net
 	await until(func(): return net.avatars.size() == 2, 10)
 	check(net.avatars.size() == 2, "Host sees two remote Chubz")
+	if not net.avatars.has(a) or not net.avatars.has(b):
+		return finish()
+	# Two guests stand within reach. The idle peer used to overwrite Q/E.
+	var guests: Array = net.avatars.keys()
+	var saved := {}
+	for peer in guests:
+		saved[peer] = net.avatars[peer].position
+		net.avatars[peer].position = hall().PANEL
+		net.receive_input(peer, Vector2.RIGHT, true, true, 0, 0, float(peer == guests[0]))
+	net._host_step(0.0)
+	check(hall().crane_input == 1.0, "An idle guest at the panel does not cancel the other guest's crane input")
+	for peer in guests:
+		net.inputs[peer].time -= 1.0
+	net._host_step(0.0)
+	check(hall().crane_input == 0.0 and net.avatars[a].forced_move == Vector2.ZERO and not net.avatars[a].forced_jump,
+		"Lost guest input expires for movement, jump and crane")
+	for peer in guests:
+		net.avatars[peer].position = saved[peer]
+	await until(func(): return net.ready_peers.has(a) and net.ready_peers.has(b), 30)
 	var report = await ask(a, "report")
+	for i in 30:
+		if report is Dictionary and report.has_layout and report.states > 0 and report.names.size() == 2:
+			break
+		await seconds(.1)
+		report = await ask(a, "report")
 	check(report is Dictionary and report.has_layout and report.states > 0, "Alfa got layout and state")
 	check(report is Dictionary and report.names.has("Hosty") and report.names.has("Bravo") and not report.names.has("Alfa"), "Alfa sees name signs of others only: %s" % str(report.get("names") if report is Dictionary else ""))
 
@@ -223,10 +247,12 @@ func host_run() -> void:
 			await seconds(.1)
 		check(report is Dictionary and report.holding == fin_id and not report.visible,
 			"Alfa knows it holds the fin; no ghost far from the rocket (%s)" % str(report.get("label") if report is Dictionary else report))
-		# Walk it up to the tank: stand in front of the rocket and look up at its side.
-		net.avatars[a].global_position = Vector3(0, .2, 5.2)
+		# Lift the fin clear of the neighbouring pallet before crossing the
+		# hall. Pulling it diagonally through the rack can pin it behind stock.
 		await ask(a, "face", [0.0, .9])
 		net.holds[a].distance = 4.0
+		await seconds(.8)
+		net.avatars[a].global_position = Vector3(0, .2, 5.2)
 		var near := await until(func(): return not hall().assembly.best_snap(fin).is_empty(), 4)
 		await seconds(.5)
 		check(near, "Host: the fin is near a free socket (%s)" % str(fin.global_position))

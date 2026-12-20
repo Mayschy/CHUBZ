@@ -326,12 +326,13 @@ func _peer_connected(peer: int) -> void:
 		_hello_deadline[peer] = Time.get_ticks_msec() + int(HELLO_SECONDS * 1000)
 
 
-## ENet waits up to 30 s for a silent peer; a crashed game should be noticed in seconds.
+## Three simultaneous scene loads can block polling for >6 s on Windows.
+## Keep a bounded timeout below ENet's default 30 s, with room for a cold load.
 func _short_timeout(peer: int) -> void:
 	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
 	# A client only has a direct ENet link to the host (peer 1).
 	if enet and (is_host() or peer == 1) and enet.get_peer(peer):
-		enet.get_peer(peer).set_timeout(32, 3000, 6000)
+		enet.get_peer(peer).set_timeout(32, 10000, 20000)
 
 
 func _peer_disconnected(peer: int) -> void:

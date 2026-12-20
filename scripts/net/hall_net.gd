@@ -7,6 +7,7 @@ const Avatar := preload("res://scripts/hall_player.gd")
 const RemoteGrip := preload("res://scripts/net/remote_grip.gd")
 const STATE_HZ := 20.0
 const INPUT_HZ := 30.0
+const INPUT_TIMEOUT := .35
 const DELAY := .1                 # client shows host state this far in the past
 const FULL_EVERY := 1.0           # full part list (spawn / free / turn / flip)
 const LAYOUT_EVERY := .25
@@ -36,6 +37,7 @@ var clock: float = 0.0            # host: seconds since this hangar opened
 # client side
 var history: Dictionary = {}      # key -> [[t, values...], ...]
 var offset: float = INF           # local clock minus host clock
+var shown: float = -INF           # host physics time being drawn
 var have_layout: bool = false
 var my_grip: RemoteGrip
 var holding: int = -1
@@ -51,6 +53,8 @@ var order_reply: String = ""      # client: last answer from the host ("" = acce
 
 func _ready() -> void:
 	name = "HallNet"
+	# Snapshot players after they have all moved, including late joiners.
+	process_physics_priority = 100
 	kinds = Workshop.CATALOG.keys()
 	Session.roster_changed.connect(_roster)
 	if Session.is_client():
@@ -144,6 +148,7 @@ func _drop_avatar(peer: int) -> void:
 		body.grip.queue_free()
 		body.queue_free()
 	avatars.erase(peer)
+	history.erase("p%d" % peer)
 	tags.erase(peer)
 	inputs.erase(peer)
 
@@ -154,13 +159,20 @@ func _drop_avatar(peer: int) -> void:
 func _physics_process(delta: float) -> void:
 	if Session.is_host():
 		_host_step(delta)
+		# Timestamp physics poses by tick. Render frames can skip ticks or
+		# include several; frame timestamps made even a straight walk lurch.
+		clock += delta
+		state_timer += delta
+		full_timer += delta
+		if state_timer >= 1.0 / STATE_HZ:
+			state_timer = fmod(state_timer, 1.0 / STATE_HZ)
+			_send_state()
 
 
 func _process(delta: float) -> void:
 	if not Session.online():
 		return
 	if Session.is_host():
-		clock += delta
 		layout_timer += delta
 		if layout_timer >= LAYOUT_EVERY:
 			layout_timer = 0
@@ -168,11 +180,6 @@ func _process(delta: float) -> void:
 			if text != layout_text:
 				layout_text = text
 				_to_ready("layout", [text], text.length())
-		state_timer += delta
-		full_timer += delta
-		if state_timer >= 1.0 / STATE_HZ:
-			state_timer = fmod(state_timer, 1.0 / STATE_HZ)
-			_send_state()
 	else:
 		input_timer += delta
 		if input_timer >= 1.0 / INPUT_HZ:
@@ -192,6 +199,11 @@ func _host_step(delta: float) -> void:
 	for peer in avatars:
 		var body: CharacterBody3D = avatars[peer]
 		var input: Dictionary = inputs[peer]
+		if clock - input.get("time", 0.0) > INPUT_TIMEOUT:
+			input.dir = Vector2.ZERO
+			input.jump = false
+			input.run = false
+			input.lift = 0.0
 		body.forced_move = input.dir
 		body.forced_run = input.run
 		body.forced_jump = input.jump
@@ -205,11 +217,11 @@ func _host_step(delta: float) -> void:
 		var lift: float = inputs[peer].lift
 		var at: Vector3 = avatars[peer].position
 		if Vector2(at.x - hall.PANEL.x, at.z - hall.PANEL.z).length() < 3.5:
-			crane = lift
+			crane += lift
 		elif hall.gantry.carries(at + Vector3(0,.05,0)):
-			stair = lift
-	hall.crane_input = crane
-	hall.gantry_input = stair
+			stair += lift
+	hall.crane_input = clampf(crane, -1, 1)
+	hall.gantry_input = clampf(stair, -1, 1)
 	# Ride the deck like the local player does.
 	if deck >= 0 and hall.gantry.height != deck:
 		for peer in avatars:
@@ -418,7 +430,7 @@ func state_big(ints: PackedInt32Array, floats: PackedFloat32Array) -> void:
 func receive_input(peer: int, dir: Vector2, run: bool, jump: bool, yaw: float, look: float, lift: float) -> void:
 	if not Session.is_host() or not inputs.has(peer):
 		return
-	inputs[peer] = {"dir": dir.limit_length(1.0), "run": run, "jump": jump, "yaw": yaw,
+	inputs[peer] = {"time": clock, "dir": dir.limit_length(1.0), "run": run, "jump": jump, "yaw": yaw,
 		"look": clampf(look, -1.45, 1.45), "lift": clampf(lift, -1, 1)}
 
 
@@ -651,9 +663,16 @@ func _client_frame(delta: float) -> void:
 	if offset == INF:
 		return
 	offset += delta * .01           # creep back if one early packet set it too low
-	var t := now() - offset - DELAY
+	# Don't move the eye by a packet's arrival-time error in a single frame.
+	# Keep normal playback monotonic and catch up slowly after clock drift.
+	var target := now() - offset - DELAY
+	shown += delta
+	if absf(target - shown) > .5:
+		shown = target
+	else:
+		shown += clampf((target - shown) * (1.0 - exp(-3.0 * delta)), -delta * .1, delta * .1)
 	for key in history.keys():
-		var pair := _around(key, t)
+		var pair := _around(key, shown)
 		if pair.is_empty():
 			continue
 		var a: Array = pair[0]

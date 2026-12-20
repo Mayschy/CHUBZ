@@ -27,6 +27,7 @@ var mood_time: float = 0.0
 var phase: float = 0.0
 var head := Node3D.new()
 var camera := Camera3D.new()
+var last_step := Vector3.ZERO
 var active: bool = true
 var grip: Grip
 var hall_mode: bool = true
@@ -153,6 +154,10 @@ func _process(dt: float) -> void:
 	suit.position.y = bounce+.105*joy+.016*giggle
 	suit.rotation.z = .085*sin(phase)*step+.05*giggle+.085*float(emotion==2)
 	head.position.y = EYE+bounce*.32
+	# The hall disables engine interpolation. Blend only local translation,
+	# leaving the mouse, animation and already smoothed network puppets alone.
+	if hall_mode and not puppet and not remote and get_tree().physics_interpolation:
+		camera.position = head.global_basis.inverse() * last_step * (Engine.get_physics_interpolation_fraction() - 1.0)
 	for i in 2:
 		var side := i*2-1
 		var stride := side*sin(phase)*step
@@ -255,7 +260,8 @@ func reachable_ladder() -> Node3D:
 		if not rail.is_inside_tree() or not rail.is_visible_in_tree(): continue
 		var point: Vector3 = rail.to_local(torso)
 		# v0.0.21: 1.05 (was .92) bridges a short gap between ladder runs (Hopper adapter).
-		if point.x<0 or point.x>.62 or absf(point.z)>.34 or absf(point.y)>1.05: continue
+		# Keep hold across the recessed rungs of an adapter.
+		if point.x<0 or point.x>(.82 if climbing else .62) or absf(point.z)>.34 or absf(point.y)>1.05: continue
 		if global_basis.z.normalized().dot(rail.global_basis.x.normalized())>.35:
 			return rail
 	return null
@@ -270,9 +276,14 @@ func level_basis() -> Basis:
 
 
 func slide(level: Basis) -> void:
+	# A level walk on a tilted planet frame can round to a tiny upward
+	# velocity in world space. Keep the floor contact unless actually jumping.
+	var stick := lake_world and is_on_floor() and velocity.y <= 0.0 and not climbing and not swimming
 	velocity = level*velocity
 	up_direction = level.y
 	move_and_slide()
+	if stick and not is_on_floor():
+		apply_floor_snap()
 	velocity = level.transposed()*velocity
 
 
@@ -282,7 +293,11 @@ func _physics_process(delta: float) -> void:
 	var level := level_basis()
 	velocity = level.transposed()*velocity
 	if jetpack: jetpack.step(delta)   # v18 jetpack: thrust before walk, jump and gravity
+	var before := global_position
 	_move(delta,level)
+	last_step = global_position - before
+	if last_step.length_squared() > 1.0:
+		last_step = Vector3.ZERO   # respawn
 	velocity = level*velocity
 
 

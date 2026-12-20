@@ -78,7 +78,6 @@ func run():
 	avatars.flight = f
 	f.add_child(avatars)
 	var world = f.world
-	var t0: float = avatars.now()
 	var base := Vector3(6,0,3)
 	var speed := 2.0
 	avatars.update(22,world.planet(base),.4,.1,3,true)
@@ -99,9 +98,16 @@ func run():
 	var prev := INF
 	var lag_error := 0.0
 	var start: float = avatars.now()
+	# Loading the puppet and its suit can take longer than the jitter buffer.
+	var t0 := start
+	var next_sample := start
 	while avatars.now()-start<1.2:
 		var t: float = avatars.now()-t0
-		avatars.update(22,world.planet(base+Vector3(speed*t,0,0)-Vector3(world.origin)),.4,.1,3,true)
+		# Match FlightNet's 20 Hz. In --fixed-fps headless mode hundreds of
+		# frames can otherwise evict the entire 100 ms interpolation window.
+		if avatars.now() >= next_sample:
+			avatars.update(22,world.planet(base+Vector3(speed*t,0,0)-Vector3(world.origin)),.4,.1,3,true)
+			next_sample += .05
 		if not shifted and avatars.now()-start>.6:
 			world.origin += Vector3i(3000,0,-2000)
 			shifted = true

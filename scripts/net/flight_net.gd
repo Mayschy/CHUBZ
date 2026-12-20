@@ -893,7 +893,7 @@ func _rebuild(list: Array) -> void:
 
 
 func _client_tick(delta: float) -> void:
-	if offset == INF:
+	if offset == INF and not is_finite(shown):
 		for item in events:
 			_apply_event(item[1], item[2], item[0])
 		events.clear()
@@ -908,11 +908,14 @@ func _client_tick(delta: float) -> void:
 	# warp, so in game seconds the cushion grows with the warp (0.4 s at x4).
 	# A warp change moves this target by up to 0.3 s: glide there, snap only
 	# after a real hitch.
-	var wall := game_clock - offset - DELAY * maxf(1.0, Engine.time_scale)
+	# After a warp vote the offset is temporarily unknown. Keep playing the
+	# buffered ticks instead of freezing the cabin until the next datagram.
+	var wall := game_clock - offset - DELAY * maxf(1.0, Engine.time_scale) if offset != INF else shown + delta
 	if not is_finite(shown) or absf(wall - shown) > 1.0:
 		shown = wall
 	else:
-		shown += delta + (wall - shown) * .02   # v22: gentler, packet jitter bent the path
+		shown += delta
+		shown += clampf((wall - shown) * .02, -delta * .25, delta * .25)
 	while not events.is_empty() and events[0][0] <= shown:
 		var item: Array = events.pop_front()
 		_apply_event(item[1], item[2], item[0])
@@ -934,7 +937,13 @@ func _client_tick(delta: float) -> void:
 		var a: Array = pair[0]
 		var b: Array = pair[1]
 		var w: float = pair[2]
-		body.global_transform = Transform3D(Basis(a[2].slerp(b[2], w)), flight.world.local(mix(a[1], b[1], w)))
+		var pos := flight.world.local(mix(a[1], b[1], w))
+		# A brief network gap used to hold the guest's window still, then
+		# jump the whole missing distance. Coast only a couple of packets,
+		# never through touchdown, a wreck or a new body's initial sync.
+		if shown > b[0] and not b[4].is_empty() and (b[4].flags & 6) == 0:
+			pos += b[3] * minf(shown - b[0], 2.0 / STATE_HZ)
+		body.global_transform = Transform3D(Basis(a[2].slerp(b[2], w)), pos)
 		var data: Dictionary = (a if w < .5 else b)[4]
 		if data.is_empty():
 			data = a[4] if not a[4].is_empty() else b[4]
