@@ -406,7 +406,9 @@ func p95(values: Array) -> float:
 func host_run() -> void:
 	session.nick = "Hosty"
 	var pods := players_wanted-1 if passenger_part() else 0
-	if passenger_part():
+	if players_wanted==3 and "--eva" in OS.get_cmdline_user_args():
+		check(workshop.decode(FileAccess.get_file_as_string("res://data/polar.json")) and workshop.valid(),"Polar Express with a shared lounge")
+	elif passenger_part():
 		design(pods)
 		check(workshop.valid(), "Layout engine/tank/%d crew pod(s)/capsule is valid" % pods)
 	else:
@@ -463,7 +465,7 @@ func host_run() -> void:
 		await host_leaves(clients, "clients not in flight")
 		return finish()
 	check(f.get("net") != null, "Host flight has FlightSession.net")
-	# Optional two-process orbital EVA scenario.
+	# Optional two- or three-process orbital EVA scenario.
 	if "--eva" in OS.get_cmdline_user_args():
 		var r = f.rocket
 		f.launched = true
@@ -474,29 +476,52 @@ func host_run() -> void:
 		r.reset_physics_interpolation()
 		await seconds(2.)
 		check(not f.boarding.can_exit(),"Pilot stays inside")
-		print("Guest hatch ",await ask(a,"eva_status"))
-		await ask(a,"hold",[KEY_F,.88])
+		var reserved := {}
+		for peer in clients:
+			reserved[peer] = f.net.my_seat_of(peer)
+		if clients.size()==2:
+			check((reserved[a] ^ reserved[clients[1]])==(1<<32),"Opposite seats of one lounge")
+		# Dispatch both holds in one frame, without waiting for either reply.
+		for peer in clients:
+			probe.rpc_id(peer,"run","hold",[KEY_F,.88])
 		await seconds(2.)
-		check(f.eva_busy() and f.net.eva_crew.has(a),"Host locks vehicle for guest EVA")
+		check(f.eva_busy() and f.net.eva_crew==reserved,"Both seats reserved during EVA")
 		var before: int = f.stage
 		f._ignite()
 		check(f.stage==before,"Stage inhibited")
-		await ask(a,"tap",[KEY_E])
+		for peer in clients:
+			var outside = await ask(peer,"eva_status")
+			check(outside[0] and outside[1] and outside[2]==clients.size()-1,"Guest gripping, other tethers visible "+str(outside))
+		await ask_all(clients,"tap",[KEY_E])
 		await seconds(.25)
-		await ask(a,"hold",[KEY_S,1.0])
+		await ask_all(clients,"hold",[KEY_S,1.0])
 		await seconds(2.)
-		var avatar = f.net.avatars.avatars.get(a,{})
-		if check(avatar.has("rail"),"Guest tether on host"):
-			var gap: float = avatar.cable.global_basis.y.length()
-			check(gap>1.0 and gap<=20.01,"Guest drifts in rocket frame %.2f m" % gap)
+		var normals := []
+		for peer in clients:
+			var avatar = f.net.avatars.avatars.get(peer,{})
+			if check(avatar.has("rail"),"Guest tether on host"):
+				normals.append(avatar.rail.basis.z)
+				var gap: float = avatar.cable.global_basis.y.length()
+				check(gap>1.0 and gap<=20.01,"Guest drifts in rocket frame %.2f m" % gap)
+		if normals.size()==2:
+			check(normals[0].dot(normals[1])<-.999,"Independent tethers on opposite sides")
 		key(KEY_R,true)
 		key(KEY_R,false)
 		await seconds(3.)
-		var back = await ask(a,"eva_status")
-		check(back[0] and back[1],"Pilot winch recovers guest")
-		await ask(a,"tap",[KEY_F])
-		await seconds(1.)
-		check(not f.eva_busy() and not (await ask(a,"eva_status"))[0],"Return releases interlock")
+		for peer in clients:
+			var back = await ask(peer,"eva_status")
+			check(back[0] and back[1],"Pilot winch recovers guest")
+		var remaining := clients.size()
+		for peer in clients:
+			await ask(peer,"tap",[KEY_F])
+			await seconds(1.)
+			remaining -= 1
+			var seated = await ask(peer,"eva_status")
+			check(not seated[0] and seated[3]==reserved[peer],"Returned to original seat")
+			check(f.eva_busy()==(remaining>0) and f.net.eva_crew.size()==remaining,"Interlock with %d outside" % remaining)
+			if remaining:
+				var other = await ask(clients[1],"eva_status")
+				check(other[0] and other[1] and other[2]==0,"Second guest remains on rail alone")
 		await host_leaves(clients,"EVA")
 		return finish()
 
@@ -921,7 +946,10 @@ func client_command(command: String, args: Array):
 		"layout":
 			return workshop.encode()
 		"eva_status":
-			return [f.boarding.eva.active,f.boarding.eva.held,f.boarding.exit_state()]
+			var lines := 0
+			for avatar in f.net.avatars.avatars.values():
+				if avatar.has("rail") and avatar.frame.visible and avatar.cable.visible: lines += 1
+			return [f.boarding.eva.active,f.boarding.eva.held,lines,f.boarding.seat_uid]
 		"fstate":
 			return fstate()
 		"tap":
