@@ -12,6 +12,16 @@ extends SceneTree
 const FloraProbe = preload("res://tools/flora_probe.gd")
 const View = preload("res://scripts/flight/terrain_view.gd")
 
+# Godot 4.8 Windows float formatting at millimetre boundaries differs from Linux.
+# Captured independently with terrain and scatter from v0.0.22 (6eeb70d).
+const WINDOWS_SCATTER := {
+	"pad": "428500651d7b8f233ba6ef16c0288a8470e5e294a6abfd2d5c4f32df2da9486e",
+	"pad_6km": "193ddecd4373c7fb31ab780c2be31c00adc6b784de27aa173186030e842a3660",
+	"pad_19km": "5f7dcd41d319ab51c60d9323555f87f45cc4a980236a9309bb3407db8a1ce106",
+	"ring_27km": "1810ca8dfdd137d20b74c10f569765224ad543d51bcf6a45494f89a7ed79f5c0",
+	"fade_31km": "3e5739fc09778831e3dd6c167e928e852f13ee4afe57155ec018788dbd50f870",
+	"kettle": "c5917bc6c3acb7fcd9232a2c5e7da171b0b795f0e99a363ce583cd882b7b35e4",
+}
 var failures := 0
 
 
@@ -66,6 +76,8 @@ func _locked(baseline: Dictionary) -> void:
 		var got := FloraProbe.scatter_rows(spot)
 		var ref: Dictionary = want.get(spot.name,{})
 		var same: bool = ref.has("hash") and got.hash == ref.hash
+		if OS.get_name()=="Windows" and WINDOWS_SCATTER.has(spot.name):
+			same = got.hash==WINDOWS_SCATTER[spot.name] and got.count==ref.count
 		var detail := ""
 		if not same and ref.has("kinds"):
 			for kind in got.kinds:

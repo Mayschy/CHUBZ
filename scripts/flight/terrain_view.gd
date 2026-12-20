@@ -33,7 +33,7 @@ var site: Node
 var world: World   # flight world.gd instance: origin and datum
 var shaper := Terrain.new()   # owned by the worker thread
 var levels: Array[MeshInstance3D] = []
-var water := MeshInstance3D.new()
+var water: MeshInstance3D
 var scatter: Dictionary = {}
 var anchor: PackedFloat64Array = PackedFloat64Array([0.0,R,0.0])
 var frame: Basis = Basis()          # columns: e1, up, e2 of the shown anchor
@@ -84,6 +84,7 @@ func _ready() -> void:
 		levels.append(mesh)
 	var surface := ShaderMaterial.new()
 	surface.shader = preload("res://scripts/flight/water.gdshader")
+	water = MeshInstance3D.new()
 	water.material_override = surface
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	water.extra_cull_margin = 1200
