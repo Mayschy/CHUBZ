@@ -7,7 +7,7 @@ const LEVELS := 11
 const BASE := 6.0             # metres per cell on the finest level
 const R := Terrain.RADIUS
 const REANCHOR := 24000.0
-const HIDE_ABOVE := 70000.0
+const HIDE_ABOVE := 24000.0
 const CELL := 96.0            # scatter cell size
 const SPAN := 5               # scatter cells on each side of the camera
 const SCATTER_AGL := 850.0
@@ -132,7 +132,14 @@ func follow(eye: Vector3) -> void:
 	_place()
 	var p := world.planet(eye)
 	var height := world.altitude(eye)
+	# Blend the coarse outer rings into the baked globe during ascent.
 	visible = height<HIDE_ABOVE
+	var fade := smoothstep(10000.0, HIDE_ABOVE, height)
+	if fade != water.transparency:
+		water.transparency = fade
+		(water.material_override as ShaderMaterial).set_shader_parameter("orbit_fade", fade)
+		for ring in levels:
+			ring.transparency = fade
 	if not visible or task>=0:
 		return
 	var a := anchor

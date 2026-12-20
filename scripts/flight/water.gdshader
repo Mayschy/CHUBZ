@@ -4,6 +4,8 @@ render_mode specular_schlick_ggx;
 uniform vec3 deep : source_color = vec3(.05,.19,.25);
 uniform vec3 shallow : source_color = vec3(.16,.40,.43);
 
+uniform float orbit_fade = 0.;
+
 void fragment() {
 	vec2 p = UV;
 	float t = TIME;
@@ -15,5 +17,5 @@ void fragment() {
 	ALBEDO = mix(shallow,deep,facing);
 	ROUGHNESS = .07;
 	METALLIC = .0;
-	SPECULAR = .62;
+	SPECULAR = .62*(1.-smoothstep(0.,.04,orbit_fade));
 }

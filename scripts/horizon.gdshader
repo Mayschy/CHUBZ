@@ -29,10 +29,16 @@ vec3 globe(vec3 n, float light){
 		vec2 chart = vec2(atan(n.x,n.y)/TAU+.5,.5-asin(clamp(n.z,-1.,1.))/PI);
 		chart.y = clamp(chart.y,.001,.999);
 		ground = textureLod(planet_map,chart,0.).rgb;
+		// Restore local shoreline contrast lost to bilinear filtering.
+		vec3 broad = textureLod(planet_map,chart,1.5).rgb;
+		ground = clamp(ground+.38*(ground-broad),vec3(.0),vec3(1.));
+		float gray = dot(ground,vec3(.2126,.7152,.0722));
+		ground = mix(ground,vec3(gray),.29);
+		ground = ground*vec3(.83,.88,.92)+vec3(.018,.035,.055);
 	}
 	float vapor = terrain(n*2.7+vec3(.1,0.,0.))+.23*terrain(n*12.);
-	ground = mix(ground,vec3(.82),smoothstep(.65,.93,vapor)*smoothstep(1.009,1.04,length(observer)));
-	return ground*(.019+1.42*light);
+	ground = mix(ground,vec3(.82),smoothstep(.70,.97,vapor)*.38*smoothstep(.04,.48,space));
+	return ground*(.019+1.18*light);
 }
 
 void sky() {
@@ -60,8 +66,8 @@ void sky() {
 		if(b<0. && disc>=0.){
 			vec3 n = normalize(observer-d*(b+sqrt(disc)));
 			float light = max(dot(n,solar),0.);
-			float rim = pow(1.-clamp(-dot(n,d),0.,1.),4.);
-			vec3 surface = mix(globe(n,light),vec3(.14,.46,.96)*(.04+light),rim);
+			float rim = pow(1.-clamp(-dot(n,d),0.,1.),3.);
+			vec3 surface = mix(globe(n,light),vec3(.23,.48,.78)*(.04+light),rim);
 			result = mix(surface,horizon,exp(-space*15.)*rim);
 		} else if (b<0.){
 			float day = max(dot(normalize(observer-d*b),solar),0.);
