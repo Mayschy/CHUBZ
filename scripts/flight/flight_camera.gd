@@ -3,6 +3,7 @@ extends Node
 
 var flight: FlightSession
 var globe_ready := false
+var weather: Node = null   # v0.0.26.1 polar storm and blizzard (scripts/flight/weather_fx.gd)
 
 
 func follow(weight: float) -> void:
@@ -81,3 +82,9 @@ func update_sky() -> void:
 			flight.site.sun.light_color = Color(preset[3]).lerp(Color.WHITE,blend)
 			if Navigation.time_index==3:
 				flight.site.sun.rotation_degrees.x = lerpf(-preset[4],preset[4],blend)
+		if not weather:
+			weather = preload("res://scripts/flight/weather_fx.gd").new()
+			weather.flight = flight
+			add_child(weather)
+		var fresh_light: bool = not flight.site.blend or not flight.site.blend.is_running()
+		weather.apply(eye.global_position if eye else flight.camera.global_position,observer.normalized(),altitude,fresh_light,get_process_delta_time())
