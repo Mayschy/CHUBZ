@@ -350,11 +350,11 @@ func _build_ui() -> void:
 	ui.layer = 4
 	add_child(ui)
 	# Below the objective chip (y 120..~175) and the annunciator strip above it.
-	badge = _label(28, SetDressing.PROMPT)
+	badge = _label(24, SetDressing.PROMPT)
 	badge.add_theme_font_override("font", SetDressing.font("heavy"))
-	_top(badge, 188)
+	_top(badge, 196)
 	line = _label(20, SetDressing.READY)
-	_top(line, 226)
+	_top(line, 240)
 	plate = PanelContainer.new()
 	var style := SetDressing.surface(SetDressing.PANEL_FILL, 12, SetDressing.PANEL_EDGE, 1)
 	style.content_margin_left = 24
@@ -364,9 +364,9 @@ func _build_ui() -> void:
 	plate.add_theme_stylebox_override("panel", style)
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(plate)
-	_top(plate, 262)
+	_top(plate, 282)
 	plate_text = Label.new()
-	plate_text.add_theme_font_size_override("font_size", 21)
+	plate_text.add_theme_font_size_override("font_size", 19)
 	plate_text.add_theme_font_override("font", SetDressing.font("bold"))
 	plate_text.add_theme_color_override("font_color", SetDressing.TEXT)
 	plate.add_child(plate_text)
@@ -382,7 +382,7 @@ func _label(px: int, tint: Color) -> Label:
 	label.add_theme_font_override("font", SetDressing.font("bold"))
 	label.add_theme_color_override("font_color", tint)
 	label.add_theme_color_override("font_outline_color", Color("#0c202a"))
-	label.add_theme_constant_override("outline_size", 8)
+	label.add_theme_constant_override("outline_size", 5)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(label)
 	return label

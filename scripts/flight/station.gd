@@ -433,7 +433,7 @@ func _hud(delta: float) -> void:
 	var near := player != null and is_instance_valid(player) and pump_in_reach(player) >= 0
 	var text := ""
 	if pumping:
-		var who := "" if pumper == Session.me() or pumper == 0 else "%s is refuelling   " % Session.player_name(pumper)
+		var who := "" if not flight.boarding.outside or pumper == Session.me() or pumper == 0 else "%s is refuelling   " % Session.player_name(pumper)
 		text = "%sREFUELLING   %d%%" % [who, roundi(fill * 100.0)]
 	elif near:
 		if authority():
@@ -447,6 +447,14 @@ func _hud(delta: float) -> void:
 	pump_text.text = text
 	pump_bar.value = fill * 100.0
 	pump_bar.visible = pumping or (near and fill > 0.0)
+	# In the cabin the navball and crew cameras occupy the ground HUD's pump slot.
+	var outside: bool = flight.boarding.outside
+	if outside != (pump_panel.anchor_left == .5):
+		pump_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM if outside else Control.PRESET_BOTTOM_LEFT)
+		_offsets(pump_panel, -215 if outside else -32)
+		if not outside:
+			pump_panel.offset_left = 22
+			pump_panel.offset_right = 422
 	pump_panel.visible = text != "" and not flight.mission.open
 	var screen_text := ("%d%%" % roundi(fill * 100.0)) if pumping else "FREE\nFUEL"
 	for s in sites:

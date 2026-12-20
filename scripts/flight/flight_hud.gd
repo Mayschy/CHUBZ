@@ -18,6 +18,8 @@ const HINTS := [["W / S","Pitch"],["A / D","Yaw"],["Q / E","Roll"],["Shift / Ctr
 	["F1–F5","Panels"],["F6","All panels"]]
 
 var bubble: PanelContainer
+var home_button: Button
+var home_prompt: Button
 
 
 func setup() -> void:
@@ -59,7 +61,24 @@ func setup() -> void:
 	# v22: the old mission plate's ways home (FlightNet hides both on guests).
 	var ways := _row(hud.controls.content,Vector2(16,226),Vector2(372,46))
 	for item in [["Relaunch from Pad",Navigation.leave.bind(Navigation.PAD)],["Return to Workshop",Navigation.leave.bind(Navigation.HALL)]]:
-		SetDressing.button(ways,item[0],item[1]).add_theme_font_size_override("font_size",15)
+		var button := SetDressing.button(ways,item[0],item[1])
+		button.add_theme_font_size_override("font_size",15)
+		if item[0]=="Return to Workshop":
+			home_button = button
+	var home_layer := CanvasLayer.new()
+	home_layer.set_meta("keep_outside",true)
+	flight.add_child(home_layer)
+	var home_row := HBoxContainer.new()
+	home_layer.add_child(home_row)
+	home_row.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	home_row.offset_left = 22
+	home_row.offset_right = 322
+	home_row.offset_top = -360
+	home_row.offset_bottom = -306
+	home_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	home_prompt = SetDressing.button(home_row,"Return home",flight._return_to_hangar)
+	home_prompt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	home_prompt.hide()
 	var map_layer := CanvasLayer.new()
 	map_layer.layer = 10
 	flight.add_child(map_layer)
@@ -104,8 +123,9 @@ func _speech(canvas: CanvasLayer, text: String) -> Label:
 	var style := SetDressing.surface(Color("#fbf4e4f2"),18,Color("#1a2b30"),3)
 	style.content_margin_left = 20
 	style.content_margin_right = 20
-	style.content_margin_top = 10
-	style.content_margin_bottom = 12
+	# Between the expanded recovery panel and the caption above the main camera.
+	style.content_margin_top = 7
+	style.content_margin_bottom = 7
 	style.shadow_color = Color(0,0,0,.25)
 	style.shadow_size = 6
 	style.shadow_offset = Vector2(0,3)
@@ -120,16 +140,16 @@ func _speech(canvas: CanvasLayer, text: String) -> Label:
 	bubble.offset_top = -432
 	var line := Label.new()
 	line.text = text
-	line.add_theme_font_size_override("font_size",21)
+	line.add_theme_font_size_override("font_size",19)
 	line.add_theme_font_override("font",SetDressing.font("bold"))
 	line.add_theme_color_override("font_color",Color("#1d2c31"))
 	bubble.add_child(line)
 	var tail := Control.new()
 	tail.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tail.draw.connect(func():
-		var p := Vector2(tail.size.x-40,tail.size.y+10)
-		tail.draw_colored_polygon(PackedVector2Array([p,p+Vector2(26,0),p+Vector2(18,22)]),Color("#fbf4e4f2"))
-		tail.draw_polyline(PackedVector2Array([p+Vector2(-1,1),p+Vector2(18,22),p+Vector2(27,1)]),Color("#1a2b30"),3,true))
+		var p := Vector2(tail.size.x-40,tail.size.y+5)
+		tail.draw_colored_polygon(PackedVector2Array([p,p+Vector2(26,0),p+Vector2(18,14)]),Color("#fbf4e4f2"))
+		tail.draw_polyline(PackedVector2Array([p+Vector2(-1,1),p+Vector2(18,14),p+Vector2(27,1)]),Color("#1a2b30"),3,true))
 	bubble.add_child(tail)
 	tail.set_anchors_preset(Control.PRESET_FULL_RECT)
 	return line
@@ -147,7 +167,7 @@ func emote(peer: int, index: int) -> bool:
 	return crew_panel.emote(peer,index)
 
 
-## Top-centre banner for a player who has no seat and only watches the flight.
+## Spectators keep the centre free for navigation, contracts and warp votes.
 func spectator(on: bool, text := "") -> void:
 	banner_text.text = text if text else SPECTATOR_TEXT
 	banner.visible = on
@@ -166,21 +186,24 @@ func _setup_banner() -> void:
 	banner.add_theme_stylebox_override("panel",style)
 	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(banner)
-	banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	banner.offset_left = 0
-	banner.offset_right = 0
-	banner.offset_top = 128
-	banner.offset_bottom = 128
+	banner.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	banner.offset_left = 22
+	banner.offset_right = 408
+	banner.offset_top = -220
+	banner.offset_bottom = -220
 	banner_text = Label.new()
 	banner_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	banner_text.add_theme_font_size_override("font_size",26)
+	banner_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	banner_text.add_theme_font_size_override("font_size",21)
 	banner_text.add_theme_color_override("font_color",SetDressing.READY)
 	banner.add_child(banner_text)
 	banner.hide()
 
 
 func refresh(t: FlightSession.Telemetry, delta: float) -> void:
+	home_button.visible = flight.can_return_home()
+	home_prompt.visible = home_button.visible and flight.launched and not flight.chart.visible
+	home_prompt.text = "Esc   Return home" if flight.boarding.outside else "Return home"
 	var vehicle: Dictionary = flight.hud.vehicle
 	vehicle.legs = not flight.rocket.stack.hardware.legs.is_empty()
 	vehicle.legs_down = vehicle.legs and flight.rocket.gear_down
@@ -249,13 +272,19 @@ func _place_boarding_label() -> void:
 	var access = flight.get("boarding")
 	if not access or not access.get("label"):
 		return
-	var prompt: Control = access.label
-	var bottom := -18.0
+	var prompt: Label = access.label
+	var view: Vector2 = flight.hud.size
+	var area := Rect2(24,view.y-126,view.x-48,108)
 	if not access.outside:
-		bottom = flight.hud.attitude_top()-74-flight.hud.size.y
-	if prompt.offset_bottom!=bottom:
-		prompt.offset_bottom = bottom
-		prompt.offset_top = bottom-108
+		# The ball moves left for a crew of three. Follow it even as F5 folds.
+		var ball: Control = flight.hud.attitude
+		area = Rect2(ball.position.x+12,ball.position.y-176,ball.size.x-24,102)
+	if prompt.get_rect()!=area:
+		prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		prompt.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		prompt.add_theme_font_size_override("font_size",21)
+		prompt.position = area.position
+		prompt.size = area.size
 
 
 func _setup_portrait() -> void:
@@ -287,7 +316,12 @@ func _setup_portrait() -> void:
 	var label := Label.new()
 	layer.add_child(label)
 	label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	label.position = Vector2(1572,672)
+	label.offset_left = -352
+	label.offset_right = -32
+	label.offset_top = -408
+	label.offset_bottom = -372
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	label.clip_text = true
 	label.text = "%s CAM" % Session.nick.to_upper()
 	label.add_theme_font_override("font",SetDressing.font("caps"))
 	label.add_theme_constant_override("outline_size",6)

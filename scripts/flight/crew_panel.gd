@@ -9,9 +9,9 @@ const PIP_CAM = preload("res://scenes/pip_cam.tscn")
 const Telemetry = preload("res://scripts/flight/telemetry.gd")
 const MAX := 3                  # portraits on screen, the local one included
 const MAIN := 320.0             # existing frame of flight.portrait
-const SIZE := 220.0             # frame of an extra portrait
+const SIZE := 208.0             # frame of an extra portrait
 const PIXELS := 256             # extra portrait render size (main is 512)
-const GAP := 28.0              # room for the two monitor bezels
+const GAP := 40.0              # two bezels (up to 19 px each)
 const MARGIN := 32.0
 const TAGS := {"pilot": "PILOT", "passenger": "PASSENGER", "outside": "OUTSIDE",
 	"watching": "WATCHING", "spectator": "WATCHING"}
@@ -182,6 +182,7 @@ func _caption_box(font: int) -> HBoxContainer:
 	layer.add_child(box)
 	var nick := Label.new()
 	nick.clip_text = true
+	nick.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	nick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nick.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	nick.add_theme_font_size_override("font_size",font)
