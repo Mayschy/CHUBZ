@@ -290,6 +290,16 @@ func _shares(dx: float, dy: float, dz: float, az: float, cd: float, ca: float, n
 
 
 ## Great-circle distance from the pad (planet +Y) for a planet-centred point.
+# Home spaceport in pad metres, including a margin for the width of grass clumps.
+static func port_paving(x: float, z: float) -> bool:
+	return (x*x+z*z<15.0*15.0
+		or (absf(x)<6 and z<0 and z>-90)
+		or (absf(x)<83 and z<-16 and z>-47)
+		or (absf(absf(x)-19)<2 and z<-7 and z>-17)
+		or (x>-67 and x<-27 and z<-45 and z>-87)
+		or (x>23 and x<49 and z<-45 and z>-64))
+
+
 static func pad_distance(x: float, y: float, z: float) -> float:
 	return RADIUS*atan2(sqrt(x*x+z*z),y)
 

@@ -645,6 +645,8 @@ func _grass(a: PackedFloat64Array, f: Basis, center: Vector2i, density: float) -
 				var px := a[0]+f.x.x*u+f.z.x*v
 				var py := a[1]+f.x.y*u+f.z.y*v
 				var pz := a[2]+f.x.z*u+f.z.z*v
+				if py>0 and Terrain.port_paving(px,pz):
+					continue
 				var k := (R+e)/sqrt(px*px+py*py+pz*pz)
 				var up := Vector3(px,py,pz).normalized()
 				var normal := (up-f.x*du-f.z*dv).normalized()

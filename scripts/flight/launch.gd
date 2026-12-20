@@ -230,6 +230,7 @@ func _physics_process(delta: float) -> void:
 		for node in site.get_children():
 			if node is Node3D:
 				node.position -= step
+				node.reset_physics_interpolation()
 		camera_target -= step
 	var bodies := [rocket]+detached
 	crash_fx.track(bodies)

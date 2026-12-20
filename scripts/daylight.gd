@@ -84,6 +84,7 @@ func _ready() -> void:
 				window.emission = Color("#9e7244") if mat.resource_name.begins_with("BeaconWindow") else Color("#ffdeab")
 				emissive.append(window)
 	if not indoor:
+		structure.add_child(preload("res://scripts/flight/port_detail.gd").new())
 		add_child(preload("res://scripts/landscape.gd").new())
 	for x in [-1,1]:
 		for z in [-1,1]:

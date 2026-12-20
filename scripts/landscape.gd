@@ -58,6 +58,9 @@ func _ready() -> void:
 		var scale_factor := t.basis.get_scale().x
 		var kind := "tuft_flower" if look.randf() < .08 else "tuft"
 		var ground := t.origin-Vector3.UP*.14*scale_factor
+		# Keep the original seeded patches, moving stray tufts to the verge.
+		if Terrain.port_paving(ground.x,ground.z):
+			ground.z = 16.0+absf(ground.z)*.67
 		_add(groups,kind,Transform3D(t.basis,ground),_tint(look,.05))
 	for kind in groups:
 		var distance := 250.0
