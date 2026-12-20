@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="RocketPart" format=3]
+
+[ext_resource type="Script" path="res://scripts/parts/rocket_part.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/models/titan.glb" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = &"titan"
+title = "T-96 Titan"
+model = ExtResource("2")
+height = 3.0
+radius = 1.55
+dry_mass = 740.0
+propellant = 6400.0
+thrust = 0.0
+specific_impulse = 0.0

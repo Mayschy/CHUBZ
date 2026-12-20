@@ -16,15 +16,17 @@ static func dress(model: Node3D, row: Dictionary, rows: Array) -> void:
 		var rig := preload("res://scripts/cargo/cargo_bay.gd").new()
 		rig.row = row
 		model.add_child(rig)
-	if row.id not in ["engine","heavy"]: return
-	var spec: RocketPart = preload("res://data/parts/engine.tres") if row.id=="engine" else preload("res://data/parts/heavy.tres")
+	if row.id not in ["engine","heavy","quad"]: return
+	var spec: RocketPart = load("res://data/parts/%s.tres" % row.id)
 	var bell: Dictionary = spec.sockets(row)[0]
 	for other in rows:
-		if other.id not in ["ring","wide_ring"]: continue
-		var coupler: RocketPart = preload("res://data/parts/ring.tres") if other.id=="ring" else preload("res://data/parts/wide_ring.tres")
+		if other.id not in ["ring","wide_ring","titan_ring"]: continue
+		var coupler: RocketPart = load("res://data/parts/%s.tres" % other.id)
 		var release: Dictionary = coupler.sockets(other)[1]
 		if bell.pos.distance_to(release.pos)<.001 and RocketPart.compatible(bell,release):
 			var cover := (SMALL if row.id=="engine" else LARGE).instantiate()
+			if row.id=="quad":
+				cover.scale = Vector3(1.55/1.05,1.8/1.5,1.55/1.05)
 			cover.name = "Interstage"
 			model.add_child(cover)
 			return

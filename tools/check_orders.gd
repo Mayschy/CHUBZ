@@ -28,11 +28,11 @@ func run():
 	check(orders.ui.visible and not hall.player.active,"E opens the parts counter")
 	# v20: the Parts / Contracts tabs and the contract buttons are not cards.
 	var cards = orders.ui.find_children("*","Button",true,false).filter(func(b): return b.icon!=null)
-	check(cards.size()==21,"21 catalog cards with icons")
+	check(cards.size()==27,"27 catalog cards with icons")
 	key(KEY_ESCAPE)
 	check(not orders.ui.visible and hall.player.active and not paused,"Esc restores hall input")
 	key(KEY_E)
-	if cards.size()==21:
+	if cards.size()==27:
 		cards[6].pressed.emit()
 	check(not orders.ui.visible and hall.free_count()==38,"Reservoir order closes menu before dispatch")
 	for i in 33: await physics_frame

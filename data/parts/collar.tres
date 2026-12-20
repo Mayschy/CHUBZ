@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="RocketPart" format=3]
+
+[ext_resource type="Script" path="res://scripts/parts/rocket_part.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/models/collar.glb" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = &"collar"
+title = "A-12 Collar"
+model = ExtResource("2")
+height = 0.8
+radius = 1.05
+dry_mass = 95.0
+propellant = 0.0
+thrust = 0.0
+specific_impulse = 0.0

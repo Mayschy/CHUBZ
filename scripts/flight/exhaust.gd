@@ -48,14 +48,17 @@ var _jet_origin: Transform3D
 var _tilt := Vector3.ZERO
 
 
-func mount(model: Node3D, part: RocketPart) -> void:
+var companions: Array[Node3D] = []
+
+
+func mount(model: Node3D, part: RocketPart, offset := Vector3.ZERO) -> void:
 	_mount = model
 	_bell = model.get_node_or_null(String(part.id)+"_gimbal")
 	# Start well inside the flared lining, including when seen from below.
 	var size := 1.5 if part.id=="heavy" else 1.0
 	var inset := .29*size if _bell else .08
 	_jet_origin = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*size),
-		Vector3.DOWN*(part.height*.5-inset))
+		offset+Vector3.DOWN*(part.height*.5-inset))
 	if _bell:
 		_jet_origin.origin -= _bell.position
 	transform = model.transform*(_bell.transform*_jet_origin if _bell else _jet_origin)
@@ -222,6 +225,8 @@ func _show(on: bool) -> void:
 
 
 func drive(thrust: float, delta: float) -> void:
+	for jet in companions:
+		jet.drive(thrust,delta)
 	power = move_toward(power,thrust,delta*5)
 	var burning := power>.02
 	_show(burning)

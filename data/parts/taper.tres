@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="RocketPart" format=3]
+
+[ext_resource type="Script" path="res://scripts/parts/rocket_part.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/models/taper.glb" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = &"taper"
+title = "T-62 Bell Tank"
+model = ExtResource("2")
+height = 1.5
+radius = 1.55
+dry_mass = 340.0
+propellant = 2400.0
+thrust = 0.0
+specific_impulse = 0.0

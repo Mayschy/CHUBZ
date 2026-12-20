@@ -160,7 +160,7 @@ def export(name, build):
         group.objects.link(obj)
         obj.select_set(True)
     # Batch static geometry for the runtime while keeping the original modifiers editable.
-    if name in ("engine", "heavy"):
+    if name in ("engine", "heavy", "quad"):
         # Keep the entire cooled skirt rigid around the injector pivot.
         moving = ("Bell", "Ceramic lining", "Cooling rib", "Inner liner", "Injector",
                   "Nozzle stiffener", "Nozzle lip", "Thrust skirt", "Ceramic layer",

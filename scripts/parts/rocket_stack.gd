@@ -62,6 +62,9 @@ func load_of(index: int) -> float:
 	return loads[index] if index < loads.size() else 0.0
 
 
+# Layout UIDs fit in 31 bits. Reserve bit 32 for the opposite seat, never serialized into layouts.
+const OPPOSITE := 1 << 32
+
 ## Seats of a layout: the capsule row is the pilot, every passenger pod one passenger
 ## seat, ordered bottom to top. [{"uid": int, "kind": "pilot"|"passenger"}]
 static func seat_rows(entries: Array) -> Array:
@@ -70,11 +73,13 @@ static func seat_rows(entries: Array) -> Array:
 	for row in entries:
 		if row.id == "capsule":
 			seats.append({"uid":int(row.uid),"kind":"pilot"})
-		elif row.id == "passenger":
+		elif row.id in ["passenger","lounge"]:
 			pods.append(row)
 	pods.sort_custom(func(a,b): return a.pos.y < b.pos.y or (a.pos.y == b.pos.y and a.uid < b.uid))
 	for row in pods:
 		seats.append({"uid":int(row.uid),"kind":"passenger"})
+		if row.id == "lounge":
+			seats.append({"uid":int(row.uid) | OPPOSITE,"kind":"passenger"})
 	return seats
 
 

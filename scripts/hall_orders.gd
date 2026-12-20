@@ -4,7 +4,8 @@ const DESK := Vector3(-10,0,15)
 const DROP := Vector3(-15,0,15)
 const SHEET := preload("res://assets/order_sheet.png")
 const ITEMS := ["capsule","chute","shield","lamp","adapter",
-	"tank","wide","engine","heavy","ring","wide_ring","brace","ejector","fin","wing","ladder","leg","passenger","cargo","booster","fairing"]
+	"tank","wide","engine","heavy","ring","wide_ring","brace","ejector","fin","wing","ladder","leg","passenger","cargo","booster","fairing",
+	"collar","lounge","taper","titan","quad","titan_ring"]
 signal notice_requested(text: String, tint: Color)
 signal close_requested
 
@@ -267,13 +268,13 @@ func build_catalog() -> void:
 	grid = GridContainer.new()
 	grid.columns = 5 if ITEMS.size() <= 20 else 6
 	grid.add_theme_constant_override("h_separation",15)
-	grid.add_theme_constant_override("v_separation",15)
+	grid.add_theme_constant_override("v_separation",8)
 	rows.add_child(grid)
 	var ids := sheet_order()
 	for id in ITEMS:
 		var part: RocketPart = Workshop.CATALOG[id]
 		var card := Button.new()
-		card.custom_minimum_size = Vector2(260,193)
+		card.custom_minimum_size = Vector2(260,146)
 		card.add_theme_stylebox_override("normal",surface("#173543","#2c4b57"))
 		card.add_theme_stylebox_override("hover",surface("#235260","#78e6d6"))
 		card.add_theme_stylebox_override("pressed",surface("#127e79","#a7ffeb"))
@@ -287,12 +288,12 @@ func build_catalog() -> void:
 		card.expand_icon = true
 		card.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		card.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		card.add_theme_constant_override("icon_max_width",186)
+		card.add_theme_constant_override("icon_max_width",132)
 		var caption := Label.new()
 		caption.text = part.title
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		caption.add_theme_font_size_override("font_size",22)
-		caption.position = Vector2(0,126)
+		caption.position = Vector2(0,88)
 		caption.size.x = 260
 		card.add_child(caption)
 		var mass := Label.new()
@@ -300,7 +301,7 @@ func build_catalog() -> void:
 		mass.add_theme_font_size_override("font_size",18)
 		mass.modulate = Color("#97d4d7")
 		mass.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		mass.position = Vector2(0,157)
+		mass.position = Vector2(0,116)
 		mass.size.x = 260
 		card.add_child(mass)
 	build_board(rows)
@@ -362,11 +363,24 @@ func build_board(rows: VBoxContainer) -> void:
 	var lines := VBoxContainer.new()
 	lines.add_theme_constant_override("separation",14)
 	board.add_child(lines)
+	var choices := HBoxContainer.new()
+	choices.add_theme_constant_override("separation", 14)
+	lines.add_child(choices)
 	var small := Label.new()
-	small.text = "CONTRACT BOARD   /   1 OPEN"
+	small.text = "ROUTES"
 	small.add_theme_font_size_override("font_size",18)
 	small.modulate = Color("#ffb75a")
-	lines.add_child(small)
+	choices.add_child(small)
+	for i in Contracts.LIST.size():
+		var route := Button.new()
+		route.text = Contracts.LIST[i].client.trim_suffix(" Station")
+		route.toggle_mode = true
+		route.custom_minimum_size = Vector2(192, 40)
+		route.add_theme_font_size_override("font_size", 20)
+		route.add_theme_stylebox_override("pressed", surface("#127e79", "#a7ffeb"))
+		route.pressed.connect(select_route.bind(i))
+		routes.append(route)
+		choices.add_child(route)
 	board_title = Label.new()
 	board_title.add_theme_font_size_override("font_size",44)
 	lines.add_child(board_title)
@@ -381,7 +395,7 @@ func build_board(rows: VBoxContainer) -> void:
 	board_brief.modulate = Color("#cfe6e4")
 	lines.add_child(board_brief)
 	var terms := Label.new()
-	terms.text = "Crates: wait on the launch pad once you take the contract. Load them into a G-01 Cargo Bay.\nDone when both crates stand on the ground at the station.   Fuel at the station is free.\nReward: eternal gratitude (payment department still under construction)."
+	terms.text = "Crates: wait on the launch pad once you take the contract. Load them into a G-01 Cargo Bay.\nSet both crates on the ground within 120 m of the pad centre. Fuel at each station is free.\nFor long routes, load Hopper after accepting to get the long-range model."
 	terms.add_theme_font_size_override("font_size",19)
 	terms.modulate = Color("#97d4d7")
 	lines.add_child(terms)
@@ -411,12 +425,23 @@ func build_board(rows: VBoxContainer) -> void:
 	decline_button.pressed.connect(decline_contract)
 	buttons.add_child(decline_button)
 
-## The only contract so far: Contracts.LIST[0].
+var routes: Array[Button] = []
+var selected_route := 0
+
+func select_route(index: int) -> void:
+	selected_route = index
+	refresh_board()
+
+
 func offered() -> Dictionary:
-	return Contracts.LIST[0]
+	return Contracts.LIST[selected_route]
 
 func refresh_board() -> void:
+	if Contracts.revision != board_revision and not Contracts.current().is_empty():
+		selected_route = Contracts.LIST.find(Contracts.current())
 	board_revision = Contracts.revision
+	for i in routes.size():
+		routes[i].set_pressed_no_signal(i == selected_route)
 	var c := offered()
 	var mine: bool = Contracts.current().get("id",&"")==c.id
 	var state := Contracts.status() if mine else Contracts.IDLE
@@ -427,19 +452,19 @@ func refresh_board() -> void:
 	var guest := Session.is_client()
 	match state:
 		Contracts.ACTIVE:
-			board_status.text = "ACCEPTED  ·  crates to Kettle Flats, then set them down on the pad"
+			board_status.text = "ACCEPTED  ·  set both crates down within 120 m of the pad centre"
 			board_status.modulate = SetDressing.READY
 		Contracts.COMPLETE:
 			board_status.text = "DELIVERED  ·  the station says thanks. Take it again?"
 			board_status.modulate = SetDressing.HATCH_OPEN
 		_:
-			board_status.text = "OPEN  ·  nobody has taken it yet"
+			board_status.text = "OPEN  ·  drop %s first" % Contracts.current().title if Contracts.active() else "OPEN"
 			board_status.modulate = Color("#cfe6e4")
 	if done>0:
 		board_status.text += "     (done %d×)" % done
 	accept_button.text = "Accepted" if state==Contracts.ACTIVE else ("Accept again" if state==Contracts.COMPLETE else "Accept")
 	decline_button.text = "Drop contract" if state!=Contracts.IDLE else "Decline"
-	accept_button.disabled = guest or state==Contracts.ACTIVE
+	accept_button.disabled = guest or Contracts.active()
 	decline_button.disabled = guest or state==Contracts.IDLE
 	status.text = "The host picks the contract. You see it here and in flight." if guest else "Accept a contract, then fly it. The goal shows at the top of the flight screen."
 
@@ -457,4 +482,4 @@ func decline_contract() -> void:
 		status.text = refusal
 		return
 	refresh_board()
-	status.text = "Contract dropped. Kettle Flats will survive. Probably."
+	status.text = "Contract dropped. The crew will survive. Probably."

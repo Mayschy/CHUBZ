@@ -96,7 +96,17 @@ func configure(design: RocketStack) -> void:
 		var plume := preload("res://scripts/flight/exhaust.gd").new()
 		for node in get_children():
 			if node.get_meta("part_uid",-1) == stack.entries[i].uid:
-				plume.mount(node,part)
+				if part.id=="quad":
+					for x in [-.57,.57]:
+						for z in [-.57,.57]:
+							var jet := plume
+							if x>0 or z>0:
+								jet = preload("res://scripts/flight/exhaust.gd").new()
+								plume.companions.append(jet)
+								add_child(jet)
+							jet.mount(node,part,Vector3(x,0,z))
+				else:
+					plume.mount(node,part)
 				break
 		add_child(plume)
 		engines[i] = plume
