@@ -29,9 +29,9 @@ $all += Start-Peer 'charlie' @('--role','full','--name','Charlie')
 Start-Sleep 1
 $all += Start-Peer 'delta' @('--role','oldver','--name','Delta','--net-version','0.0.1')
 $all | Wait-Process -Timeout 300 -ErrorAction SilentlyContinue
-$lines = Get-ChildItem $logs -Filter *.log | Get-Content | Select-String 'PASS|FAIL|NET_|Failures|SCRIPT ERROR'
+$lines = Get-ChildItem $logs -File | Where-Object Extension -In '.log','.err' | Get-Content | Select-String 'PASS|FAIL|NET_|Failures|SCRIPT ERROR'
 $lines | ForEach-Object { $_.Line }
-$fails = ($lines | Where-Object { $_.Line -match 'FAIL|SCRIPT ERROR' }).Count
+$fails = ($lines | Where-Object { $_.Line -cmatch '\bFAIL\b|SCRIPT ERROR|Failures: [1-9]' }).Count
 $passes = ($lines | Where-Object { $_.Line -match 'PASS' }).Count
 Write-Output "NET CHECKS lag $Lag ms: $passes passed, $fails failed (logs in $logs)"
 if ($fails) { exit 1 }
