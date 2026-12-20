@@ -55,8 +55,32 @@ func update(peer: int, planet: PackedFloat64Array, yaw: float, look: float, emot
 	if list.size()>HISTORY: list.pop_front()
 
 
+const EVA = preload("res://scripts/flight/eva.gd")
+
+
+func clear_eva(peer: int) -> void:
+	var a: Dictionary = avatars[peer]
+	if a.has("rail"):
+		if is_instance_valid(a.rail): a.rail.queue_free()
+		a.erase("rail")
+		a.history.clear()
+		a.body.cargo_hands = []
+		a.frame.hide()
+
+
+func eva_pose(peer: int, uid: int, grip: bool) -> void:
+	var a: Dictionary = avatars[peer]
+	if not a.has("rail"):
+		var rail := EVA.mount(flight.boarding,uid)
+		if not rail: return
+		a.rail = rail
+		a.cable = EVA.Hardware.line(rail)
+	a.grip = grip
+
+
 func remove(peer: int) -> void:
 	if not avatars.has(peer): return
+	clear_eva(peer)
 	var a: Dictionary = avatars[peer]
 	a.frame.get_parent().remove_child(a.frame)
 	a.frame.queue_free()
@@ -131,7 +155,14 @@ func _process(delta: float) -> void:
 		var planet := _mix(s[1],e[1],w)
 		var pos := world.local(planet)
 		var chubz: CharacterBody3D = a.body
-		a.frame.global_transform = Transform3D(World.tangent(planet),pos)
+		if a.has("rail") and is_instance_valid(a.rail):
+			var rail: Node3D = a.rail
+			var pose := rail.get_global_transform_interpolated()
+			a.frame.global_transform = pose*Transform3D(Basis.IDENTITY,Vector3(planet[0],planet[1],planet[2]))
+			EVA.Hardware.connect_line(a.cable,pose*EVA.EXIT,a.frame.global_position+pose.basis*EVA.BELT)
+			chubz.cargo_hands = [pose*Vector3.RIGHT*.154,pose*Vector3.LEFT*.154] if a.grip else []
+		else:
+			a.frame.global_transform = Transform3D(World.tangent(planet),pos)
 		chubz.rotation = Vector3(0,lerp_angle(s[2],e[2],w),0)
 		chubz.look_x = lerpf(s[3],e[3],w)
 		chubz.head.rotation.x = chubz.look_x
@@ -142,8 +173,8 @@ func _process(delta: float) -> void:
 			speed = Vector3(e[1][0]-s[1][0], e[1][1]-s[1][1], e[1][2]-s[1][2]) / (e[0]-s[0])
 			if speed.length()>60: speed = Vector3.ZERO      # a teleport, not a walk
 		a.speed = a.speed.lerp(speed,1.0-exp(-12.0*delta))
-		chubz.velocity = a.speed
-		chubz.swimming = Terrain.SEA-world.altitude(pos)>Avatar.FLOAT_DEPTH-.04
+		chubz.velocity = Vector3.ZERO if a.has("rail") else a.speed
+		chubz.swimming = not a.has("rail") and Terrain.SEA-world.altitude(pos)>Avatar.FLOAT_DEPTH-.04
 		if a.emotion>0:
 			chubz.emotion = a.emotion
 			chubz.mood_time = maxf(chubz.mood_time,.5)

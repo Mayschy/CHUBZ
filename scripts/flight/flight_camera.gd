@@ -59,8 +59,9 @@ func update_sky() -> void:
 				flight.site.sky_mat.set_shader_parameter("planet_map",globe)
 				flight.site.sky_mat.set_shader_parameter("map_ready",true)
 				globe_ready = true
-		var observer := flight.world.radial(flight.camera.position)/flight.world.radius
-		var altitude := maxf(0,flight.world.altitude(flight.camera.position))
+		var origin: Vector3 = eye.global_position if eye and flight.boarding.eva.active else flight.camera.position
+		var observer := flight.world.radial(origin)/flight.world.radius
+		var altitude := maxf(0,flight.world.altitude(origin))
 		var blend := smoothstep(0,flight.world.top,altitude)
 		var air := exp(-altitude/4500)*(1-blend)
 		var light: Vector3 = flight.site.sun.basis.z

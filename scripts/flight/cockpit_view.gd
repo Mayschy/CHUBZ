@@ -282,7 +282,7 @@ func _place() -> void:
 	var view := Basis(Vector3.UP,PI+look.x)*Basis(Vector3.RIGHT,look.y)
 	if kind=="lounge":
 		var other_uid: int = flight.boarding.seat_uid ^ RocketStack.OPPOSITE
-		opposite.visible = flight.boarding.taken.has(other_uid)
+		opposite.visible = flight.boarding.taken.has(other_uid) and not (flight.net and other_uid in flight.net.eva_crew.values())
 		if flight.boarding.seat_uid & RocketStack.OPPOSITE:
 			frame = frame.rotated_local(Vector3.UP,PI)
 	camera.global_transform = frame*Transform3D(view,eye)

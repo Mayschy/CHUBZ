@@ -194,7 +194,7 @@ func _say(text: String) -> void:
 
 
 func _outside() -> bool:
-	if flight.boarding.outside:
+	if flight.eva_busy() or flight.boarding.outside:
 		return true
 	return flight.net != null and flight.net.has_method("anyone_outside") and flight.net.anyone_outside()
 

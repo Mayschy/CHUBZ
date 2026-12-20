@@ -32,6 +32,8 @@ var chart: Control
 var mission: CanvasLayer
 var ground: Node3D
 var axis: Callable
+var wait_release := false
+var eva := preload("res://scripts/flight/eva.gd").new()
 var outside: bool = false
 var player: CharacterBody3D
 # The rider is carried manually. AnimatableBody3D would defer Jolt's
@@ -141,6 +143,10 @@ func exit_state() -> Array:
 		return ["locked",""]
 	if not launched:
 		return ["ok","EXIT   hold F"]
+	if not body.on_ground and body==rocket and body.altitude()>=60000 and not outside:
+		if net and net.eva_crew.size() and seat==Seats.PILOT:
+			return ["locked","EVA   R to recall crew"]
+		return eva.status(self)
 	if body.delivered_thrust>0:
 		return ["locked","EXIT LOCKED   engines running"]
 	if not body.on_ground:
@@ -160,6 +166,13 @@ func _input(event: InputEvent) -> void:
 	if (boardable().is_empty() if outside else seat_body().broken):
 		return
 	var code: int = event.physical_keycode if event.physical_keycode else event.keycode
+	if code==KEY_F and not event.pressed:
+		wait_release = false
+	if eva.active:
+		if event.pressed and code==KEY_F: wait_release = true
+		if event.pressed: eva.key(self,code)
+		if code in [KEY_F,KEY_E,KEY_R,KEY_SPACE]: get_viewport().set_input_as_handled()
+		return
 	if code == KEY_F:
 		if outside:
 			if event.pressed and near_hatch():
@@ -179,6 +192,7 @@ func _input(event: InputEvent) -> void:
 
 
 func near_hatch() -> bool:
+	if eva.active: return eva.near(player)
 	return not near_seat().is_empty()
 
 
@@ -286,6 +300,9 @@ func _repack_tick(dt: float, target: RocketBody, held: bool) -> String:
 
 
 func _physics_process(dt: float) -> void:
+	if eva.active:
+		eva.tick(self,dt)
+		return
 	var body := seat_body()
 	var resting: bool = body.on_ground and body.linear_velocity.length()<MAX_EXIT_SPEED and body.angular_velocity.length()<MAX_EXIT_SPIN
 	settle = settle+dt if resting else 0.0
@@ -295,7 +312,7 @@ func _physics_process(dt: float) -> void:
 		notice = ""
 		if not outside and not holding: label.visible = false
 	# F held through "still moving" starts the exit as soon as it is allowed.
-	if not holding and not outside and launched and can_exit() and not chart.visible and Input.is_physical_key_pressed(KEY_F):
+	if not wait_release and not holding and not outside and launched and can_exit() and not chart.visible and Input.is_physical_key_pressed(KEY_F):
 		holding = true
 	if holding:
 		if not can_exit() or chart.visible or not Input.is_physical_key_pressed(KEY_F):
@@ -305,8 +322,10 @@ func _physics_process(dt: float) -> void:
 		else:
 			hold += dt
 			label.visible = true
-			label.text = "Leaving %s    %d%%" % ["crew pod" if seat==Seats.PASSENGER else "capsule",mini(100,roundi(100*hold/HOLD))]
+			var hatch_name := "crew pod" if seat==Seats.PASSENGER or (launched and not rocket.on_ground) else "capsule"
+			label.text = "Leaving %s    %d%%" % [hatch_name,mini(100,roundi(100*hold/HOLD))]
 			if hold>=HOLD: disembark()
+	if eva.active: return
 	if shared_lift:
 		_shared_lift(dt)
 	if not outside:
@@ -482,6 +501,14 @@ func disembark() -> void:
 	if outside or (launched and not can_exit()): return
 	holding = false
 	hold = 0.
+	if launched and seat_body()==rocket and not rocket.on_ground:
+		wait_release = Input.is_physical_key_pressed(KEY_F)
+		if net:
+			eva.pending = true
+			net.request_eva(true)
+		else:
+			eva.start(self,eva.hatch(self,-1).uid)
+		return
 	var exit := {}
 	var list := hatches()
 	for hatch in list:

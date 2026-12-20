@@ -210,7 +210,7 @@ func _addressed(call: Callable) -> bool:
 ## Now the host runs the call only on the matching node of the same scene.
 const SCENE_CALLS := {
 	"HallNet": ["hall_ready", "act"],
-	"FlightNet": ["hello_flight", "ask_seat", "leave_seat", "act", "need_sync", "lift_drive"],
+	"FlightNet": ["hello_flight", "ask_eva", "ask_seat", "leave_seat", "act", "need_sync", "lift_drive"],
 	"CargoNet": ["cargo_hello", "cargo_ask"],
 	"Station": ["station_hold"],          # v20 station: a guest holds E at the fuel pump
 	"Warp": ["warp_ask"],                 # v22 warp: a guest proposes, votes or stops

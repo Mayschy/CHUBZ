@@ -188,6 +188,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		# Every seated Chubz may look around inside its own capsule or pod.
 		cockpit.toggle()
 		return
+	if net and net.eva_crew.size() and event.physical_keycode==KEY_R:
+		if net.local_pilot(): net.recall_eva()
+		return
 	if net and not net.key(event.physical_keycode):
 		return
 	match event.physical_keycode:
@@ -196,7 +199,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_P:
 			if rocket.has_chute: rocket.recovery.toggle_arm()
 		KEY_G:
-			if guided_design and (not finished or hopper):
+			if not eva_busy() and guided_design and (not finished or hopper):
 				pilot.toggle(self)
 		KEY_X:
 			pilot.mode = ""
@@ -250,6 +253,12 @@ func _physics_process(delta: float) -> void:
 	if airborne and rocket.on_ground:
 		airborne = false
 		_finish(rocket.touchdown<=SAFE_TOUCHDOWN_SPEED and rocket.basis.y.dot(rocket.up())>MIN_LANDING_ALIGNMENT and not rocket.recovery.damaged)
+	if eva_busy():
+		throttle_command = 0
+		rocket.throttle = 0
+		rocket.steering = Vector3.ZERO
+		pilot.mode = ""
+		return
 	if net and not net.local_pilot():
 		# Online: the cockpit is someone else's (or empty, or its owner is outside).
 		var command: Dictionary = net.pilot_input()
@@ -301,7 +310,7 @@ func _sample_mission() -> void:
 	telemetry.holding = boarding.holding
 	telemetry.hold_fraction = clampf(boarding.hold/boarding.HOLD,0,1)
 	telemetry.flash = boarding.flash
-	telemetry.near_hatch = boarding.outside and boarding.near_hatch()
+	telemetry.near_hatch = boarding.outside and not boarding.eva.active and boarding.near_hatch()
 	telemetry.map_visible = chart.visible
 	telemetry.menu_open = mission.open
 
@@ -312,6 +321,10 @@ func _axis(positive: Key, negative: Key) -> float:
 
 func remaining() -> String:
 	return staging.remaining()
+
+
+func eva_busy() -> bool:
+	return boarding.eva.active or (net!=null and not net.eva_crew.is_empty())
 
 
 func _manual_stage() -> void:

@@ -150,11 +150,11 @@ func held() -> bool:
 
 
 ## One physics tick of the local pack. player.velocity is in the level frame.
-func step(delta: float) -> void:
+func step(delta: float, eva := false, thrust := false) -> void:
 	clock += delta
 	sneeze_time = maxf(0.0,sneeze_time-delta)
 	choke = 1.0
-	var space := held()
+	var space := thrust if eva else held()
 	var grounded: bool = player.is_on_floor() or player.climbing or player.swimming
 	# v0.0.21: the pack refills whenever it is not burning (walking on bumpy
 	# ground made is_on_floor() flicker and the old floor-only timer never ran).
@@ -174,7 +174,7 @@ func step(delta: float) -> void:
 		burning = false
 		return
 	held_time = held_time+delta if space else 0.0
-	var lift := player.position.y-ground_height
+	var lift := 0.0 if eva else player.position.y-ground_height
 	if locked and space and held_time>=IGNITE:
 		# An empty pack only coughs, no push.
 		cough_timer -= delta
@@ -190,7 +190,7 @@ func step(delta: float) -> void:
 		choke = .2
 	var fade := clampf((CEILING-lift)/CEILING_FADE,0.0,1.0)
 	var gravity: float = player.GRAVITY*(1.0 if player.hall_mode else .5)
-	if player.velocity.y<RISE_MAX:
+	if not eva and player.velocity.y<RISE_MAX:
 		player.velocity.y = minf(player.velocity.y+THRUST*fade*choke*delta,RISE_MAX+gravity*delta)
 	if fuel<=0.0:
 		_sneeze()

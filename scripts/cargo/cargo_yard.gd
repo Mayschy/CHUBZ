@@ -71,7 +71,7 @@ func authority() -> bool:
 func local_player() -> CharacterBody3D:
 	if hall:
 		return hall.player
-	if flight and flight.boarding.outside and is_instance_valid(flight.boarding.player):
+	if flight and not flight.boarding.eva.active and flight.boarding.outside and is_instance_valid(flight.boarding.player):
 		return flight.boarding.player
 	return null
 
@@ -458,7 +458,7 @@ func _doors_ok() -> bool:
 		return false
 	if hall:
 		return not hall.console_open and hall.carried == null and not hall.towing
-	return flight.boarding.outside and not flight.mission.open and not flight.chart.visible
+	return flight.boarding.outside and not flight.boarding.eva.active and not flight.mission.open and not flight.chart.visible
 
 
 func hall_tests() -> bool:

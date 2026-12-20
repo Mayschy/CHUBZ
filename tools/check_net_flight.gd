@@ -463,6 +463,43 @@ func host_run() -> void:
 		await host_leaves(clients, "clients not in flight")
 		return finish()
 	check(f.get("net") != null, "Host flight has FlightSession.net")
+	# Optional two-process orbital EVA scenario.
+	if "--eva" in OS.get_cmdline_user_args():
+		var r = f.rocket
+		f.launched = true
+		r.position = Vector3.UP*100000
+		r.on_ground = false
+		r.freeze = false
+		r.linear_velocity = Vector3.RIGHT*sqrt(f.world.mu/(f.world.radius+100000))
+		r.reset_physics_interpolation()
+		await seconds(2.)
+		check(not f.boarding.can_exit(),"Pilot stays inside")
+		print("Guest hatch ",await ask(a,"eva_status"))
+		await ask(a,"hold",[KEY_F,.88])
+		await seconds(2.)
+		check(f.eva_busy() and f.net.eva_crew.has(a),"Host locks vehicle for guest EVA")
+		var before: int = f.stage
+		f._ignite()
+		check(f.stage==before,"Stage inhibited")
+		await ask(a,"tap",[KEY_E])
+		await seconds(.25)
+		await ask(a,"hold",[KEY_S,1.0])
+		await seconds(2.)
+		var avatar = f.net.avatars.avatars.get(a,{})
+		if check(avatar.has("rail"),"Guest tether on host"):
+			var gap: float = avatar.cable.global_basis.y.length()
+			check(gap>1.0 and gap<=20.01,"Guest drifts in rocket frame %.2f m" % gap)
+		key(KEY_R,true)
+		key(KEY_R,false)
+		await seconds(3.)
+		var back = await ask(a,"eva_status")
+		check(back[0] and back[1],"Pilot winch recovers guest")
+		await ask(a,"tap",[KEY_F])
+		await seconds(1.)
+		check(not f.eva_busy() and not (await ask(a,"eva_status"))[0],"Return releases interlock")
+		await host_leaves(clients,"EVA")
+		return finish()
+
 	await seconds(1.0)
 	states = await ask_all(clients, "fstate")
 	var sa: Dictionary = states[a]
@@ -883,6 +920,8 @@ func client_command(command: String, args: Array):
 	match command:
 		"layout":
 			return workshop.encode()
+		"eva_status":
+			return [f.boarding.eva.active,f.boarding.eva.held,f.boarding.exit_state()]
 		"fstate":
 			return fstate()
 		"tap":

@@ -278,6 +278,79 @@ func _seat_rows(entries: Array) -> Array:
 	return result
 
 
+# Reliable reservations gate the host's flight controls. The normal pose
+# stream carries rail-local positions while the passenger keeps their seat.
+const EVA = preload("res://scripts/flight/eva.gd")
+var eva_crew := {}
+
+
+func request_eva(leave: bool) -> void:
+	if Session.is_host(): _eva_request(1,leave)
+	else: Session.to_host(self,"ask_eva",[leave],8)
+
+
+@rpc("any_peer","reliable")
+func ask_eva(leave: bool) -> void:
+	var peer := _sender()
+	if peer and Session.players.has(peer): _eva_request(peer,leave)
+
+
+func _eva_request(peer: int, leave: bool) -> void:
+	var b := flight.boarding
+	if leave:
+		var uid := my_seat_of(peer)
+		var reason := EVA.unsafe(b)
+		if uid<0 or EVA.hatch(b,uid).is_empty(): reason = "passenger seat required"
+		if reason:
+			if peer==1: eva_denied(reason)
+			else: Session.send(rpc_id.bind(peer,"eva_denied",reason),40)
+			return
+		eva_crew[peer] = uid
+	else:
+		eva_crew.erase(peer)
+	_sync_eva()
+
+
+@rpc("authority","reliable")
+func eva_denied(reason: String) -> void:
+	flight.boarding.eva.pending = false
+	flight.boarding.refuse("EVA   "+reason)
+
+
+func _sync_eva() -> void:
+	for peer in ready_peers:
+		Session.send(rpc_id.bind(peer,"eva_state",eva_crew.duplicate()),32)
+	eva_state(eva_crew)
+
+
+@rpc("authority","reliable")
+func eva_state(crew: Dictionary) -> void:
+	eva_crew = crew
+	var b := flight.boarding
+	if crew.has(Session.me()):
+		b.eva.start(b,crew[Session.me()])
+	elif b.eva.active:
+		b.eva.finish(b)
+	if avatars:
+		for peer in avatars.avatars:
+			if not crew.has(peer): avatars.clear_eva(peer)
+
+
+func recall_eva() -> void:
+	if not Session.is_host():
+		_act("recall")
+		return
+	for peer in eva_crew:
+		if peer==1: pull_eva()
+		else: Session.send(rpc_id.bind(peer,"pull_eva"),8)
+
+
+@rpc("authority","reliable")
+func pull_eva() -> void:
+	var eva = flight.boarding.eva
+	if eva.active and not eva.held: eva.winding = true
+
+
 ## boarding: the local Chubz pressed F at the hatch of `uid`.
 func request_seat(uid: int) -> void:
 	if Session.is_host():
@@ -453,6 +526,11 @@ func _roster() -> void:
 		for peer in avatars.get("avatars").keys():
 			if not Session.players.has(peer):
 				avatars.remove(peer)
+	if Session.is_host():
+		for peer in eva_crew.keys():
+			if not Session.players.has(peer):
+				eva_crew.erase(peer)
+				_sync_eva()
 	if changed and Session.is_host():
 		_send_seats()
 	_crew()
@@ -506,6 +584,7 @@ func act(kind: String, args: Array) -> void:
 	if pilot_peer() != peer:
 		return
 	match kind:
+		"recall": recall_eva()
 		"stage":
 			flight.pilot.mode = ""
 			flight._ignite()
@@ -515,7 +594,7 @@ func act(kind: String, args: Array) -> void:
 			if not flight.rocket.broken and flight.rocket.has_chute:
 				flight.rocket.recovery.toggle_arm()
 		"guide":
-			if flight.guided_design and (not flight.finished or flight.hopper):
+			if not flight.eva_busy() and flight.guided_design and (not flight.finished or flight.hopper):
 				flight.pilot.toggle(flight)
 		"cut":
 			flight.pilot.mode = ""
@@ -590,6 +669,9 @@ func _physics_process(delta: float) -> void:
 	if not Session.online() or Session.host_scene != Session.PAD:
 		return
 	if Session.is_host():
+		if eva_crew and EVA.unsafe(flight.boarding):
+			eva_crew.clear()
+			_sync_eva()
 		clock += delta
 		if trace_on:
 			var where := {}
@@ -679,6 +761,7 @@ func hello_flight() -> void:
 				seats[seat.uid] = peer
 				break
 	_sync(peer)
+	if eva_crew: Session.send(rpc_id.bind(peer,"eva_state",eva_crew.duplicate()),32)
 	_send_seats()
 	for other in emotions:
 		Session.send(rpc_id.bind(peer, "emoted", other, emotions[other]), 12)
@@ -1159,6 +1242,11 @@ func _pose_tick(delta: float) -> void:
 		emotion = player.get("emotion") if player.get("emotion") != null else 0
 		var pack: Node = player.get("jetpack")   # v18 jetpack: flags ride above the emotion bits
 		if pack: emotion |= pack.net_flags() << 8
+		if b.eva.active:
+			planet = PackedFloat64Array([player.position.x,player.position.y,player.position.z])
+			yaw = player.rotation.y
+			emotion |= EVA.FLAG
+			if b.eva.held: emotion |= EVA.GRIP
 	else:
 		planet = flight.world.planet(flight.rocket.global_position)
 	var stamp := now()
@@ -1172,7 +1260,12 @@ func _pose_tick(delta: float) -> void:
 
 func receive_pose(peer: int, stamp: float, planet: PackedFloat64Array, yaw: float, look: float,
 		emotion: int, out: bool, elapsed: float, target_id: int) -> void:
-	_repack_pose(peer, flight.world.local(planet), elapsed if out else 0.0, target_id)
+	if emotion & EVA.FLAG:
+		if not eva_crew.has(peer) or not out: return
+		var point := Vector3(planet[0],planet[1],planet[2])
+		if not point.is_finite() or (point+EVA.BELT-EVA.EXIT).length()>EVA.LIMIT+.01: return
+	else:
+		_repack_pose(peer, flight.world.local(planet), elapsed if out else 0.0, target_id)
 	_relay(peer, stamp, planet, yaw, look, emotion, out)
 
 
@@ -1190,7 +1283,10 @@ func pose_of(peer: int, stamp: float, planet: PackedFloat64Array, yaw: float, lo
 
 
 func _show_pose(peer: int, stamp: float, planet: PackedFloat64Array, yaw: float, look: float, emotion: int, out: bool) -> void:
-	var jet := emotion >> 8   # v18 jetpack: see _pose_tick
+	var eva := bool(emotion & EVA.FLAG)
+	if eva and not eva_crew.has(peer): return
+	var grip := bool(emotion & EVA.GRIP)
+	var jet := (emotion >> 8) & 255   # v18 jetpack: see _pose_tick
 	emotion &= 0xFF
 	if outside_of.get(peer, false) != out:
 		outside_of[peer] = out
@@ -1201,6 +1297,7 @@ func _show_pose(peer: int, stamp: float, planet: PackedFloat64Array, yaw: float,
 		avatars.update(peer, planet, yaw, look, emotion, out, stamp)
 	else:
 		avatars.update(peer, planet, yaw, look, emotion, out)
+	if eva: avatars.eva_pose(peer,eva_crew[peer],grip)
 	var chubz: Node = avatars.body(peer) if avatars.has_method("body") else null   # v18 jetpack
 	if chubz and chubz.get("jetpack"):
 		chubz.jetpack.show_flags(jet if out else 0)

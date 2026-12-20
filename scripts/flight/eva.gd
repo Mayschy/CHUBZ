@@ -1,0 +1,232 @@
+extends RefCounted
+## EVA lives in the rail's frame. Orbital velocity, floating-origin changes and
+## guest snapshot interpolation are inherited exactly once from the rocket.
+const Hardware = preload("res://scripts/flight/eva_hardware.gd")
+const Orbit = preload("res://scripts/flight/orbit.gd")
+const LIMIT := 20.0
+const REST := Vector3(0,-.43,.44)
+const EXIT := Hardware.GUIDE+Vector3.BACK*.023
+const BELT := Vector3(0,.39,0)
+const FLAG := 1 << 16
+const GRIP := 1 << 17
+
+var active := false
+var pending := false
+var held := false
+var winding := false
+var drift := Vector3.ZERO
+var home_uid := -1
+var home_kind := ""
+var rail: Node3D
+var cable: MeshInstance3D
+var obstacles: Array[AABB] = []
+
+
+static func outward(h: Dictionary) -> Vector3:
+	var row: Dictionary = h.body.stack.entries[h.index]
+	return RocketPart.orientation(row)*(Vector3.FORWARD if h.uid & RocketStack.OPPOSITE else Vector3.BACK)
+
+
+# Conservative rail-local bounds leave room for the helmet and boots.
+# Keeping a clear path to REST lets the winch pull straight back.
+static func clearance(h: Dictionary) -> Array[AABB]:
+	var stack: RocketStack = h.body.stack
+	var z := outward(h)
+	var basis := Basis(Vector3.UP.cross(z),Vector3.UP,z)
+	var anchor: Vector3 = h.local+z*(h.radius+.16)
+	var bounds: Array[AABB] = []
+	for i in stack.parts.size():
+		if i==h.index: continue
+		var part: RocketPart = stack.parts[i]
+		var center: Vector3 = basis.transposed()*(stack.positions[i]-anchor)-BELT
+		var half := Vector3(part.radius+.25,part.height*.5+.52,part.radius+.25)
+		if center.z+half.z>.32:
+			bounds.append(AABB(center-half,2.*half))
+	return bounds
+
+
+static func hatch(b, uid: int) -> Dictionary:
+	for h in b.hatches():
+		if h.body==b.rocket and h.kind=="passenger" and (uid==h.uid or uid<0 and not b.net):
+			if not clearance(h).any(func(box): return box.has_point(REST)):
+				return h
+	return {}
+
+
+static func unsafe(b) -> String:
+	var r: RocketBody = b.rocket
+	var f = b.get_parent()
+	if not b.launched or r.broken or r.on_ground or r.altitude()<80000:
+		return "80 km required"
+	if Engine.time_scale!=1.0:
+		return "set time to 1x"
+	if r.delivered_thrust>0 or r.throttle>0 or f.throttle_command>0 or f.pilot.mode:
+		return "cut engines (X)"
+	var guest: bool = b.net!=null and not b.net.authority()
+	var spin: float = b.net.main.spin if guest else r.angular_velocity.length()
+	if spin>.05:
+		return "reduce spin"
+	var v: Vector3 = b.net.main.velocity if guest else r.linear_velocity
+	var orbit := Orbit.solve(r.world.radial(r.position),v)
+	if orbit.energy>=0 or orbit.pe<r.world.top:
+		return "stable orbit required"
+	return ""
+
+
+func status(b) -> Array:
+	if pending: return ["wait","EVA   awaiting crew"]
+	if b.net and b.seat!="passenger":
+		return ["locked","EVA   crew pod only"]
+	if hatch(b,b.seat_uid if b.net else -1).is_empty():
+		return ["locked","EVA   no clear crew hatch"]
+	var why := unsafe(b)
+	return ["locked","EVA   "+why] if why else ["ok","EVA   hold F to exit"]
+
+
+static func mount(b, uid: int) -> Node3D:
+	var h := hatch(b,uid)
+	if h.is_empty(): return null
+	var normal := outward(h)
+	return Hardware.mount(b.rocket,h.local+normal*(h.radius+.16),normal)
+
+
+func start(b, uid: int) -> void:
+	pending = false
+	if active or b.outside: return
+	rail = mount(b,uid)
+	if not rail: return
+	obstacles = clearance(hatch(b,uid))
+	active = true
+	home_uid = b.seat_uid
+	home_kind = b.seat
+	b.exit_uid = uid
+	b.outside = true
+	b.seat = ""
+	b.seat_uid = -1
+	b.disembarking.emit()
+	b.frame = rail
+	var p = b.PLAYER.new()
+	b.player = p
+	p.hall_mode = false
+	p.scale = Vector3.ONE*.5
+	rail.add_child(p)
+	p.set_physics_process(false)
+	p.collision_mask = 0
+	p.collision_layer = 0
+	p.camera.far = 220000
+	b.Jetpack.attach(p).hint_time = 0.0
+	cable = Hardware.line(rail)
+	cable.top_level = false
+	cable.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_INHERIT
+	grip(p)
+	p.reset_physics_interpolation()
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	b.seat_changed.emit()
+	draw(b)
+
+
+func finish(b) -> void:
+	pending = false
+	if not active: return
+	active = false
+	winding = false
+	held = false
+	b.enter_seat(home_uid,home_kind)
+	rail = null
+	cable = null
+
+
+func near(p) -> bool:
+	return p.position.distance_to(REST)<.85
+
+
+static func hands(p, bar: Node3D) -> void:
+	p.cargo_hands = [bar.to_global(Vector3.RIGHT*.154),bar.to_global(Vector3.LEFT*.154)]
+
+
+func grip(p) -> void:
+	held = true
+	winding = false
+	drift = Vector3.ZERO
+	p.position = REST
+	p.rotation.y = 0
+	p.look_x = -.52
+	p.head.rotation.x = p.look_x
+	hands(p,rail)
+
+
+func key(b, code: int) -> void:
+	if b.mission.open: return
+	var p = b.player
+	match code:
+		KEY_F:
+			if near(p):
+				if b.net: b.net.request_eva(false)
+				else: finish(b)
+		KEY_E:
+			if held:
+				held = false
+				p.cargo_hands = []
+			elif near(p): grip(p)
+		KEY_R:
+			if not held: winding = true
+
+
+func move(p, dt: float, thrust: Vector3) -> void:
+	var pack = p.jetpack
+	pack.step(dt,true,not thrust.is_zero_approx() and not held and not winding)
+	if held:
+		p.rotation.y = clampf(p.rotation.y,-1.25,1.25)
+		hands(p,rail)
+		return
+	if winding:
+		drift = Vector3.ZERO
+		p.position = p.position.move_toward(REST,3.8*dt)
+		if p.position.is_equal_approx(REST): grip(p)
+		return
+	if pack.burning:
+		drift = (drift+thrust.limit_length()*pack.choke*dt*3.5).limit_length(4.)
+	# Keep the line on the hatch side of the hull and remove only the
+	# outward component of speed when the tether becomes taut.
+	var offset: Vector3 = p.position+BELT-EXIT+drift*dt
+	if offset.z<.27:
+		offset.z = .27
+		drift.z = maxf(0.,drift.z)
+	if offset.length_squared()>LIMIT*LIMIT:
+		var n := offset.normalized()
+		offset = n*LIMIT
+		drift -= n*maxf(0.,n.dot(drift))
+	var next := EXIT+offset-BELT
+	for box in obstacles:
+		if box.intersects_segment(REST,next)!=null or box.intersects_segment(p.position,next)!=null:
+			drift = Vector3.ZERO
+			return
+	p.position = next
+
+
+func tick(b, dt: float) -> void:
+	if not b.net and unsafe(b):
+		finish(b)
+		b.refuse("EVA ended   automatic recovery")
+		return
+	var p = b.player
+	var thrust := Vector3.ZERO
+	if not b.mission.open:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		var d: Vector2 = p.direction()
+		thrust = (p.basis*p.head.basis).orthonormalized()*Vector3(d.x,0,d.y)
+		thrust.y += float(Input.is_physical_key_pressed(KEY_SPACE))-float(Input.is_physical_key_pressed(KEY_CTRL))
+	move(p,dt,thrust)
+	draw(b)
+
+
+func draw(b) -> void:
+	var p = b.player
+	Hardware.connect_line(cable,EXIT,p.position+BELT)
+	var length: float = (p.position+BELT-EXIT).length()
+	var action := "E   Release" if held else "E   Grab rail" if near(p) else "R   Winch"
+	if winding: action = "Winching..."
+	if near(p): action += "     F   Board"
+	b.label.visible = not b.mission.open
+	b.label.text = "EVA    %.1f / 20 m      %s" % [length,action]
+	if not held and not winding: b.label.text += "\nWASD   Jetpack     Space / Ctrl   Up / Down"

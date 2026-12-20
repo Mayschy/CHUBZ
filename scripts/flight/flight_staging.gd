@@ -27,7 +27,7 @@ func remaining() -> String:
 func ignite() -> void:
 	# Online the cockpit may belong to another player: ask the net layer.
 	var away: bool = flight.net.pilot_away() if flight.net else flight.boarding.outside
-	if away or flight.rocket.broken or flight.stage>=Workshop.stages:
+	if flight.eva_busy() or away or flight.rocket.broken or flight.stage>=Workshop.stages:
 		return
 	if not flight.launched:
 		flight.launched = true

@@ -14,7 +14,7 @@ var banner_text: Label
 
 const HINTS := [["W / S","Pitch"],["A / D","Yaw"],["Q / E","Roll"],["Shift / Ctrl","Throttle"],
 	["Space","Stage"],["T","Stability"],["N","Legs"],["P","Arm chute"],["L","Lights"],["I","Cabin view"],
-	["M","Map"],["RMB","Look"],["C / F","Cam / Focus"],["H / V","Readouts"],["Hold F","Exit"],
+	["M","Map"],["RMB","Look"],["C / F","Cam / Focus"],["H / V","Readouts"],["Hold F","Exit / EVA"],
 	["F1–F5","Panels"],["F6","All panels"]]
 
 var bubble: PanelContainer
@@ -225,7 +225,7 @@ func refresh(t: FlightSession.Telemetry, delta: float) -> void:
 		var hop_text: String = flight.pilot.status if flight.pilot.status else "Hop autopilot"
 		flight.stage_info.text += "\nG   "+(("HOP " + flight.pilot.mode.to_upper()) if flight.pilot.mode else hop_text)+"     X   Cut"
 	elif flight.guided_design and (flight.stage==0 or flight.pilot.mode or (flight.stage==2 and t.altitude_asl>t.air_top)): flight.stage_info.text += "\nG   "+(flight.pilot.mode if flight.pilot.mode else "Guidance")+"     X   Cut"
-	flight.ignition.disabled = t.outside or flight.stage>=Workshop.stages or t.broken
+	flight.ignition.disabled = flight.eva_busy() or t.outside or flight.stage>=Workshop.stages or t.broken
 	flight.ignition.text = "Stage %d [Space]" % (flight.stage+1) if flight.stage<Workshop.stages else "Sequence complete"
 	flight.portrait.stable = t.orbit.get("pe",-1)>t.air_top
 	flight.portrait.react(t,delta)
