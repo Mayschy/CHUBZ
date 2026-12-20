@@ -480,6 +480,8 @@ func _wild_cell(a: PackedFloat64Array, f: Basis, ci: int, cj: int, rng: RandomNu
 		var e := s[3]
 		if e<Terrain.SEA+.8 or Stations.clear_of_trees(s[0],s[1],s[2]):
 			continue
+		if Vector3(s[0],s[1],s[2]).normalized().distance_to(Terrain.CRATER_DIR)*R < Terrain.CRATER_RADIUS:
+			continue
 		var biome := force_biome if force_biome>=0 else shaper.biome(s[0],s[1],s[2])
 		if keep>DENSITY[biome]:
 			continue

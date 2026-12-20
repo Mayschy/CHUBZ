@@ -25,6 +25,9 @@ const SEA := -6.0
 const TOP := 4000.0
 const FLAT := 560.0       # great-circle metres from the pad kept at datum level
 const BLEND := 4600.0     # rolling hills are fully developed beyond this distance
+# Unit direction at DESERT_AT. Chord distance retains precision at metre scales.
+const CRATER_DIR := Vector3(.94321534,.06595604,.32556815)
+const CRATER_RADIUS := 100.0
 const DESERT_AT := Vector2(19.0,86.0)     # v0.0.22 region centres: latitude, longitude
 const ALPINE_AT := Vector2(40.0,-60.0)
 
@@ -298,6 +301,11 @@ func elevation(x: float, y: float, z: float) -> float:
 	# v0.0.22: Stations.flatten() only matters within its BLEND radius; skip the
 	# (comparatively slow) call elsewhere. Same result either way.
 	var r := sqrt(x*x+y*y+z*z)
+	if r>0 and x*CRATER_DIR.x+y*CRATER_DIR.y+z*CRATER_DIR.z > r*.999999:
+		var distance := Vector3(x/r,y/r,z/r).distance_to(CRATER_DIR)*RADIUS
+		# Level impact floor, raised lip, blend back into the original dunes.
+		var profile := 104.0+32.0*smoothstep(.22,.91,distance/CRATER_RADIUS)
+		return lerpf(profile,e,smoothstep(.94,1.35,distance/CRATER_RADIUS))
 	for d in station_dirs:
 		if (x*d.x+y*d.y+z*d.z)>r*.99984:     # cos((Stations.BLEND + 100 m) / RADIUS)
 			return Stations.flatten(x,y,z,e)
@@ -502,6 +510,10 @@ func shade(e: float, steep: float, x: float, y: float, z: float) -> Color:
 		c = c.lerp(_shade_desert(e,steep,g,p,dx*RADIUS,dy*RADIUS,dz*RADIUS),sand)
 	if high>0.0:
 		c = c.lerp(_shade_alpine(e,steep,g,p,dx*RADIUS,dy*RADIUS,dz*RADIUS),high)
+	if dx*CRATER_DIR.x+dy*CRATER_DIR.y+dz*CRATER_DIR.z > .999999:
+		var q := Vector3(dx,dy,dz).distance_to(CRATER_DIR)*RADIUS/CRATER_RADIUS
+		c = c.lerp(Color("#392827"),(1.0-smoothstep(.29,.92,q+.16*g))*.92)
+		c = c.lerp(Color("#f3c58a"),.56*(1.0-smoothstep(.02,.19,absf(q-.94)+.08*g)))
 	return c
 
 

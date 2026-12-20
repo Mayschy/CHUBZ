@@ -201,7 +201,7 @@ func cargo_state(ints: PackedInt32Array, coords: PackedFloat64Array) -> void:
 	var present := {}
 	for c in n:
 		var id := ints[i]
-		var kind: String = Cargo.KINDS[clampi(ints[i + 1], 1, 2)]
+		var kind: String = Cargo.KINDS[clampi(ints[i + 1], 1, Cargo.KINDS.size()-1)]
 		var carrier := ints[i + 2]
 		i += 3
 		var base := c * 7
@@ -239,7 +239,7 @@ func cargo_state(ints: PackedInt32Array, coords: PackedFloat64Array) -> void:
 	i += 1
 	var cells := {}
 	for c in m:
-		cells[ints[i]] = [Cargo.KINDS[clampi(ints[i + 1], 0, 2)], Cargo.KINDS[clampi(ints[i + 2], 0, 2)]]
+		cells[ints[i]] = [Cargo.KINDS[clampi(ints[i + 1], 0, Cargo.KINDS.size()-1)], Cargo.KINDS[clampi(ints[i + 2], 0, Cargo.KINDS.size()-1)]]
 		i += 3
 	if i < ints.size():
 		var opened := {}

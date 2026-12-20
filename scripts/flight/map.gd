@@ -416,6 +416,7 @@ func _paint_globe(c: CanvasItem) -> void:
 		_label(c,at+Vector2(16,-10),"IMPACT  "+clock(impact_time),Color(RED,alpha),16)
 	# Pad.
 	var pad := Vector3.UP*World.radius
+	_desert(c)
 	_pad(c,project(pad),hidden(pad))
 	for station in Stations.LIST:   # v20 station
 		var spot := Stations.direction(station)*World.radius
@@ -441,7 +442,30 @@ func _pad(c: CanvasItem, at: Vector2, behind: bool) -> void:
 	_label(c,at+Vector2(-62,-10),"PAD",Color(Color.WHITE,alpha),15)
 
 
-## v20 station: teal "H" disc with the station name; the contract's target pulses.
+func _desert(c: CanvasItem, rect := Rect2()) -> void:
+	var flat := rect.has_area()
+	for f: Vector4 in get_node("/root/Navigation").sand.fronts:
+		var d := Vector3(f.x,f.y,f.z)
+		var spot := _chart_point(rect,_uv(d)) if flat else project(d*World.radius)
+		if flat and not rect.has_point(spot):
+			continue
+		var radius := f.w/World.radius*(rect.size.x*chart_zoom/TAU if flat else scale_px)
+		var opacity := smoothstep(0,3000,f.w)*(.36 if not flat and hidden(d*World.radius) else 1.0)
+		for ring in 4:
+			c.draw_circle(spot,maxf(radius,15.0)*(1.0-.17*ring),Color(.57,.20,.045,.42*opacity))
+		c.draw_arc(spot,maxf(radius,15.0),0,TAU,32,Color(ORANGE,opacity),1.5,true)
+	var p := Terrain.CRATER_DIR*World.radius
+	var at := _chart_point(rect,_uv(p)) if flat else project(p)
+	if flat and not rect.has_point(at):
+		return
+	var tint := Color(ORANGE,.5 if not flat and hidden(p) else 1.0)
+	c.draw_circle(at,7,SPACE)
+	for sign_x in [-1,1]:
+		var v := Vector2(sign_x,1)*4
+		c.draw_line(at-v,at+v,tint,2,true)
+	_label(c,at+Vector2(11,24),"WRECK",tint,14)
+
+
 func _station(c: CanvasItem, at: Vector2, station: Dictionary, behind: bool) -> void:
 	var alpha := .45 if behind else 1.0
 	var goal: bool = Contracts.current().get("station",&"")==station.id and Contracts.active()
@@ -585,6 +609,7 @@ func _paint_chart(c: CanvasItem) -> void:
 			c.draw_line(at+Vector2(-7,-7),at+Vector2(7,7),RED,3,true)
 			c.draw_line(at+Vector2(-7,7),at+Vector2(7,-7),RED,3,true)
 			_label(c,at+Vector2(14,-8),"IMPACT  "+clock(impact_time),RED,15)
+	_desert(c,rect)
 	var pad := _chart_point(rect,Vector2(.5,.5))
 	if rect.has_point(pad): _pad(c,pad,false)
 	for station in Stations.LIST:   # v20 station
@@ -662,7 +687,8 @@ func _paint_legend(c: CanvasItem) -> void:
 	var items := [
 		["line",TEAL,"Trajectory in space"],["line",ORANGE,"Inside the atmosphere"],
 		["dash",AIR,"Atmosphere top"],["diamond",TEAL,"Apoapsis / periapsis"],
-		["ship",GOLD,"Your ship"],["pad",ORANGE,"Launch pad"],["station",TEAL,"Station"],["impact",RED,"Predicted impact"]]
+		["ship",GOLD,"Your ship"],["pad",ORANGE,"Launch pad"],["station",TEAL,"Station"],["impact",RED,"Predicted impact"],
+		["dust",ORANGE,"Sandstorm"]]
 	var rect := _legend_rect()
 	c.draw_style_box(SetDressing.drawn("plate"),rect)
 	var head := Rect2(rect.position+Vector2(6,5),Vector2(rect.size.x-12,34))
@@ -686,11 +712,14 @@ func _paint_legend(c: CanvasItem) -> void:
 				c.draw_line(at+Vector2(-3,-4),at+Vector2(-3,4),Color.WHITE,1.6)
 				c.draw_line(at+Vector2(3,-4),at+Vector2(3,4),Color.WHITE,1.6)
 				c.draw_line(at+Vector2(-3,0),at+Vector2(3,0),Color.WHITE,1.6)
+			"dust":
+				c.draw_circle(at,8,Color(.57,.20,.045))
+				c.draw_arc(at,8,0,TAU,24,it[1],1.5,true)
 			"impact":
 				c.draw_line(at+Vector2(-6,-6),at+Vector2(6,6),it[1],3)
 				c.draw_line(at+Vector2(-6,6),at+Vector2(6,-6),it[1],3)
 		_text(c,at+Vector2(26,6),it[2],SetDressing.TEXT,15)
-		y += 26
+		y += 23
 	# Elevation ramp, sampled from the bake palette.
 	_text(c,Vector2(rect.position.x+20,y+8),"ELEVATION",Color(ICE,.75),12,"caps")
 	var bar := Rect2(rect.position.x+20,y+16,rect.size.x-40,12)

@@ -145,6 +145,9 @@ func _ready() -> void:
 	station = preload("res://scripts/flight/station.gd").new()   # v20 station
 	station.flight = self
 	add_child(station)
+	var wreck := preload("res://scripts/flight/wreck.gd").new()
+	wreck.flight = self
+	add_child(wreck)
 	_follow_camera(1.0)
 	relief.settle(camera.global_position)
 	if Session.online():

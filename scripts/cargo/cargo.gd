@@ -8,11 +8,11 @@ extends RefCounted
 ## stage separation and the JSON design ("cargo": [[uid, "S", "L"], ...], an
 ## optional field older builds ignore).
 
-const KINDS := ["", "S", "L"]           # network codes 0, 1, 2
-const MASS := {"S": 30.0, "L": 80.0}
-const SIZE := {"S": .44, "L": .62}      # edge, rocket scale (the hall shows K = 2)
-const TITLE := {"S": "Crate S", "L": "Crate L"}
-const SLOW := {"S": .85, "L": .6}       # walking speed while carrying
+const KINDS := ["", "S", "L", "W"]      # W = wreck salvage, L handling
+const MASS := {"S": 30.0, "L": 80.0, "W": 80.0}
+const SIZE := {"S": .44, "L": .62, "W": .62}      # edge, rocket scale (the hall shows K = 2)
+const TITLE := {"S": "Crate S", "L": "Crate L", "W": "Wreck core (L)"}
+const SLOW := {"S": .85, "L": .6, "W": .6}       # walking speed while carrying
 const MODEL := {"S": "res://assets/models/crate_small.glb", "L": "res://assets/models/crate_large.glb"}
 const BAY_MODEL := "res://assets/models/cargo_bay.glb"
 const BAY_ID := "cargo"
@@ -100,6 +100,19 @@ static var _crates: Dictionary = {}
 ## A crate model (centre at the origin, rocket scale): the GLB from cargo-art,
 ## or a procedural crate until it exists.
 static func crate_model(kind: String) -> Node3D:
+	if kind == "W":
+		var core := Node3D.new()
+		core.name = "WreckCore"
+		var frame := _material(Color("#433431"),.62,.55)
+		var shield := _material(Color("#bc572f"),.74,.35)
+		var lamp := _material(Color("#ffd694"),.3,.15,Color("#ff981a"))
+		_box(core,core,Vector3(.51,.48,.51),Vector3.ZERO,frame)
+		for side in [-1,1]:
+			_box(core,core,Vector3(.59,.085,.59),Vector3.UP*.255*side,shield).rotation.y = .045*side
+			_box(core,core,Vector3(.32,.055,.025),Vector3(0,.1,.26*side),lamp)
+			for i in 5:
+				_box(core,core,Vector3(.035,.04,.54),Vector3(.26*side,0,0)+Vector3.UP*(i-2)*.064,frame)
+		return core
 	var path: String = MODEL[kind]
 	if ResourceLoader.exists(path):
 		var scene = load(path)
