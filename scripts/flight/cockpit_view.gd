@@ -103,6 +103,7 @@ func enable() -> bool:
 	body.add_child(interior)
 	interior.reset_physics_interpolation()
 	if kind=="lounge":
+		add_poster(interior)
 		opposite = preload("res://assets/models/pip.glb").instantiate()
 		opposite.name = "Seatmate"
 		interior.add_child(opposite)
@@ -293,3 +294,20 @@ func local_eye() -> Vector3:
 	if not is_instance_valid(body) or not is_instance_valid(interior):
 		return Vector3.INF
 	return interior.global_transform.affine_inverse()*camera.global_position
+
+
+static func add_poster(cabin: Node3D) -> void:
+	for photo in [false,true]:
+		var panel := MeshInstance3D.new()
+		var quad := QuadMesh.new()
+		quad.size = Vector2(.16,.235) if photo else Vector2(.174,.249)
+		var paper := StandardMaterial3D.new()
+		paper.roughness = 1.0
+		paper.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		if photo:
+			paper.albedo_texture = load("res://assets/models/vista_poster.png")
+		quad.material = paper
+		panel.mesh = quad
+		panel.rotation.y = -PI/2
+		panel.position = Vector3(.819 if photo else .82,-.315,0)
+		cabin.add_child(panel)

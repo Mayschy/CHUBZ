@@ -71,6 +71,10 @@ var muted_driver := AudioServer.get_driver_name() == "Dummy"
 ## Elsewhere (hall, lower atmosphere, other biomes) the procedural score plays.
 ## v0.0.26.1: within 15 km of Polar Cap Station (the blizzard) "blizzard" replaces "winter".
 const TRACKS := {
+	"desert": "res://assets/music/desert.ogg",
+	"desert_night": "res://assets/music/desert_night.ogg",
+	"sandstorm": "res://assets/music/sandstorm.ogg",
+	"wreck": "res://assets/music/wreck.ogg",
 	"space_calm": "res://assets/music/space_calm.ogg",
 	"space_drift": "res://assets/music/space_drift.ogg",
 	"storm_orbit": "res://assets/music/storm_orbit.ogg",
@@ -222,7 +226,7 @@ func voice(kind: String, seconds: float) -> AudioStreamPlayer:
 				# A hollow slap, then falling spray that thins out.
 				var slap := .62*sin(phase*(82-38*t))*exp(-11*t)
 				var spray := (1.3*(mid-low)+.5*(noise-mid))*exp(-3.2*t)*(.6+.4*sin(phase*7.3))
-				amplitude = (slap+spray+.35*air*exp(-1.6*t))*smoothstep(0,.006,t)
+				amplitude = tanh(slap+spray+.35*air*exp(-1.6*t))*smoothstep(0,.006,t)
 			"jet":
 				# v18 jetpack: hissing gas over a small throaty rumble.
 				var rumble := 4.2*(body-sub)*(.9+.1*sin(phase*7.3))
@@ -481,6 +485,16 @@ static func music_zone(dir: Vector3, altitude: float, top: float, snow: bool, bl
 
 
 ## The listener is the active 3D camera, so every co-op player hears their own view.
+static func desert_zone(dir: Vector3, nav: Node) -> String:
+	if nav.sandstorm_distance(dir) <= 3000.0:
+		return "sandstorm"
+	if Terrain.CRATER_DIR.angle_to(dir)*Terrain.RADIUS <= 3000.0:
+		return "wreck"
+	if Terrain.main().biome_v(dir) == Terrain.Biome.DESERT:
+		return "desert_night" if nav.is_night(dir) else "desert"
+	return ""
+
+
 func music_zone_of(scene: Node, dt: float) -> String:
 	var world = scene.get("world")
 	if world==null or scene.get("rocket")==null:
@@ -490,6 +504,10 @@ func music_zone_of(scene: Node, dt: float) -> String:
 	var c: PackedFloat64Array = world.planet(spot)
 	var dir := Vector3(c[0],c[1],c[2]).normalized()
 	var height: float = world.altitude(spot)
+	if height < STORM_LOW:
+		var desert := desert_zone(dir,get_node("/root/Navigation"))
+		if desert != "":
+			return desert
 	snow_check -= dt
 	if snow_check<=0:
 		snow_check = 1.0

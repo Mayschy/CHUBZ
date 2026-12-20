@@ -88,6 +88,15 @@ func run():
 
 
 ## v0.0.26 streamed music: zones, the space rotation and loopable OGG files.
+class DesertWeather extends Node:
+	var edge := 3000.0
+	var night := false
+	func sandstorm_distance(_dir: Vector3) -> float:
+		return edge
+	func is_night(_dir: Vector3) -> bool:
+		return night
+
+
 func music_checks(sound, b: RocketBody) -> void:
 	for i in 60:
 		if sound.zone=="space": break
@@ -110,6 +119,17 @@ func music_checks(sound, b: RocketBody) -> void:
 	check(Stations.distance(polar,far)>sound.BLIZZARD_RADIUS and zone.call(far,1500,top,true,false)=="winter","Calm snow 20 km from the station")
 	check(zone.call(dir,top*.5,top,snow,true)=="storm_close","Storm above the blizzard")
 	check(zone.call(dir,top*.5,top,snow)=="storm_close","Descent to Polar Cap goes through the storm")
+	var weather := DesertWeather.new()
+	var desert: Callable = sound.get_script().desert_zone
+	check(desert.call(Terrain.CRATER_DIR,weather)=="sandstorm","Storm overrides wreck at 3 km")
+	weather.edge += 1
+	check(desert.call(Terrain.CRATER_DIR,weather)=="wreck","Wreck outside storm")
+	var dune := Stations.direction(Stations.by_id(&"dune"))
+	check(desert.call(dune,weather)=="desert","Dune day")
+	weather.night = true
+	check(desert.call(dune,weather)=="desert_night","Dune night")
+	check(desert.call(Vector3.UP,weather)=="","No dunes at launch")
+	weather.free()
 	for id in sound.TRACKS:
 		var stream: AudioStream = load(sound.TRACKS[id])
 		check(stream is AudioStreamOggVorbis and stream.get_length()>90,id+" loads, %.0f s" % stream.get_length())
