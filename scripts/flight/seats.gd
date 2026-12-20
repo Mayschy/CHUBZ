@@ -40,7 +40,7 @@ static func locate(bodies: Array, uid: int) -> Dictionary:
 				return {"body":body,"index":stack.parts.find(RocketStack.CAPSULE)}
 			continue
 		for i in stack.entries.size():
-			if int(stack.entries[i].uid)==uid:
+			if int(stack.entries[i].uid)==(uid & ~RocketStack.OPPOSITE):
 				return {"body":body,"index":i}
 	return {}
 
@@ -61,15 +61,16 @@ static func hatches(bodies: Array) -> Array:
 			continue
 		for i in stack.entries.size():
 			var row: Dictionary = stack.entries[i]
-			if row.id=="capsule" or row.id==POD_ID:
+			if row.id=="capsule" or row.id in [POD_ID,"lounge"]:
 				found[int(row.uid)] = {"body":body,"index":i}
 				entries.append(row)
 	var result := []
 	if not anonymous.is_empty():
 		result.append(_hatch(-1,PILOT,anonymous))
 	for seat in rows(entries):
-		if found.has(seat.uid):
-			result.append(_hatch(seat.uid,seat.kind,found[seat.uid]))
+		var part_uid: int = seat.uid & ~RocketStack.OPPOSITE
+		if found.has(part_uid):
+			result.append(_hatch(seat.uid,seat.kind,found[part_uid]))
 	return result
 
 

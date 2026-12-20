@@ -467,7 +467,17 @@ func host_hangar() -> void:
 
 func host_three() -> void:
 	session.nick = "Hosty"
-	design(2)
+	var lounge := OS.get_environment("CHUBZ_LOUNGE") == "1"
+	if lounge:
+		workshop.layout = []
+		workshop.stages = 1
+		var y := 0.0
+		for id in ["heavy", "wide", "lounge", "collar", "capsule"]:
+			var h: float = workshop.CATALOG[id].height
+			workshop.layout.append(workshop.item(id, Vector3.UP * (y + h / 2)))
+			y += h
+	else:
+		design(2)
 	check(session.host(port) == OK, "Host opens UDP %d" % port)
 	session.start()
 	await until(func(): return hall() != null and hall().net != null, 30)
@@ -499,7 +509,16 @@ func host_three() -> void:
 	var sb = await ask(b, "fstate")
 	var alfa_seat = sa.seat_uid
 	check(sa.seat == "passenger" and sb.seat == "passenger" and sa.seat_uid != sb.seat_uid and seat_of(f) == "pilot",
-		"Host pilot, Alfa and Bravo in the two crew pods (%s / %s)" % [str(sa.seat_uid), str(sb.seat_uid)])
+		"Host pilot, Alfa and Bravo in separate seats (%s / %s)" % [str(sa.seat_uid), str(sb.seat_uid)])
+	if lounge:
+		check((sa.seat_uid ^ sb.seat_uid) == RocketStack.OPPOSITE, "Both guests share one C-04")
+		var ca = await ask(a, "lounge_view")
+		var cb = await ask(b, "lounge_view")
+		if check(ca is Dictionary and cb is Dictionary, "Both guests can enter the Vista interior"):
+			check(ca.clear_hud and cb.clear_hud, "No passenger hints or guest controls after F4 and F6")
+			var sight: Vector3 = ca.eye.direction_to(cb.eye)
+			check(ca.eye.distance_to(cb.eye) > .5 and ca.forward.dot(sight) > .9 and cb.forward.dot(sight) < -.9,
+				"C-04 guests face one another (%s / %s)" % [ca.eye, cb.eye])
 	var la = await ask(a, "lift")
 	check(la is Dictionary and not la.shown and not lift_info(f).shown, "Pad: all seated, the shared lift is hidden")
 	var pad: PackedFloat64Array = f.world.planet(f.rocket.global_position)
@@ -1151,8 +1170,8 @@ func host_far() -> void:
 	check(ui is Dictionary and ui.plates.is_empty(), "Alfa: no big plate after the touchdown (%s)" % str(ui.get("plates") if ui is Dictionary else ui))
 	check(mine.is_empty(), "Host: no big plate after the touchdown (%s)" % str(mine))
 	var m := menus(f)
-	check(m.pause.has("Relaunch from Pad") and m.pause.has("Return to Workshop") and m.controls.has("Relaunch from Pad") and m.controls.has("Return to Workshop"),
-		"Host: Relaunch / Return to Workshop in Esc and F4 (%s / %s)" % [str(m.pause), str(m.controls)])
+	check(m.pause.has("Relaunch from Pad") and not m.pause.has("Return to Workshop") and m.controls.has("Relaunch from Pad") and not m.controls.has("Return to Workshop"),
+		"Host: only relaunch at a distant station in Esc and F4 (%s / %s)" % [str(m.pause), str(m.controls)])
 	check(ui is Dictionary and not ui.pause.has("Relaunch from Pad") and not ui.pause.has("Return to Workshop") and ui.controls.is_empty(),
 		"Alfa: no Relaunch / Return in Esc or F4, the host decides (%s / %s)" % [str(ui.get("pause") if ui is Dictionary else ""), str(ui.get("controls") if ui is Dictionary else "")])
 	# ---- (4) Alfa steps out beside the crew pod, on both machines. Hold F like
@@ -1597,6 +1616,15 @@ func client_command(command: String, args: Array):
 			return warp_view(f) if f else null
 		"hop_status":   # v22 far
 			return String(f.pilot.get("status")) if f else null
+		"lounge_view":
+			if not f or not f.cockpit.enable():
+				return false
+			var cabin = f.cockpit
+			if not cabin.interior.scene_file_path.ends_with("lounge_interior.glb"):
+				return false
+			f.hud.toggle_panel(3)
+			f.hud.set_panel(-1,true)
+			return {"clear_hud": not f.hud.controls.visible and not f.boarding.label.visible, "eye": cabin.local_eye(), "forward": cabin.interior.global_basis.inverse() * -cabin.camera.global_basis.z}
 		"cam_start":   # v22 far: cabin view on, every frame sampled (tools/jitter.gd)
 			if not f or not f.cockpit.enable():
 				return false

@@ -12,12 +12,13 @@ const INTERIOR_LAYER := 1 << 16
 const MODELS := {
 	"pilot": "res://assets/models/capsule_interior.glb",
 	"passenger": "res://assets/models/passenger_interior.glb",
+	"lounge": "res://assets/models/lounge_interior.glb",
 }
 ## Eye point in the part frame (Godot axes: +Z is the hatch / window side).
-const EYES := {"pilot": Vector3(0,.17,-.06), "passenger": Vector3(0,.1,-.12)}
+const EYES := {"pilot": Vector3(0,.17,-.06), "passenger": Vector3(0,.1,-.12), "lounge": Vector3(0,.126,-.494)}
 ## Head lean toward the look direction, so a Chubz can peer out of a porthole.
-const LEAN := {"pilot": .09, "passenger": .2}
-const YAW_LIMIT := {"pilot": 1.45, "passenger": 1.95}
+const LEAN := {"pilot": .09, "passenger": .2, "lounge": .11}
+const YAW_LIMIT := {"pilot": 1.45, "passenger": 1.95, "lounge": 2.15}
 const PITCH_LIMIT := Vector2(-.95,.85)
 const FOV := 74.0
 
@@ -28,6 +29,7 @@ var kind: String = ""
 var body: RigidBody3D
 var exterior: Node3D
 var interior: Node3D
+var opposite: Node3D
 var saved: Dictionary = {}          # GeometryInstance3D -> [layers, cast_shadow]
 var look: Vector2 = Vector2.ZERO    # yaw, pitch (smoothed)
 var aim: Vector2 = Vector2.ZERO     # yaw, pitch (target)
@@ -64,7 +66,8 @@ func seat() -> Dictionary:
 	var where := Seats.locate(boarding.all_bodies(),boarding.seat_uid)
 	if where.is_empty() or where.body.broken:
 		return {}
-	return {"kind":boarding.seat,"body":where.body,"index":where.index}
+	var vista: bool = where.body.stack.parts[where.index].id=="lounge"
+	return {"kind":"lounge" if vista else boarding.seat,"body":where.body,"index":where.index}
 
 
 func _scene(path: String) -> PackedScene:
@@ -99,6 +102,18 @@ func enable() -> bool:
 	interior.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	body.add_child(interior)
 	interior.reset_physics_interpolation()
+	if kind=="lounge":
+		opposite = preload("res://assets/models/pip.glb").instantiate()
+		opposite.name = "Seatmate"
+		interior.add_child(opposite)
+		opposite.scale = Vector3.ONE*.433
+		var second: bool = (flight.boarding.seat_uid & RocketStack.OPPOSITE)!=0
+		opposite.position = Vector3(0,-.362,-.533 if second else .533)
+		opposite.rotation.y = 0 if second else PI
+		# Bring the boots forward over the seat pan, with the heels below the knees.
+		for mesh in opposite.find_children("*","MeshInstance3D",true,false):
+			if String(mesh.name).begins_with("Boot") or String(mesh.name).begins_with("Sole") or String(mesh.name).begins_with("Toe"):
+				mesh.position.z += .33
 	for mesh in interior.find_children("*","GeometryInstance3D",true,false):
 		mesh.layers = 1 | INTERIOR_LAYER
 	var lamp := OmniLight3D.new()
@@ -106,6 +121,10 @@ func enable() -> bool:
 	lamp.light_color = Color("#ffd9a8")
 	lamp.light_energy = .22
 	lamp.omni_range = 1.1
+	if kind=="lounge":
+		lamp.position.y = .48
+		lamp.light_energy = .37
+		lamp.omni_range = 2.1
 	lamp.omni_attenuation = 1.2
 	lamp.light_cull_mask = INTERIOR_LAYER
 	lamp.shadow_enabled = false
@@ -147,6 +166,7 @@ func _release() -> void:
 	if is_instance_valid(interior):
 		interior.get_parent().remove_child(interior)
 		interior.queue_free()
+	opposite = null
 	interior = null
 	exterior = null
 	body = null
@@ -260,6 +280,11 @@ func _place() -> void:
 	var heading := Basis(Vector3.UP,look.x)
 	var eye: Vector3 = EYES[kind]+heading*Vector3(0,0,LEAN[kind]*clampf(absf(look.x)/1.2,0,1))
 	var view := Basis(Vector3.UP,PI+look.x)*Basis(Vector3.RIGHT,look.y)
+	if kind=="lounge":
+		var other_uid: int = flight.boarding.seat_uid ^ RocketStack.OPPOSITE
+		opposite.visible = flight.boarding.taken.has(other_uid)
+		if flight.boarding.seat_uid & RocketStack.OPPOSITE:
+			frame = frame.rotated_local(Vector3.UP,PI)
 	camera.global_transform = frame*Transform3D(view,eye)
 
 

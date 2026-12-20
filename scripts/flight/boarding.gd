@@ -16,7 +16,6 @@ var top_stop: bool = false            # held E stopped at the top hatch
 const PLAYER = preload("res://scripts/hall_player.gd")
 const Seats = preload("res://scripts/flight/seats.gd")
 const Jetpack = preload("res://scripts/flight/jetpack.gd")   # v18 jetpack
-const PASSENGER_HINT := "Passenger seat   I cabin view   M map   1-4 emotions   hold F to leave (on the ground)"
 const STEEL := Color("#405666")
 const EDGE := Color("#f39230")
 const GRIP := Color("#102533")
@@ -192,7 +191,7 @@ func near_seat() -> Dictionary:
 	for hatch in boardable():
 		if _reaches(hatch):
 			var d: float = player.global_position.distance_to(hatch.position)
-			if d<gap:
+			if d<gap or (is_equal_approx(d,gap) and taken.has(best.uid) and not taken.has(hatch.uid)):
 				gap = d
 				best = hatch
 	return best
@@ -206,7 +205,7 @@ func _reaches(hatch: Dictionary) -> bool:
 		var reach: float = hatch.radius+1.15
 		return absf(offset.dot(up))<.9 and offset.slide(up).length()<reach
 	var torso := player.position + Vector3.UP*.43
-	return absf(torso.y-spot.y)<.69 and Vector2(torso.x-spot.x,torso.z-spot.z).length() < 1.68
+	return absf(torso.y-spot.y)<.69 and Vector2(torso.x-spot.x,torso.z-spot.z).length() < maxf(1.68,hatch.radius+1.0)
 
 
 ## The hatch the marker points at: the one in reach, else the nearest
@@ -221,7 +220,7 @@ func _target() -> Dictionary:
 	var list := boardable()
 	for hatch in list:
 		var d: float = player.global_position.distance_to(hatch.position)
-		if d<gap:
+		if d<gap or (is_equal_approx(d,gap) and taken.has(best.uid) and not taken.has(hatch.uid)):
 			gap = d
 			best = hatch
 	if best.is_empty():
@@ -311,12 +310,8 @@ func _physics_process(dt: float) -> void:
 	if shared_lift:
 		_shared_lift(dt)
 	if not outside:
-		if seat==Seats.PASSENGER and not holding:
-			var flight := get_parent() as FlightSession
-			label.visible = not body.broken and (not flight or not flight.cockpit.active or not notice.is_empty())
-			label.text = notice if notice else PASSENGER_HINT
-		elif notice and not holding:
-			label.visible = true
+		if not holding:
+			label.visible = not notice.is_empty() and not body.broken
 			label.text = notice
 		return
 	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED and not mission.open:

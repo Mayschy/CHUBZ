@@ -121,7 +121,7 @@ func passenger(workshop):
 	access.enter_seat(pod,"passenger")
 	await ticks(3)
 	check(access.seat=="passenger" and access.seat_uid==pod and not access.outside,"enter_seat from inside: passenger")
-	check(access.label.visible and access.label.text==access.PASSENGER_HINT,"Passenger hint")
+	check(not access.label.visible,"No persistent passenger controls")
 	access.disembark()
 	await ticks(10)
 	var pip = access.player
