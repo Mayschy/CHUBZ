@@ -94,7 +94,6 @@ func terrain_checks() -> void:
 			for i in range(0,data.size(),16):
 				clear = clear and Vector3(data[i+3],data[i+7],data[i+11]).length()>100
 		check(clear, "%s free of ground cover, rocks and trees" % station.title)
-	view.water.free()
 	view.free()
 	var s: Dictionary = Stations.by_id(&"kettle")
 	check(not s.is_empty() and Stations.LIST.size() >= 1, "Kettle Flats is in Stations.LIST")
