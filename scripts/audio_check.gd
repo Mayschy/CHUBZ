@@ -77,8 +77,57 @@ func run():
 	b.position.y = b.world.top+100
 	for i in 6: await process_frame
 	check(sound.mode=="space","Space score")
+	await music_checks(sound,b)
 	sound.volume_changed("music",0)
 	for player in sound.melody+sound.chord:
 		if player.volume_linear>.0001: failures += 1
+	for id in sound.deck:
+		if sound.deck[id].volume_linear>.0001: failures += 1
 	print("Audio failures ",failures)
 	quit(int(failures>0))
+
+
+## v0.0.26 streamed music: zones, the space rotation and loopable OGG files.
+func music_checks(sound, b: RocketBody) -> void:
+	for i in 60:
+		if sound.zone=="space": break
+		await create_timer(.1).timeout
+	check(sound.zone=="space" and sound.track=="space_calm","Space opens with Calm (zone %s, track %s)" % [sound.zone,sound.track])
+	var top: float = b.world.top
+	var zone: Callable = sound.get_script().music_zone
+	check(zone.call(Vector3(0,0,1),top+10000,top,false)=="storm_orbit","Storm seen from orbit")
+	check(zone.call(Vector3(.2,0,.98).normalized(),top+1,top,false)=="storm_orbit","Storm edge from orbit")
+	check(zone.call(Vector3(0,1,0),top+1,top,false)=="space","Space away from the storm")
+	check(zone.call(Vector3(0,0,1),30000,top,true)=="storm_close","Inside the storm")
+	check(zone.call(Vector3(0,.6,.8),2000,top,true)=="winter","Snow biome on foot")
+	check(zone.call(Vector3(0,1,0),2000,top,false)=="","Procedural score elsewhere")
+	var polar: Dictionary = Stations.by_id(&"polar")
+	var dir: Vector3 = Stations.direction(polar)
+	var p := dir*(Terrain.RADIUS+float(polar.level)+2)
+	var snow: bool = Terrain.main().biome(p.x,p.y,p.z)==Terrain.Biome.SNOW
+	check(dir.z>.99 and zone.call(dir,float(polar.level)+2,top,snow)=="winter","Polar Cap Station plays winter")
+	check(zone.call(dir,top*.5,top,snow)=="storm_close","Descent to Polar Cap goes through the storm")
+	for id in sound.TRACKS:
+		var stream: AudioStream = load(sound.TRACKS[id])
+		check(stream is AudioStreamOggVorbis and stream.get_length()>90,id+" loads, %.0f s" % stream.get_length())
+	check(sound.deck["space_calm"].stream.loop,"Calm loops")
+	var calm: float = sound.plan_left
+	sound.music_tracks("space",calm+.01)
+	check(sound.track=="" and absf(sound.plan_left-45)<.1,"Pause after two Calm loops")
+	sound.music_tracks("space",45.01)
+	check(sound.track=="space_drift" and sound.plan_left>400,"Drift after the pause")
+	sound.music_tracks("space",2)
+	sound.music_tracks("space",2.1)
+	check(sound.deck_gain["space_calm"]==0 and sound.deck_gain["space_drift"]>.75,"Crossfade Calm -> Drift")
+	sound.music_tracks("storm_orbit",1)
+	sound.music_tracks("space",1)
+	sound.music_tracks("storm_orbit",1)
+	check(sound.zone=="space" and sound.track=="space_drift","Storm edge flicker does not switch tracks")
+	sound.music_tracks("storm_orbit",2)
+	sound.music_tracks("storm_orbit",.6)
+	check(sound.track=="storm_orbit" and sound.plan_step==0 and sound.deck_gain["space_drift"]>.2 and sound.deck_gain["storm_orbit"]>.3 and sound.deck_gain["storm_orbit"]<.7,"Space -> storm crossfades after %.1f s" % sound.ZONE_HOLD)
+	sound.music_tracks("",3)
+	sound.music_tracks("",10)
+	check(sound.track=="" and sound.deck_gain.values().max()==0,"Fade out back to the procedural score")
+	sound.music_tracks("space",3)
+	check(sound.track=="space_calm","Back in space starts with Calm")

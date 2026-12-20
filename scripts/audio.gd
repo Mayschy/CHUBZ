@@ -66,6 +66,42 @@ var ignition: AudioStreamPlayer
 var slosh: AudioStreamPlayer
 var muted_driver := AudioServer.get_driver_name() == "Dummy"
 
+## v0.0.26 streamed music. Seamless OGG loops (assets/music) replace the
+## procedural score in space, over and inside the polar storm and on snow.
+## Elsewhere (hall, lower atmosphere, other biomes) the procedural score plays.
+const TRACKS := {
+	"space_calm": "res://assets/music/space_calm.ogg",
+	"space_drift": "res://assets/music/space_drift.ogg",
+	"storm_orbit": "res://assets/music/storm_orbit.ogg",
+	"storm_close": "res://assets/music/storm_close.ogg",
+	"winter": "res://assets/music/winter.ogg",
+}
+## Space rotation, KSP-like: Calm twice, a pause, Drift once, a pause, repeat.
+## A number of loops for a track, seconds for a silence ("").
+const SPACE_PLAN := [["space_calm", 2], ["", 45.0], ["space_drift", 1], ["", 45.0]]
+const STREAM_GAIN := 2.6     # files sit at -20 LUFS; music 22 plays them about 4 dB down
+const FADE_IN := 5.0         # seconds from silence to full: zone changes crossfade
+const FADE_OUT := 4.0        # (the old track fades out while the new one fades in)
+## A new zone must hold this long before the music follows it, so hovering at
+## 70 km or skimming the storm edge does not flip tracks back and forth.
+const ZONE_HOLD := 2.5
+## Polar storm around +Z (scripts/horizon.gdshader: r = |n.xy|/.39, swirl fades by r = 1).
+## |n.xy| < .31 is the visible swirl, a little inside its outer edge.
+const STORM_COS := .95
+## Below this height (m above the datum) the storm hands over to the ground:
+## Polar Cap Station sits in the eye at 1306 m, terrain tops out near 4 km.
+const STORM_LOW := 6000.0
+var deck: Dictionary = {}       # track id -> AudioStreamPlayer (created on first use)
+var deck_gain: Dictionary = {}  # track id -> 0..1 fade
+var zone: String = ""           # "", "space", "storm_orbit", "storm_close", "winter"
+var track: String = ""          # the track fading in now ("" = silence)
+var pending: String = ""        # zone waiting out ZONE_HOLD
+var pending_time: float = 0.0
+var plan_step: int = 0
+var plan_left: float = 0.0
+var snow_check: float = 0.0
+var on_snow: bool = false
+
 
 func _ready() -> void:
 	random.seed = 8962
@@ -243,6 +279,8 @@ func volume_changed(key: String, value: float) -> void:
 	set(key,value)
 	for player in voices:
 		level(player,gains[player])
+	for id in deck:
+		deck[id].volume_linear = deck_gain[id]*music*.01*STREAM_GAIN
 
 
 func loop_level(player: AudioStreamPlayer, target: float, dt: float) -> void:
@@ -361,7 +399,9 @@ func _process(dt: float) -> void:
 			next_note = 0
 		mode = current
 		beat = 0
-	if current:
+	var area := music_zone_of(scene,dt) if flight else ""
+	music_tracks(area,dt)
+	if current and area=="":
 		score(dt)
 	var paused := get_tree().paused
 	if hall and not paused:
@@ -412,3 +452,89 @@ func workshop(scene: Node, dt: float) -> void:
 			machine.play()
 		next_machine = (next_machine+random.randi_range(1,machinery.size()-1))%machinery.size()
 		grate_delay = random.randf_range(4,9)
+
+
+## Which streamed track a listener should hear. dir: unit direction from the planet
+## centre (north pole +Z), altitude: metres above the datum.
+static func music_zone(dir: Vector3, altitude: float, top: float, snow: bool) -> String:
+	var storm := dir.z>STORM_COS
+	if altitude>=top:
+		return "storm_orbit" if storm else "space"
+	if storm and altitude>STORM_LOW:
+		return "storm_close"
+	if snow and altitude<STORM_LOW:
+		return "winter"
+	return ""
+
+
+## The listener is the active 3D camera, so every co-op player hears their own view.
+func music_zone_of(scene: Node, dt: float) -> String:
+	var world = scene.get("world")
+	if world==null or scene.get("rocket")==null:
+		return ""
+	var camera := scene.get_viewport().get_camera_3d()
+	var spot: Vector3 = camera.global_position if camera else scene.rocket.global_position
+	var c: PackedFloat64Array = world.planet(spot)
+	var dir := Vector3(c[0],c[1],c[2]).normalized()
+	var height: float = world.altitude(spot)
+	snow_check -= dt
+	if snow_check<=0:
+		snow_check = 1.0
+		on_snow = height<STORM_LOW and Terrain.main().biome(c[0],c[1],c[2])==Terrain.Biome.SNOW
+	return music_zone(dir,height,world.top,on_snow)
+
+
+func music_tracks(area: String, dt: float) -> void:
+	if area==zone:
+		pending = zone
+	else:
+		if area!=pending:
+			pending = area
+			pending_time = 0
+		pending_time += dt
+	if area!=zone and pending_time>=ZONE_HOLD:
+		zone = area
+		plan_step = 0
+		plan_left = 0
+		track = ""
+		if area!="space":
+			cue(area)
+	if zone=="space":
+		plan_left -= dt
+		if plan_left<=0:
+			var step: Array = SPACE_PLAN[plan_step%SPACE_PLAN.size()]
+			plan_step += 1
+			if step[0]=="":
+				cue("")
+				plan_left = step[1]
+			else:
+				cue(step[0])
+				plan_left = deck[step[0]].stream.get_length()*step[1]
+	for id in deck:
+		var target := 1.0 if id==track else 0.0
+		var rate := 1.0/(FADE_IN if target>0 else FADE_OUT)
+		deck_gain[id] = move_toward(deck_gain[id],target,rate*dt)
+		var player: AudioStreamPlayer = deck[id]
+		player.volume_linear = deck_gain[id]*music*.01*STREAM_GAIN
+		if deck_gain[id]<=0 and player.playing:
+			player.stop()
+
+
+## Fade to a track from its start (or to silence with ""). A track already
+## sounding keeps its place instead of restarting.
+func cue(id: String) -> void:
+	track = id
+	if id=="":
+		return
+	if not deck.has(id):
+		var player := AudioStreamPlayer.new()
+		var stream: AudioStream = load(TRACKS[id])
+		if stream is AudioStreamOggVorbis:
+			stream.loop = true
+		player.stream = stream
+		player.name = "music_"+id
+		add_child(player)
+		deck[id] = player
+		deck_gain[id] = 0.0
+	if not deck[id].playing and not muted_driver:
+		deck[id].play()

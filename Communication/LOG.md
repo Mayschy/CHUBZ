@@ -37,6 +37,32 @@
 
 ## Записи
 
+### 2026-12-20 18:55 — CLAUDE СДЕЛАЛ: v0.0.26 — музыка: космос, полярный шторм, снег
+
+**Что сделано** (по просьбе владельца)
+- 5 треков (Suno, выбор владельца) обработаны и закольцованы без шва, громкость выровнена до −20…−21 LUFS: `assets/music/space_calm.ogg` (The Blue Solitude: срезан низ, сглажены нарастания, добавлен зал), `space_drift.ogg` (он же, растянут ×4 в эмбиент, 7,3 мин), `storm_orbit.ogg` (Vast and Cold), `storm_close.ogg` (Ticking Void), `winter.ogg` (Quiet Snowy Atmosphere). Каждый файл зацикливается сам с 0:00, `loop=true` в .import и в коде.
+- `scripts/audio.gd`: потоковая музыка поверх процедурной. `music_zone()`: выше `World.top` (70 км) — "space" или "storm_orbit" (над циклоном, `dir.z > .95`, как в `horizon.gdshader`); ниже 70 км внутри шторма и выше 6 км — "storm_close"; биом SNOW ниже 6 км — "winter" (в т. ч. Polar Cap Station, она в глазу шторма). Иначе прежний процедурный score. Слушатель = активная 3D-камера, у каждого игрока в коопе своя музыка.
+- Космос по кругу: Calm ×2 → 45 с тишины → Drift ×1 → 45 с тишины. Кроссфейд при смене зоны (нарастание 5 с, затухание 4 с), зона должна продержаться 2,5 с (`ZONE_HOLD`), чтобы не дёргалось на 70 км и на краю шторма. Ползунок Music управляет и треками.
+- `project.godot` 0.0.26, раздел v0.0.26 в `README.md`.
+
+**Какие файлы затронуты**
+- `scripts/audio.gd`, `scripts/audio_check.gd` (+25 проверок зон, ротации, кроссфейдов, загрузки OGG), `assets/music/*` (новые), `project.godot`, `README.md`.
+
+**Как проверено**
+- Godot 4.8 Linux headless (скачан в VM, в проект не добавлен). `scripts/audio_check.gd`: 50 PASS, 1 FAIL — `splash PCM peak 32767`, это старая проблема: синтез голосов не менялся (diff `voice()` пустой).
+- Все проверки fast suite по одной (prototype, stages, world, controls, boarding, landing, chute, hall, seats, passenger, touchdown, jetpack, cargo, hangar, station, terrain_lock, flora, biomes, hop_fuel, warp, orders, titan, crew, cockpit_jitter) + eva — PASS. Целиком suite не запускался: оболочка ограничивает вызов 180 с.
+- EXE собран на Linux (шаблон 4.8 windows_release_x86_64), `check_export_models` из EXE: 27 моделей PASS; `audio_check` из EXE: все 5 OGG грузятся. На Windows EXE не запускался.
+
+**Риски и что не доделано**
+- На слух переходы не проверены (headless). Пороги зон (`STORM_COS`, `STORM_LOW`, `ZONE_HOLD`) подбираются владельцем после игры.
+- Иконка/версия EXE: экспорт с Linux, ресурсы PE не проверены на Windows. `file_version` в пресете всё ещё 0.0.22.0 (как и `GAME_VERSION`, отложено владельцем).
+- Подъём, ангар, лес, пустыня, горы — пока процедурная музыка; треки владелец генерирует в Suno.
+
+**Следующему агенту**
+- Новые треки: добавить в `TRACKS` и правило в `music_zone()`; файл должен быть бесшовной петлей.
+
+**Коммит:** см. git log, ветка `codex/prototype`
+
 ### 2026-12-20 19:00 — CLAUDE СДЕЛАЛ: v0.0.25 — EVA на суборбитальной траектории
 
 **Что сделано** (по просьбе владельца — только это, другие найденные проблемы не трогал)
