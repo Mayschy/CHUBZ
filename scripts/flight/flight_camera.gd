@@ -2,6 +2,7 @@ extends Node
 ## FlightCamera coordinates framing, mouse orbit and the camera-dependent sky.
 
 var flight: FlightSession
+var highlands := preload("res://scripts/flight/highlands.gd").new()
 var work_light: OmniLight3D
 var globe_ready := false
 var weather: Node = null   # v0.0.26.1 polar storm and blizzard (scripts/flight/weather_fx.gd)
@@ -98,4 +99,7 @@ func update_sky() -> void:
 			weather = preload("res://scripts/flight/weather_fx.gd").new()
 			weather.flight = flight
 			add_child(weather)
+			highlands.flight = flight
+			add_child(highlands)
 		weather.apply(origin,up,altitude,true,get_process_delta_time())
+		highlands.update(origin,Navigation.world_seconds,Navigation.weather_seed,weather.mountain)

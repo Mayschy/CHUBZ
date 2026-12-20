@@ -20,6 +20,8 @@ var snow_material: StandardMaterial3D
 var gusts := FastNoiseLite.new()
 var clock: float = 0.0
 var clear_fog := Color.WHITE
+var mountain := 0.0
+var rain: GPUParticles3D
 var sandy := false
 var sand := 0.0
 var storm: float = 0.0      # 0..1 for checks and HUD-free debugging
@@ -69,6 +71,56 @@ func _ready() -> void:
 	streak.material = snow_material
 	snow.draw_pass_1 = streak
 	add_child(snow)
+	rain = snow.duplicate() as GPUParticles3D
+	rain.name = "Drizzle"
+	rain.amount = 1400
+	rain.lifetime = .95
+	rain.process_material = snow_process.duplicate()
+	rain.process_material.emission_box_extents = Vector3(12,9,12)
+	rain.process_material.turbulence_enabled = false
+	rain.process_material.initial_velocity_min = 13
+	rain.process_material.initial_velocity_max = 18
+	rain.draw_pass_1 = streak.duplicate()
+	rain.draw_pass_1.size = Vector2(.014,.34)
+	rain.draw_pass_1.material = snow_material.duplicate()
+	rain.draw_pass_1.material.albedo_color = Color(.72,.84,.96,.38)
+	add_child(rain)
+
+
+static func local_weather(dir: Vector3, altitude: float, seconds: float, world_seed: int) -> Vector3:
+	# Two neighbouring regions may have different weather. Smooth the boundaries
+	# with a slowly travelling band across each five-minute interval.
+	var interval := floori(seconds/300.0)
+	var age := fposmod(seconds,300.0)
+	var key := hash([world_seed,interval])
+	var wave := sin(dir.dot(Vector3(13,17,21))+float(key%97)+age*.018)
+	var fade := smoothstep(25,65,age)*(1.0-smoothstep(210,280,age))
+	var strength := fade*smoothstep(-.9,.45,wave)
+	var w := Terrain.main().biome_weights(dir.x,dir.y,dir.z)
+	var mountain_fog := w.z*strength*(1.0-smoothstep(3900,5500,altitude))
+	var mist := maxf(0,1.0-w.x-w.y-w.z)*strength*(1.0-smoothstep(1900,3300,altitude))
+	return Vector3(mountain_fog,mist,mist if key%2==0 else 0.0)
+
+
+func _local(eye: Vector3, dir: Vector3, altitude: float, env: Environment) -> void:
+	var nav = flight.site.settings
+	var conditions := local_weather(dir,altitude,nav.world_seconds,nav.weather_seed)
+	mountain = conditions.x
+	var mist := conditions.y
+	var drizzle := conditions.z
+	rain.emitting = drizzle>.03 and not flight.cockpit.active
+	if rain.emitting:
+		rain.amount_ratio = drizzle
+		rain.global_position = eye+dir*6
+		rain.process_material.direction = -dir
+		rain.process_material.gravity = -dir*4
+	var cover := mountain+.38*mist+.24*drizzle
+	if cover>0:
+		env.fog_density += .0048*mountain+.00032*mist+.00022*drizzle
+		env.fog_sky_affect = lerpf(env.fog_sky_affect,.96,cover)
+		env.fog_light_color = env.fog_light_color.lerp(Color(.69,.75,.81)*lerpf(1,.28,flight.site.darkness),cover)
+		flight.site.sun.light_energy *= 1.0-.65*cover
+
 
 
 ## Storm and blizzard strength for a unit planet direction (north +Z) and an
@@ -89,6 +141,7 @@ func apply(eye: Vector3, dir: Vector3, altitude: float, fresh_light: bool, delta
 	blizzard = w.y
 	var env: Environment = flight.site.environment
 	sand = flight.site.settings.sandstorm_strength(dir)*(1.0-smoothstep(3500,7000,altitude))
+	_local(eye,dir,altitude,env)
 	clear_fog = env.fog_light_color
 	var weather := maxf(sand,maxf(storm*.7,blizzard))
 	if weather<=.001:
