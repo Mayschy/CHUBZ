@@ -86,7 +86,7 @@ func regions() -> void:
 ## The new regions must be far from the places players start and land.
 func away_from_pad() -> void:
 	var places := [["pad",Vector3.UP]]
-	for s in Stations.LIST:
+	for s in Stations.LEGACY:
 		places.append([s.title,Stations.direction(s)])
 	for place in places:
 		var worst := Vector3.ZERO

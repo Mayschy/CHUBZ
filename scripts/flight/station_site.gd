@@ -202,7 +202,7 @@ func _pad() -> void:
 	for k in 6:
 		var stripe := _box(Vector3(.6, .02, 5), Vector3(-30.0 - k * 1.2, line, 0), yellow, false)
 		stripe.rotation.y = .5
-	_text("KETTLE FLATS", Vector3(0, line + .01, 24), .045, PAINT, 0.0, true)
+	_text(String(station.title).trim_suffix(" Station").to_upper(), Vector3(0, line + .01, 24), .045, PAINT, 0.0, true)
 	_text("<  FUEL", Vector3(-24, line + .01, -5), .03, YELLOW, 0.0, true)
 
 
@@ -414,7 +414,7 @@ func _hut() -> void:
 	_box(Vector3(1.2, .8, .05), HUT + Vector3(-1.4, 1.8, -2.01), glass)
 	_box(Vector3(1.2, .8, .05), HUT + Vector3(1.4, 1.8, -2.01), glass)
 	_box(Vector3(.9, 2.0, .05), HUT + Vector3(0, 1.0, -2.01), _mat(Color("#2f4a57"), .6))
-	_text("KETTLE\nOFFICE", HUT + Vector3(0, 2.6, -2.04), .0026, Color("#20303a"), PI)
+	_text(String(station.id).to_upper()+"\nOFFICE", HUT + Vector3(0, 2.6, -2.04), .0026, Color("#20303a"), PI)
 	# A kettle-shaped chimney, because of course.
 	_cylinder(.35, .6, HUT + Vector3(2.0, 3.9, .6), _mat(Color("#b8c2c8"), .3, .7))
 	# Windsock.

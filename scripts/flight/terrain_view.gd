@@ -402,7 +402,7 @@ func legacy_scatter(a: PackedFloat64Array, f: Basis, center: Vector2i) -> Dictio
 static func _locked_cell(a: PackedFloat64Array, f: Basis, u: float, v: float, size: float) -> bool:
 	var p := Vector3(a[0]+f.x.x*u+f.z.x*v,a[1]+f.x.y*u+f.z.y*v,a[2]+f.x.z*u+f.z.z*v)
 	var d := Terrain.pad_distance(p.x,p.y,p.z)
-	for station in Stations.LIST:
+	for station in Stations.LEGACY:
 		d = minf(d,Stations.distance(station,p))
 	return d < Terrain.LOCK+6000.0+size
 
@@ -470,7 +470,7 @@ func _wild_cell(a: PackedFloat64Array, f: Basis, ci: int, cj: int, rng: RandomNu
 		var tone := rng.randf_range(-.06,.06)
 		var s := _surface_point(a,f,u,v,0.0)
 		var e := s[3]
-		if e<Terrain.SEA+.8:
+		if e<Terrain.SEA+.8 or Stations.clear_of_trees(s[0],s[1],s[2]):
 			continue
 		var biome := force_biome if force_biome>=0 else shaper.biome(s[0],s[1],s[2])
 		if keep>DENSITY[biome]:
@@ -576,6 +576,8 @@ func _grass(a: PackedFloat64Array, f: Basis, center: Vector2i, density: float) -
 			if not GRASS_IN_LOCKED and _locked_cell(a,f,u0+GRASS_CELL*.5,v0+GRASS_CELL*.5,GRASS_CELL):
 				continue
 			var mid := _surface_point(a,f,u0+GRASS_CELL*.5,v0+GRASS_CELL*.5,0.0)
+			if Stations.clear_of_trees(mid[0],mid[1],mid[2]):
+				continue
 			var biome := force_biome if force_biome>=0 else shaper.biome(mid[0],mid[1],mid[2])
 			var share: float = GRASS_SHARE[biome]
 			if share<=0.0:

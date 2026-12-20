@@ -16,7 +16,7 @@ extends RefCounted
 ## Both sit in the daylit hemisphere of the default "day" sun (subsolar point
 ## ~32N 23E), so they are seen in good light; the sun never moves on Chubterra.
 ##   TEMPERATE everywhere else (and always within Terrain.LOCK of the pad and
-##           the stations, where nothing changed since v0.0.21).
+##           Kettle Flats, where nothing changed since v0.0.21).
 ## Everything is computed from planet coordinates, so there are no seams at map
 ## tiles or at the poles. Borders are wide noisy blends (biome_weights()).
 
@@ -54,6 +54,7 @@ var alpine_n: Vector3
 var wind: Vector3          # dune-forming wind, tangent at the desert centre
 var wind2: Vector3
 var volcanoes: Array = []  # [direction, height m, radius m, east, north]
+var legacy_dirs := PackedVector3Array()
 var station_dirs := PackedVector3Array()
 
 
@@ -144,6 +145,8 @@ func _init_biomes() -> void:
 		var d: Vector3 = (alpine_c+alpine_e*tan(deg_to_rad(v[0]))+alpine_n*tan(deg_to_rad(v[1]))).normalized()
 		var east := Vector3(0,0,1).cross(d).normalized()
 		volcanoes.append([d,v[2],v[3],east,d.cross(east)])
+	for s in Stations.LEGACY:
+		legacy_dirs.append(Stations.direction(s))
 	for s in Stations.LIST:
 		station_dirs.append(Stations.direction(s))
 
@@ -162,7 +165,7 @@ static func _frame(lat: float, lon: float) -> Array:
 ## v0.0.22 biomes. Terrain.biome() picks one for vegetation, shading and the map.
 enum Biome {TEMPERATE, SNOW, DESERT, ALPINE}
 ## Nothing may change within this great-circle distance of the launch pad and
-## of every station (Hopper landings are calibrated there):
+## of Kettle Flats (Hopper landings are calibrated there):
 ## tools/check_terrain_lock.gd compares against tools/terrain_baseline.json.
 const LOCK := 30000.0
 
@@ -172,7 +175,7 @@ const LOCK := 30000.0
 static func locked(x: float, y: float, z: float) -> float:
 	var p := Vector3(x,y,z)
 	var d := pad_distance(x,y,z)
-	for s in Stations.LIST:
+	for s in Stations.LEGACY:
 		d = minf(d,Stations.distance(s,p))
 	return 1.0-smoothstep(LOCK,LOCK+6000.0,d)
 
@@ -181,7 +184,7 @@ static func locked(x: float, y: float, z: float) -> float:
 ## per instance (hot path).
 func _locked(x: float, y: float, z: float) -> float:
 	var best := y
-	for d in station_dirs:
+	for d in legacy_dirs:
 		best = maxf(best,x*d.x+y*d.y+z*d.z)
 	if best<.9928:    # cos((LOCK + 6 km)/RADIUS)
 		return 0.0
@@ -213,7 +216,7 @@ func biome_v(p: Vector3) -> int:
 
 ## Share of each new biome at a point: x = SNOW, y = DESERT, z = ALPINE, the rest
 ## (1 - x - y - z) is TEMPERATE. Depends on the direction only, so it is the
-## same at any height. Zero within Terrain.LOCK of the pad and the stations.
+## same at any height. Zero within Terrain.LOCK of the pad and Kettle Flats.
 func biome_weights(x: float, y: float, z: float) -> Vector3:
 	var r := sqrt(x*x+y*y+z*z)
 	if r<=0.0:
@@ -247,11 +250,11 @@ func _weights(dx: float, dy: float, dz: float) -> Vector3:
 		return w
 	if sum>1.0:
 		w /= sum
-	# The regions keep well away from the pad and the stations: their noisy
+	# The regions keep well away from the pad and Kettle Flats: their noisy
 	# borders are pushed back near them (no round bites), and nothing at all
 	# comes within 150 km (which also covers Terrain.locked()).
 	var best := dy
-	for d in station_dirs:
+	for d in legacy_dirs:
 		best = maxf(best,dx*d.x+dy*d.y+dz*d.z)
 	if best>.4536:       # cos(330 km / RADIUS)
 		var far := RADIUS*acos(minf(best,1.0))
@@ -472,7 +475,7 @@ func shade(e: float, steep: float, x: float, y: float, z: float) -> Color:
 	var dy := y/r
 	var dz := z/r
 	var best := dy
-	for d in station_dirs:
+	for d in legacy_dirs:
 		best = maxf(best,dx*d.x+dy*d.y+dz*d.z)
 	if best>=.9928:    # within LOCK + 6 km: v0.0.21 colours, no biomes this close
 		var lock := 1.0-smoothstep(LOCK,LOCK+6000.0,RADIUS*acos(minf(best,1.0)))

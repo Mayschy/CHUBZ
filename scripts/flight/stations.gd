@@ -9,9 +9,17 @@ const BLEND := 5200.0     # natural hills fully back beyond this distance
 const PAD := 40.0         # half size of the asphalt square, metres
 
 ## id, title, unit direction (planet frame), level of the flattened plateau (m).
-const LIST := [
+const LEGACY := [
 	{"id": &"kettle", "title": "Kettle Flats Station",
 		"azimuth": 285.0, "range": 150000.0, "level": 40.0},
+]
+const LIST := LEGACY + [
+	{"id": &"polar", "title": "Polar Cap Station",
+		"azimuth": 90.0, "range": 470000.0, "level": 1306.0},
+	{"id": &"dune", "title": "Dune Sea Station",
+		"azimuth": 20.0, "range": 400000.0, "level": 383.0},
+	{"id": &"ridge", "title": "Ash Ridge Station",
+		"azimuth": 135.0, "range": 350000.0, "level": 2124.0},
 ]
 
 

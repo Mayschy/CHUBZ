@@ -16,6 +16,21 @@ const LIST := [
 		"goal": "Deliver 1 L + 1 S crate to Kettle Flats Station (150 km)",
 		"brief": "The Kettle Flats crew ran out of tea bags and spare bolts at the same time. Nobody is sure which crisis is worse. Fly one large and one small crate over, set them down on the pad and try not to land on the kettle.",
 		"client": "Kettle Flats Station"},
+	{"id": &"polar_heat", "title": "Cold feet", "station": &"polar",
+		"need": {"L": 1, "S": 1},
+		"goal": "Deliver 1 L + 1 S to Polar Cap (470 km)",
+		"brief": "The polar crew ordered heated boots. The boots are in the large crate. The batteries are in the small one. Please bring both before the next shift.",
+		"client": "Polar Cap Station"},
+	{"id": &"dune_water", "title": "Dry spell", "station": &"dune",
+		"need": {"L": 1, "S": 1},
+		"goal": "Deliver 1 L + 1 S to Dune Sea (400 km)",
+		"brief": "The water recycler at Dune Sea keeps dispensing sand. Bring the replacement filters and a crate of emergency lemonade.",
+		"client": "Dune Sea Station"},
+	{"id": &"ridge_radio", "title": "Radio silence", "station": &"ridge",
+		"need": {"L": 1, "S": 1},
+		"goal": "Deliver 1 L + 1 S to Ash Ridge (350 km)",
+		"brief": "Ash Ridge lost its antenna in a storm. Take a new mast and the mounting kit up to the mountain station. The crew is tired of shouting.",
+		"client": "Ash Ridge Station"},
 ]
 ## Crates count when they rest within this many metres of the station centre.
 const ZONE := 120.0
@@ -53,7 +68,7 @@ static func _own() -> Dictionary:
 					_state.done = data.done
 				if data.get("log") is Array:
 					_state.log = data.log
-			if by_id(StringName(_state.id)).is_empty():
+			if _state.status not in [ACTIVE, COMPLETE] or by_id(StringName(_state.id)).is_empty():
 				_state.id = ""
 				_state.status = IDLE
 	return _state
@@ -61,7 +76,9 @@ static func _own() -> Dictionary:
 
 ## The state everybody on this machine sees: the host's mirror on a guest.
 static func state() -> Dictionary:
-	if _client() and not mirror.is_empty():
+	if _client():
+		if mirror.is_empty():
+			return {"id": "", "status": IDLE, "done": {}, "log": []}
 		return mirror
 	return _own()
 
@@ -98,6 +115,8 @@ static func times_done(id: StringName) -> int:
 static func accept(id: StringName) -> String:
 	if _client():
 		return "The host picks the contract."
+	if active() and current().id != id:
+		return "Drop the current contract first."
 	if by_id(id).is_empty():
 		return "Unknown contract."
 	var s := _own()

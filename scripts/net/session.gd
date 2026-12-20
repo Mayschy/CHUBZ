@@ -509,6 +509,8 @@ func leave(reason := "", to_menu := true) -> void:
 	host_scene = ""
 	flight_ready = false
 	_outbox.clear()
+	Contracts.mirror = {}
+	Contracts.revision += 1
 	_hello_deadline.clear()
 	_connect_deadline = -1
 	if reason != "":

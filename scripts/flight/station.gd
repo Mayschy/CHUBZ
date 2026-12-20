@@ -222,9 +222,9 @@ func _pump(delta: float) -> void:
 			holders.erase(peer)
 			continue
 		var body: Node3D = flight.cargo.body_of(peer) if flight.cargo else null
-		# A guest's Chubz is shown a little late here: allow some slack. A guest
-		# whose avatar is not shown (just stepped out) is trusted.
-		var i := pump_in_reach(body, 0.0 if peer == Session.me() else 1.5) if body else (0 if peer != Session.me() else -1)
+		# A guest's Chubz is shown a little late here: allow some slack. Wait for the
+		# avatar before selecting a station, even if a hold arrived early.
+		var i := pump_in_reach(body, 0.0 if peer == Session.me() else 1.5) if body else -1
 		if i >= 0:
 			who = peer
 			at = i
@@ -295,7 +295,9 @@ func _judge() -> void:
 			continue
 		if crate.linear_velocity.length() > REST_SPEED:
 			continue
-		if distance_to(index, crate.global_position) <= Contracts.ZONE and flight.ground.agl(crate.global_position) < crate.half() + .6:
+		# A slow throw can briefly pass through zero velocity.
+		var bottom: float = flight.ground.agl(crate.global_position) - crate.half()
+		if absf(bottom) < .15 and distance_to(index, crate.global_position) <= Contracts.ZONE:
 			zone_counts[crate.kind] = int(zone_counts.get(crate.kind, 0)) + 1
 	if not Contracts.active() or contract.is_empty():
 		return
@@ -379,7 +381,7 @@ func _hud(delta: float) -> void:
 	# Objective and the way to the station (closest one without a contract).
 	var contract := Contracts.current()
 	var index := 0
-	if not contract.is_empty():
+	if Contracts.active():
 		for i in sites.size():
 			if sites[i].station.id == contract.station:
 				index = i
@@ -388,6 +390,10 @@ func _hud(delta: float) -> void:
 	var here: Vector3 = flight.boarding.player.global_position if flight.boarding.outside and is_instance_valid(flight.boarding.player) else flight.rocket.global_position
 	var q := flight.world.planet(here)
 	var p := Vector3(q[0], q[1], q[2])
+	if not Contracts.active():
+		for i in range(1, sites.size()):
+			if Stations.distance(sites[i].station, p) < Stations.distance(sites[index].station, p):
+				index = i
 	var info: Dictionary = sites[index].station
 	var metres := Stations.distance(info, p)
 	var up := p.normalized()
