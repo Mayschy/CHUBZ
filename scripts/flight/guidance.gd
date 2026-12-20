@@ -66,7 +66,7 @@ func step(f: FlightSession) -> void:
 		"Entry":
 			target = -v.normalized()
 			if h-f.ground.elevation_at(b.position)<700 and v.length()<105 and vr<0:
-				f._ignite()
+				b.recovery.arm()
 				mode = ""
 				return
 	var error := b.basis.y.cross(target)

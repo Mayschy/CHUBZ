@@ -328,7 +328,7 @@ func attach(body: RigidBody3D,hit: Dictionary) -> void:
 	var id: String = body.get_meta("id")
 	var row := Workshop.item(id,hit.pos,hit.turn)
 	if hit.get("flipped",false): row.flipped = true
-	if Workshop.stages < 256 and Workshop.part(row).action() in ["Split","Arm"]:
+	if Workshop.stages < 256 and Workshop.part(row).action()=="Split":
 		row.stage = Workshop.stages
 		Workshop.stages += 1
 	var first := not hall.hanging

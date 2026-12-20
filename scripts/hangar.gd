@@ -157,7 +157,7 @@ func add_part(id: String) -> void:
 	var pos := camera.position - camera.basis.z * 4 + camera.basis.x * 1.55
 	pos.y = maxf(pos.y,1)
 	var added := Workshop.item(id,pos)
-	if Workshop.stages<256 and Workshop.part(added).action() in ["Split","Arm"]:
+	if Workshop.stages<256 and Workshop.part(added).action()=="Split":
 		added.stage = Workshop.stages
 		Workshop.stages += 1
 	Workshop.layout.append(added)

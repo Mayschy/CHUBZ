@@ -1,6 +1,6 @@
 param(
     [string]$Godot = $env:GODOT_BIN,
-    [ValidatePattern('^v\d+\.\d+\.\d+$')]
+    [ValidatePattern('^v\d+\.\d+\.\d+(?:\.\d+)?$')]
     [string]$Version = 'v0.0.11'
 )
 

@@ -295,7 +295,7 @@ func _doors() -> void:
 ## the rocket, instead of a 2 S + 2 L stack in the hangar. Host / Solo only;
 ## guests see them through CargoNet like any crate. Before launch only, and only
 ## what is missing: crates of that kind already in a bay of the rocket (the
-## Hopper arrives with L + S) or anywhere in this scene count. A finished or
+## player already loaded them) or anywhere in this scene count. A finished or
 ## declined contract brings none. Returns the kinds spawned (tests).
 func pad_supply() -> Array:
 	var made := []

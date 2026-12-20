@@ -35,7 +35,6 @@ func ignite() -> void:
 		flight.rocket.throttle = 1.0
 		flight.rocket.freeze = false
 	var cuts := []
-	var arm := false
 	for row in flight.rocket.stack.entries:
 		if row.stop==flight.stage:
 			row.active = false
@@ -44,12 +43,9 @@ func ignite() -> void:
 		match Workshop.part(row).action():
 			"Start": row.active = true
 			"Split": cuts.append(row.uid)
-			"Arm": arm = true
 	flight.stage += 1
 	if cuts:
 		separate(cuts)
-	if arm:
-		flight.rocket.recovery.arm()
 
 
 func separate(cuts: Array) -> void:

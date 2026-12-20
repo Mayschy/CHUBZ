@@ -390,7 +390,10 @@ func _hud(delta: float) -> void:
 	var here: Vector3 = flight.boarding.player.global_position if flight.boarding.outside and is_instance_valid(flight.boarding.player) else flight.rocket.global_position
 	var q := flight.world.planet(here)
 	var p := Vector3(q[0], q[1], q[2])
-	if not Contracts.active():
+	if flight.polar and not Contracts.active():
+		for i in sites.size():
+			if sites[i].station.id == &"polar": index = i
+	elif not Contracts.active():
 		for i in range(1, sites.size()):
 			if Stations.distance(sites[i].station, p) < Stations.distance(sites[index].station, p):
 				index = i
@@ -412,6 +415,10 @@ func _hud(delta: float) -> void:
 			heading_deg = fposmod(rad_to_deg(atan2(look.dot(east), look.dot(north))), 360.0)
 	var title: String = String(info.title).to_upper()
 	var line := Contracts.objective()
+	if not flight.launched and Contracts.active():
+		var aboard := Cargo.loaded(flight.rocket.stack.entries)
+		line = "%s   ·   %d/2 aboard" % [contract.title.to_upper(),aboard]
+		if aboard<2: line += "   ·   Hold F to exit and load crates" if not flight.boarding.outside else "   ·   Load L + S into G-01"
 	goal_line.text = line
 	goal_line.visible = line != ""
 	if metres <= Contracts.ZONE and not contract.is_empty() and Contracts.active():

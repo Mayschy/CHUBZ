@@ -512,7 +512,7 @@ func act(kind: String, args: Array) -> void:
 		"stability":
 			flight.rocket.stabilization = not flight.rocket.stabilization
 		"chute":
-			if not flight.rocket.broken:
+			if not flight.rocket.broken and flight.rocket.has_chute:
 				flight.rocket.recovery.toggle_arm()
 		"guide":
 			if flight.guided_design and (not flight.finished or flight.hopper):

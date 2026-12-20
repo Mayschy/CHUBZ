@@ -61,6 +61,7 @@ var cockpit := preload("res://scripts/flight/cockpit_view.gd").new()
 
 var chart := preload("res://scripts/flight/map.gd").new()
 var guided_design: bool = false
+var polar := false
 var hopper: bool = false          # v0.0.20: hop autopilot instead of the orbiter's
 var pilot = preload("res://scripts/flight/guidance.gd").new()  # v0.0.20: or hop_pilot.gd
 var orbit_camera: bool = false
@@ -98,18 +99,19 @@ func _ready() -> void:
 	rocket.position.y = 0.02
 	rocket.freeze = true
 	rocket.world = world
-	rocket.configure(Workshop.flight_stack())
+	rocket.configure(Workshop.flight_stack(true))
 	var reference: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/orbiter.json"))
 	guided_design = rocket.priority and reference.parts.size()==rocket.stack.entries.size()
 	if guided_design:
 		for i in rocket.stack.entries.size():
 			var row: Dictionary = rocket.stack.entries[i]
 			var source: Array = reference.parts[i]
-			if row.id!=source[0] or row.limit!=source[6] or row.stage!=source[7] or row.stop!=source[8]:
+			if row.id!=source[0] or row.limit!=source[6] or (row.id!="chute" and row.stage!=source[7]) or row.stop!=source[8]:
 				guided_design = false
 				break
 	# v0.0.20: the Hopper test rocket (data/hopper.json) gets the hop autopilot on G.
-	if not guided_design and (Workshop.matches_file("res://data/hopper.json") or Workshop.matches_file("res://data/hopper_xl.json")):
+	polar = Workshop.matches_file("res://data/polar.json")
+	if not guided_design and (polar or Workshop.matches_file("res://data/hopper.json") or Workshop.matches_file("res://data/hopper_xl.json")):
 		pilot = preload("res://scripts/flight/hop_pilot.gd").new()
 		guided_design = true
 		hopper = true
@@ -191,7 +193,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	match event.physical_keycode:
 		KEY_1,KEY_2,KEY_3,KEY_4: portrait.emote(event.physical_keycode-KEY_1+1)
 		KEY_N: rocket.toggle_legs()
-		KEY_P: rocket.recovery.toggle_arm()
+		KEY_P:
+			if rocket.has_chute: rocket.recovery.toggle_arm()
 		KEY_G:
 			if guided_design and (not finished or hopper):
 				pilot.toggle(self)

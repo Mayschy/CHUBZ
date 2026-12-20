@@ -44,7 +44,7 @@ func run() -> void:
 	hangar.remove_part()
 	hangar.load_design(path)
 	DirAccess.remove_absolute(path)
-	check(Workshop.valid() and Workshop.encode()==original,"Save and restore four-stage demo")
+	check(Workshop.valid() and Workshop.encode()==original,"Save and restore three-stage demo")
 	if failed:
 		tree.quit(1)
 		return
@@ -71,7 +71,10 @@ func run() -> void:
 	flight._ignite()
 	flight._ignite()
 	flight._ignite()
-	check(flight.stage==4 and flight.detached.size()==2,"Single execution of both separations")
+	check(flight.stage==3 and flight.detached.size()==2,"Single execution of both separations")
+	check(flight.rocket.recovery.chute_state=="Packed","Space never arms the parachute")
+	press(KEY_P)
+	check(flight.rocket.recovery.chute_state=="Armed","P arms the parachute")
 	var seen := false
 	for i in 3000:
 		await tree.physics_frame
@@ -107,7 +110,7 @@ func press(code: Key):
 func orbiter():
 	var tree := get_tree()
 	tree.current_scene.staging.demo(true)
-	check(Workshop.valid() and Workshop.stages==4,"Packaged Orbiter")
+	check(Workshop.valid() and Workshop.stages==3,"Packaged Orbiter")
 	tree.current_scene._launch()
 	await tree.scene_changed
 	var f := tree.current_scene

@@ -64,7 +64,7 @@ func restore(data: Array) -> void:
 
 func example() -> void:
 	layout = []
-	stages = 4
+	stages = 3
 	var y := 0.0
 	for id in ["heavy","wide","adapter","ring","engine","tank","ring","shield","capsule","chute"]:
 		var height: float = CATALOG[id].height
@@ -76,8 +76,6 @@ func example() -> void:
 		if id == "engine":
 			row.stage = 1
 			row.stop = 2
-		if id == "chute":
-			row.stage = 3
 		layout.append(row)
 		y += height
 
@@ -170,8 +168,13 @@ func overlap(a: Dictionary,b: Dictionary) -> bool:
 	return absf(d.y)<(part(a).height+part(b).height)/2-.001 and Vector2(d.x,d.z).length()<part(a).radius+part(b).radius-.001
 
 
-func flight_stack() -> RocketStack:
+func flight_stack(for_launch := false) -> RocketStack:
 	var rows := layout.duplicate(true)
+	# Old saved designs can contain the delivery crates. Start every contract
+	# with the manifest on the pad, without modifying the saved design.
+	if for_launch and Contracts.active():
+		for row in rows:
+			row.erase("cargo")
 	rows.sort_custom(func(a,b): return a.pos.y < b.pos.y)
 	return RocketStack.from_rows(rows,CATALOG)
 
@@ -203,7 +206,7 @@ func matches_file(path: String) -> bool:
 		var row: Dictionary = layout[i]
 		var source: Array = data.parts[i]
 		if row.id != source[0] or row.pos.distance_to(Vector3(source[1],source[2],source[3])) > .02 \
-				or row.limit != source[6] or row.stage != source[7] or row.stop != source[8]:
+				or row.limit != source[6] or (row.id!="chute" and row.stage!=source[7]) or row.stop != source[8]:
 			return false
 	return true
 
@@ -253,6 +256,23 @@ func decode(raw: String) -> bool:
 		for row in parsed: row.bottom_first = true
 	if not legacy and data.has("cargo") and not Cargo.decode_rows(data.cargo,parsed):
 		return false
+	# Remove only obsolete chute stages from v2 designs.
+	var obsolete := {}
+	for entry in parsed:
+		if entry.id=="chute":
+			obsolete[entry.stage] = true
+			entry.stage = 0
+			entry.stop = -1
+	for entry in parsed:
+		if part(entry).action()!="":
+			obsolete.erase(entry.stage)
+		obsolete.erase(entry.stop)
+	for index in range(count-1,0,-1):
+		if not obsolete.has(index): continue
+		count -= 1
+		for entry in parsed:
+			if entry.stage>=index: entry.stage -= 1
+			if entry.stop>index: entry.stop -= 1
 	layout = parsed
 	stages = count
 	return true

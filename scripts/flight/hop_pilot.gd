@@ -48,6 +48,13 @@ const ENTRY_SPEED := 620.0
 func pick(f) -> void:
 	var here: Vector3 = f.rocket.world.radial(f.rocket.position).normalized()
 	var sites := [{"dir": Vector3.UP, "level": 0.0, "title": "Launch pad"}]
+	if f.get("polar"):
+		var pole := Stations.by_id(&"polar")
+		var home := Stations.distance(pole,here) < 20000.0
+		target = Vector3.UP if home else Stations.direction(pole)
+		target_level = 0.0 if home else pole.level
+		target_name = "Launch pad" if home else pole.title
+		return
 	var job := Contracts.current()
 	var departing := not Stations.at(here, 20000.0).is_empty()
 	for s in Stations.LIST:

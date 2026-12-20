@@ -25,7 +25,7 @@ func action() -> String:
 		return "Start"
 	if id in ["ring","wide_ring","titan_ring","ejector"]:
 		return "Split"
-	return "Arm" if id == "chute" else ""
+	return ""
 
 
 func diameter(top: bool) -> String:

@@ -119,7 +119,8 @@ func run() -> void:
 	if route:
 		Contracts.reset()
 		check(Contracts.accept(StringName(route)) == "", "Accept %s" % route)
-	check(w.decode(FileAccess.get_file_as_string(Contracts.hopper_design())), "Hopper design loads")
+	var design := "res://data/polar.json" if OS.get_environment("CHUBZ_POLAR")=="1" else Contracts.hopper_design()
+	check(w.decode(FileAccess.get_file_as_string(design)), "Hopper design loads")
 	check(w.valid(), "Hopper design is valid")
 	change_scene_to_file("res://scenes/launch.tscn")
 	await scene_changed
@@ -127,6 +128,27 @@ func run() -> void:
 	for i in 30:
 		await physics_frame
 	check(f.hopper, "Launch pad recognises the Hopper and gives it the hop autopilot")
+	if route:
+		var yard = f.cargo
+		check(yard.crates.size()==2 and Cargo.loaded(f.rocket.stack.entries)==0,"Both crates wait outside")
+		f.boarding.disembark()
+		for i in 12: await physics_frame
+		var bay = yard.bays()[0]
+		var player = f.boarding.player
+		for crate in yard.loose():
+			player.global_position = crate.global_position+Vector3.BACK
+			yard.request("take",[crate.net_id])
+			player.global_position = bay.global_position+Vector3.BACK*2
+			yard.request("doors",[bay.uid()])
+			for i in 60:
+				player.global_position = bay.global_position+Vector3.BACK*2
+				player.velocity = Vector3.ZERO
+				await physics_frame
+			yard.request("load",[bay.uid(),0 if crate.kind=="L" else 1])
+			for i in 60: await physics_frame
+		check(Cargo.loaded(f.rocket.stack.entries)==2 and yard.crates.is_empty(),"Both crates loaded by hand without duplicates")
+		f.boarding.board()
+		for i in 10: await physics_frame
 	var ok: bool = await fly(f, "Pad -> " + Contracts.current().get("client", "Kettle Flats"))
 	if ok:
 		check(f.pilot.target_name == Contracts.current().get("client", "Kettle Flats Station"), "Reached the selected destination")

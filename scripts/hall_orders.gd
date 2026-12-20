@@ -395,7 +395,7 @@ func build_board(rows: VBoxContainer) -> void:
 	board_brief.modulate = Color("#cfe6e4")
 	lines.add_child(board_brief)
 	var terms := Label.new()
-	terms.text = "Crates: wait on the launch pad once you take the contract. Load them into a G-01 Cargo Bay.\nSet both crates on the ground within 120 m of the pad centre. Fuel at each station is free.\nFor long routes, load Hopper after accepting to get the long-range model."
+	terms.text = "Crates: wait on the launch pad once you take the contract. Load them into a G-01 Cargo Bay.\nSet both crates on the ground within 120 m of the pad centre. Fuel at each station is free.\nSaved Rockets: choose Hopper XL for long routes or Polar Express for Polar Cap."
 	terms.add_theme_font_size_override("font_size",19)
 	terms.modulate = Color("#97d4d7")
 	lines.add_child(terms)
