@@ -35,7 +35,8 @@ func fly(f, title: String) -> bool:
 	# the warp stops itself below 2 km on the way down).
 	var warp := int(OS.get_environment("CHUBZ_WARP")) if OS.get_environment("CHUBZ_WARP") else 1
 	var stops := 0
-	for i in 60*900:
+	# The polar route has a longer coast and entry burn.
+	for i in 60*1300:
 		await physics_frame
 		if warp > 1 and f.warp.factor < warp and f.ground.agl(f.rocket.position) > 2500.0 and f.rocket.linear_velocity.dot(f.rocket.up()) > 0.0:
 			f.warp.ask("propose")
@@ -60,6 +61,11 @@ func fly(f, title: String) -> bool:
 ## v0.0.21: from the ground at the lowest rung up the ladder line to the capsule.
 func climb(f) -> void:
 	var bd = f.boarding
+	# Allow the wider legs to settle after touchdown before requesting EVA.
+	for i in 300:
+		if bd.can_exit():
+			break
+		await physics_frame
 	bd.disembark()
 	for i in 90:
 		await physics_frame

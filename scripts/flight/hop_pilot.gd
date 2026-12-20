@@ -38,6 +38,10 @@ var last_v: Vector3 = Vector3.ZERO
 var last_thrust: bool = true
 var on_target: bool = false
 var g0: float = World.SPEC.get_meta("gravity")
+var entry_thrust := 0.0
+var entry_flow := 0.0
+const ENTRY_ASL := 70000.0
+const ENTRY_SPEED := 620.0
 
 
 ## An active job takes priority outbound. From a station, aim for home.
@@ -130,6 +134,10 @@ func fuel_needed(f) -> float:
 	if thrust <= 0.0 or isp <= 0.0:
 		return INF
 	var flow := thrust/(isp*RocketForces.STANDARD_GRAVITY)
+	# XL reaches higher speeds on the longer arcs. Plan a powered entry
+	# in both the targeting simulation and the actual flight.
+	entry_thrust = thrust if b.stack.parts[0].id == &"quad" else 0.0
+	entry_flow = flow
 	var mu: float = g0*Terrain.RADIUS*Terrain.RADIUS
 	var r: Vector3 = b.world.radial(b.position+b.basis*b.center_of_mass)
 	var ground_r: float = r.length()-f.ground.agl(b.position)
@@ -159,7 +167,7 @@ func fuel_needed(f) -> float:
 			if hit[0] != Vector3.ZERO:
 				var miss_now: Vector3 = target*(Terrain.RADIUS+target_level)-hit[0]*(Terrain.RADIUS+target_level)
 				if miss_now.dot(toward) <= 0.0:
-					return burned*MARGIN+RESERVE
+					return (burned + float(hit[2]))*MARGIN+RESERVE
 	return INF
 
 
@@ -174,8 +182,9 @@ func max_thrust(b: RocketBody) -> float:
 
 
 ## Impact of a planet-centred point mass (gravity + drag with `area`) on the
-## target plateau. Returns [unit direction, seconds], or [ZERO, 0].
+## target plateau. Returns [unit direction, seconds, entry fuel in kg].
 func impact(r: Vector3, v: Vector3, mass: float) -> Array:
+	var initial_mass := mass
 	var mu: float = g0*Terrain.RADIUS*Terrain.RADIUS
 	var floor_r := Terrain.RADIUS+target_level
 	var p := r
@@ -186,14 +195,23 @@ func impact(r: Vector3, v: Vector3, mass: float) -> Array:
 		var rho := RocketForces.air(h)
 		var dt := 2.0 if rho < 1e-4 else (.5 if h > 3000 else .25)
 		var a := -p.normalized()*mu/p.length_squared()
+		if entry_thrust > 0 and h >= ENTRY_ASL and q.dot(p) < 0:
+			# Resolve the start of the burn without skipping up to two
+			# seconds of thrust between successive coast predictions.
+			dt = minf(dt,maxf(.01,(h-ENTRY_ASL)/maxf(1,-q.dot(p.normalized()))))
+		elif entry_thrust > 0 and h < ENTRY_ASL and q.dot(p) < 0:
+			dt = .25
+			var burn := clampf((q.length()-ENTRY_SPEED)*mass/entry_thrust,0,1)
+			a -= q.normalized()*burn*entry_thrust/mass
+			mass -= burn*entry_flow*dt
 		if rho > 0:
 			a -= q*(.5*rho*area*q.length()/mass)
 		q += a*dt
 		p += q*dt
 		t += dt
 		if p.length() <= floor_r and q.dot(p) < 0:
-			return [p.normalized(), t]
-	return [Vector3.ZERO, 0.0]
+			return [p.normalized(), t, initial_mass-mass]
+	return [Vector3.ZERO, 0.0, 0.0]
 
 
 func step(f) -> void:
@@ -243,12 +261,19 @@ func step(f) -> void:
 			if not fixing.is_empty():
 				aim_dir = fixing[0]
 				power = fixing[1]
-			if vr < 0 and agl < 30000:
+			if vr < 0 and agl < (86000 if entry_thrust > 0 else 30000):
 				mode = "Descend"
 		"Descend":
 			# No corrections in the air: a hull turned broadside loses far more
 			# range to drag than the burn fixes (measured: 5 km miss).
 			aim_dir = -v.normalized() if v.length() > 3 else up
+			if entry_thrust > 0 and r.length()-Terrain.RADIUS < ENTRY_ASL and b.fuel > LANDING_FUEL:
+				power = clampf((v.length()-ENTRY_SPEED)*b.mass/thrust,0,1)
+				# Trim the entry burn without turning broadside. The slower
+				# sustaining burn needs a larger angle for the same impulse.
+				if agl > 28000 and power > .01:
+					var trim := (miss/5000.0/maxf(power*4.0,1.0)).limit_length(.09)
+					aim_dir = (aim_dir+trim).normalized()
 			var a_max := thrust/b.mass-g
 			var stop := vr*vr/(2.0*maxf(a_max*.7, .4))
 			var canopy: bool = b.recovery.chute_state in ["Deploying", "Deployed"]
