@@ -105,7 +105,10 @@ func music_checks(sound, b: RocketBody) -> void:
 	var dir: Vector3 = Stations.direction(polar)
 	var p := dir*(Terrain.RADIUS+float(polar.level)+2)
 	var snow: bool = Terrain.main().biome(p.x,p.y,p.z)==Terrain.Biome.SNOW
-	check(dir.z>.99 and zone.call(dir,float(polar.level)+2,top,snow)=="winter","Polar Cap Station plays winter")
+	check(dir.z>.99 and zone.call(dir,float(polar.level)+2,top,snow,true)=="blizzard","Polar Cap Station plays the blizzard")
+	var far := dir.rotated(Vector3.RIGHT,20000.0/Terrain.RADIUS)
+	check(Stations.distance(polar,far)>sound.BLIZZARD_RADIUS and zone.call(far,1500,top,true,false)=="winter","Calm snow 20 km from the station")
+	check(zone.call(dir,top*.5,top,snow,true)=="storm_close","Storm above the blizzard")
 	check(zone.call(dir,top*.5,top,snow)=="storm_close","Descent to Polar Cap goes through the storm")
 	for id in sound.TRACKS:
 		var stream: AudioStream = load(sound.TRACKS[id])

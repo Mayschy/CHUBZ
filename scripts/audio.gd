@@ -69,12 +69,14 @@ var muted_driver := AudioServer.get_driver_name() == "Dummy"
 ## v0.0.26 streamed music. Seamless OGG loops (assets/music) replace the
 ## procedural score in space, over and inside the polar storm and on snow.
 ## Elsewhere (hall, lower atmosphere, other biomes) the procedural score plays.
+## v0.0.26.1: within 15 km of Polar Cap Station (the blizzard) "blizzard" replaces "winter".
 const TRACKS := {
 	"space_calm": "res://assets/music/space_calm.ogg",
 	"space_drift": "res://assets/music/space_drift.ogg",
 	"storm_orbit": "res://assets/music/storm_orbit.ogg",
 	"storm_close": "res://assets/music/storm_close.ogg",
 	"winter": "res://assets/music/winter.ogg",
+	"blizzard": "res://assets/music/blizzard.ogg",
 }
 ## Space rotation, KSP-like: Calm twice, a pause, Drift once, a pause, repeat.
 ## A number of loops for a track, seconds for a silence ("").
@@ -91,6 +93,8 @@ const STORM_COS := .95
 ## Below this height (m above the datum) the storm hands over to the ground:
 ## Polar Cap Station sits in the eye at 1306 m, terrain tops out near 4 km.
 const STORM_LOW := 6000.0
+## v0.0.26.1 blizzard around Polar Cap Station (scripts/flight/weather_fx.gd): its own track.
+const BLIZZARD_RADIUS := 15000.0
 var deck: Dictionary = {}       # track id -> AudioStreamPlayer (created on first use)
 var deck_gain: Dictionary = {}  # track id -> 0..1 fade
 var zone: String = ""           # "", "space", "storm_orbit", "storm_close", "winter"
@@ -101,6 +105,7 @@ var plan_step: int = 0
 var plan_left: float = 0.0
 var snow_check: float = 0.0
 var on_snow: bool = false
+var in_blizzard: bool = false
 
 
 func _ready() -> void:
@@ -456,12 +461,14 @@ func workshop(scene: Node, dt: float) -> void:
 
 ## Which streamed track a listener should hear. dir: unit direction from the planet
 ## centre (north pole +Z), altitude: metres above the datum.
-static func music_zone(dir: Vector3, altitude: float, top: float, snow: bool) -> String:
+static func music_zone(dir: Vector3, altitude: float, top: float, snow: bool, blizzard := false) -> String:
 	var storm := dir.z>STORM_COS
 	if altitude>=top:
 		return "storm_orbit" if storm else "space"
 	if storm and altitude>STORM_LOW:
 		return "storm_close"
+	if blizzard and altitude<STORM_LOW:
+		return "blizzard"
 	if snow and altitude<STORM_LOW:
 		return "winter"
 	return ""
@@ -481,7 +488,8 @@ func music_zone_of(scene: Node, dt: float) -> String:
 	if snow_check<=0:
 		snow_check = 1.0
 		on_snow = height<STORM_LOW and Terrain.main().biome(c[0],c[1],c[2])==Terrain.Biome.SNOW
-	return music_zone(dir,height,world.top,on_snow)
+		in_blizzard = Stations.distance(Stations.by_id(&"polar"),dir)<BLIZZARD_RADIUS
+	return music_zone(dir,height,world.top,on_snow,in_blizzard)
 
 
 func music_tracks(area: String, dt: float) -> void:

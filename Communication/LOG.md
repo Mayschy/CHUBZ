@@ -37,6 +37,18 @@
 
 ## Записи
 
+### 2026-12-20 19:25 — CLAUDE СДЕЛАЛ: v0.0.26.1 (пересборка) — свой трек для пурги у Polar Cap
+
+**Что сделано** (по просьбе владельца; версия не менялась, EXE в `builds/windows/v0.0.26.1` перезаписан)
+- `assets/music/blizzard.ogg` — Frostborne Loop (Suno), петля 30,6→176,9 с (146 с), −20 LUFS.
+- `scripts/audio.gd`: зона "blizzard" — до 15 км от Polar Cap Station (`BLIZZARD_RADIUS`, как пурга в `weather_fx.gd`) ниже 6 км. Quiet Snowy ("winter") остаётся на остальном снегу, Ticking Void — над пургой в шторме выше 6 км.
+- README не менялся.
+
+**Как проверено**
+- `audio_check`: 53 PASS, 1 FAIL (старый `splash PCM peak`). Новые: станция → blizzard, 20 км → winter, над пургой → storm_close, OGG грузится. Из EXE то же. EXE: секция `pck` на 104489984, движок как v0.0.25, 27 моделей PASS.
+
+**Коммит:** см. git log, ветка `codex/prototype`
+
 ### 2026-12-20 19:15 — CLAUDE СДЕЛАЛ: v0.0.26.1 — непогода у полюса (визуал) + исправлен битый EXE v0.0.26
 
 **Что сделано**
