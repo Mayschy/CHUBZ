@@ -26,7 +26,7 @@ func setup(hangar: Node) -> void:
 	SetDressing.label(self,"STAGING",27)
 	SetDressing.label(self,"Drag actions between stages",18)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(365,406)
+	scroll.custom_minimum_size = Vector2(365,360 if editor is HallSession else 406)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(scroll)
 	list = VBoxContainer.new()
@@ -35,7 +35,8 @@ func setup(hangar: Node) -> void:
 	feed = SetDressing.button(self,"",toggle_feed)
 	SetDressing.button(self,"+ Add stage",add_stage)
 	SetDressing.button(self,"Load recovery demo",demo)
-	SetDressing.button(self,"Chubz Orbiter Mk.I",demo.bind(true))
+	if not editor is HallSession:
+		SetDressing.button(self,"Chubz Orbiter Mk.I",demo.bind(true))
 
 
 func finish_limit(_changed: bool) -> void:
@@ -180,7 +181,7 @@ func draw_stages() -> void:
 				if action.is_empty():
 					continue
 				empty = false
-				var icon: String = {"Start":"▶","Stop":"■","Split":"↕","Arm":"☂"}[action]
+				var icon: String = {"Start":"▶","Stop":"■","Split":"↕"}[action]
 				var button := SetDressing.button(list,"%s  %s   %s  #%d" % [icon,action,Workshop.part(row).title.get_slice(" ",0),row.uid],editor.select_part.bind(i))
 				bind_drop(button,stage,i,key)
 		if empty and Workshop.stages>1:

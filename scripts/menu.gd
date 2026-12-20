@@ -1,13 +1,10 @@
 extends Node3D
-## Presents the main menu and restores locally saved designs.
+## Presents the main menu and opens the hangar.
 
 var camera: Camera3D
 var elapsed: float = 0.0
 var message: Label
 var actions: VBoxContainer
-var example_button: Button
-var workshop_button: Button
-var saved: Array = []
 var center: Vector3 = Vector3.ZERO
 var tag: Label3D
 var name_field: LineEdit
@@ -28,10 +25,6 @@ func _ready() -> void:
 	SetDressing.sky(self,false)
 	# Build the display stack separately from the player's current design.
 	var current := Workshop.snapshot()
-	if FileAccess.file_exists(Workshop.SAVE) and Workshop.decode(FileAccess.get_file_as_string(Workshop.SAVE)):
-		saved = Workshop.snapshot()
-		if not Navigation.has_session and Workshop.valid():
-			Navigation.last_valid = saved.duplicate(true)
 	Workshop.example()
 	var stack := Workshop.flight_stack()
 	Workshop.restore(current)
@@ -128,32 +121,20 @@ func _interface() -> void:
 		panel.hide()
 		actions.add_child(panel)
 		panels[mode] = panel
-	var can_continue := Navigation.has_session or not saved.is_empty()
-	if can_continue:
-		Navigation.button(solo_box,"Continue",continue_game,true)
-	Navigation.button(solo_box,"New Rocket",new_rocket,not can_continue)
-	Navigation.button(solo_box,"Load Rocket",load_rocket).disabled = saved.is_empty()
-	Navigation.button(solo_box,"Launch Pad",launch_pad)
+	Navigation.button(solo_box,"Play",play,true)
 	Navigation.button(solo_box,"Settings",Navigation.settings)
 	Navigation.button(solo_box,"Exit Game",get_tree().quit)
 	message = SetDressing.label(actions,"",21)
 	message.modulate = Color("#ffd397")
 	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	if FileAccess.file_exists(Workshop.SAVE) and saved.is_empty():
-		message.text = "Saved design could not be read."
 	if Session.last_message != "":
 		message.text = Session.last_message
 		Session.last_message = ""
-	workshop_button = Navigation.button(solo_box,"Open Workshop",Navigation.go.bind(Navigation.HALL))
-	example_button = Navigation.button(solo_box,"Launch Test Rocket",_launch_example)
-	Navigation.button(solo_box,"Launch Hopper (test)",_launch_hopper)
 	show_mode("solo")
 	if Session.is_host():
 		show_mode("host")
 	elif Session.is_client():
 		show_mode("join")
-	workshop_button.hide()
-	example_button.hide()
 	actions.modulate.a = 0
 	create_tween().tween_property(actions,"modulate:a",1.,.34)
 
@@ -241,44 +222,7 @@ func show_mode(mode: String) -> void:
 		SetDressing.style_button(tabs[key],"go" if key == mode else "secondary")
 
 
-func continue_game() -> void:
-	if Navigation.has_session:
-		Navigation.go(Navigation.HALL)
-	else:
-		load_rocket()
-
-
-func load_rocket() -> void:
-	if not saved.is_empty():
-		Workshop.restore(saved.duplicate(true))
-		Navigation.go(Navigation.HALL)
-
-
-func new_rocket() -> void:
-	Workshop.restore(Navigation.starter.duplicate(true))
+func play() -> void:
+	if not Navigation.has_session:
+		Workshop.restore(Navigation.starter.duplicate(true))
 	Navigation.go(Navigation.HALL)
-
-
-func launch_pad() -> void:
-	if not Navigation.has_session and not saved.is_empty():
-		Workshop.restore(saved.duplicate(true))
-	if not Workshop.valid() and not Navigation.last_valid.is_empty():
-		Workshop.restore(Navigation.last_valid.duplicate(true))
-	if Workshop.valid() and (Navigation.has_session or not saved.is_empty()):
-		Navigation.go(Navigation.PAD)
-		return
-	actions.position.y = 56
-	message.text = "No launch-ready design."
-	workshop_button.show()
-	example_button.show()
-
-
-## v0.0.20: the Hopper test rocket straight to the pad (G flies it to the station).
-func _launch_hopper() -> void:
-	if Workshop.decode(FileAccess.get_file_as_string(Contracts.hopper_design())):
-		Navigation.go(Navigation.PAD)
-
-
-func _launch_example() -> void:
-	Workshop.example()
-	Navigation.go(Navigation.PAD)

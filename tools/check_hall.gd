@@ -307,9 +307,10 @@ func _run() -> void:
 	change_scene_to_file("res://scenes/menu.tscn")
 	await scene_changed
 	await settle(3)
-	current_scene.new_rocket()
+	nav.has_session = false
+	current_scene.play()
 	await scene_changed
-	check(current_scene.name == &"Hall", "Menu New Rocket opens the hall")
+	check(current_scene.name == &"Hall", "Menu Play opens the hall")
 	await settle(30)
 	var h2 := current_scene
 	h2.tests = true

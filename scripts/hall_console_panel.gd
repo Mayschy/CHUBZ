@@ -36,7 +36,7 @@ func build_console_ui() -> void:
 	hall.status = SetDressing.label(left,"",20)
 	hall.launch = SetDressing.button(left,"Go to launch pad",_launch)
 	for pair in [[["Crane  ▲  2 m",hall.crane.move_crane.bind(2.0)],["Crane  ▼  2 m",hall.crane.move_crane.bind(-2.0)]],
-			[["Save",save_design],["Load",load_design]],[["Load Hopper (test)",load_design.bind("res://data/hopper.json")],["Dismantle all",dismantle_all]],
+			[["Save rocket",begin_save],["Dismantle all",dismantle_all]],
 			[["Close  (Esc)",close_console]]]:
 		var line := HBoxContainer.new()
 		left.add_child(line)
@@ -44,8 +44,17 @@ func build_console_ui() -> void:
 			var button := SetDressing.button(line,action[0],action[1])
 			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var right := SetDressing.console(hall,Vector2(1465,32))
+	var tabs := HBoxContainer.new()
+	right.add_child(tabs)
+	for caption in ["Stages","Saved Rockets"]:
+		var tab := SetDressing.button(tabs,caption,show_library.bind(caption=="Saved Rockets"))
+		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab.add_theme_font_size_override("font_size",19)
+		tab_buttons.append(tab)
 	right.add_child(hall.staging)
 	hall.staging.setup(hall)
+	build_library(right)
+	show_library(false)
 	for rows in [left,right]:
 		console_ui.append(rows.get_parent().get_parent())
 	for canvas in console_ui:
@@ -67,6 +76,8 @@ func open_console() -> void:
 
 
 func close_console() -> void:
+	rocket_name.release_focus()
+	confirm.hide()
 	hall.orders.hide_ui()
 	hall.console_open = false
 	for canvas in console_ui:
@@ -158,26 +169,171 @@ func floor_spot(radius: float,height: float,placed: Array,centre: Vector3) -> Ve
 	return centre + Vector3(randf_range(-6,6),0,randf_range(-6,6))
 
 
-func save_design(path := "") -> void:
+func save_design(path := "", title := "") -> bool:
 	path = path if path != "" else save_path
 	var file := FileAccess.open(path + ".tmp",FileAccess.WRITE)
 	hall.status.text = "Save failed"
 	if file:
-		file.store_string(Workshop.encode())
+		var raw := Workshop.encode()
+		if title!="":
+			var design: Dictionary = JSON.parse_string(raw)
+			design.title = title
+			raw = JSON.stringify(design,"",true,true)
+		file.store_string(raw)
 		file.flush()
 		var result := file.get_error()
 		file.close()
 		if result == OK and DirAccess.rename_absolute(path + ".tmp",path) == OK:
 			hall.status.text = "Design saved"
+			return true
+	return false
 
 
 func load_design(path := "") -> void:
 	path = path if path != "" else save_path
-	if path == "res://data/hopper.json":
-		path = Contracts.hopper_design()
 	if not FileAccess.file_exists(path) or not Workshop.decode(FileAccess.get_file_as_string(path)):
 		hall.status.text = "Missing or invalid design"
 		return
 	hall.selected = -1
 	hall.assembly.rebuild(true)
 	hall.status.text = "Design loaded"
+
+
+const STORE := "user://rockets"
+const BUILT_INS := {
+	"Chubz Orbiter Mk.I":"res://data/orbiter.json",
+	"Hopper":"res://data/hopper.json",
+	"Hopper XL":"res://data/hopper_xl.json",
+	"Polar Express":"res://data/polar.json",
+}
+var library := VBoxContainer.new()
+var rocket_name := LineEdit.new()
+var saved_list := VBoxContainer.new()
+var tab_buttons: Array[Button] = []
+var confirm := ConfirmationDialog.new()
+var pending := Callable()
+
+
+func build_library(right: VBoxContainer) -> void:
+	right.add_child(library)
+	library.custom_minimum_size.x = 365
+	library.add_theme_constant_override("separation",10)
+	var line := HBoxContainer.new()
+	library.add_child(line)
+	rocket_name.placeholder_text = "Rocket name"
+	rocket_name.max_length = 32
+	rocket_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rocket_name.text_submitted.connect(save_named)
+	line.add_child(rocket_name)
+	SetDressing.button(line,"Save",func(): save_named(rocket_name.text))
+	SetDressing.label(library,"FLEET   /   BUILT-IN",18).modulate = SetDressing.ORANGE
+	for title in BUILT_INS:
+		SetDressing.button(library,title,load_design.bind(BUILT_INS[title]))
+	SetDressing.label(library,"MY ROCKETS",18).modulate = SetDressing.ORANGE
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(365,430)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	library.add_child(scroll)
+	saved_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	saved_list.add_theme_constant_override("separation",12)
+	scroll.add_child(saved_list)
+	hall.add_child(confirm)
+	confirm.title = "Saved Rockets"
+	confirm.confirmed.connect(func():
+		if pending.is_valid(): pending.call())
+
+
+func begin_save() -> void:
+	show_library(true)
+	rocket_name.grab_focus()
+	rocket_name.select_all()
+
+
+func show_library(on: bool) -> void:
+	hall.staging.visible = not on
+	library.visible = on
+	for i in tab_buttons.size():
+		SetDressing.style_button(tab_buttons[i],"primary" if i==int(on) else "secondary")
+	if on: refresh_library()
+
+
+func designs() -> Dictionary:
+	var result := {}
+	if FileAccess.file_exists(save_path):
+		result["Previous save"] = save_path
+	if DirAccess.dir_exists_absolute(STORE):
+		for file in DirAccess.get_files_at(STORE):
+			if file.get_extension()!="json": continue
+			var path := STORE.path_join(file)
+			var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+			if data is Dictionary and data.get("title") is String:
+				result[data.title] = path
+	return result
+
+
+func refresh_library() -> void:
+	for child in saved_list.get_children():
+		saved_list.remove_child(child)
+		child.queue_free()
+	var entries := designs()
+	if entries.is_empty():
+		SetDressing.label(saved_list,"No saved rockets yet",18)
+	for title in entries:
+		var path: String = entries[title]
+		var caption := SetDressing.label(saved_list,title,20)
+		caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		caption.tooltip_text = title
+		var actions := HBoxContainer.new()
+		saved_list.add_child(actions)
+		for action in ["Load","Overwrite","Delete"]:
+			var button := SetDressing.button(actions,action,choose.bind(action,title,path))
+			button.add_theme_font_size_override("font_size",16)
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+
+func choose(action: String, title: String, path: String) -> void:
+	if action=="Load":
+		load_design(path)
+		rocket_name.text = title
+		return
+	if action=="Overwrite" and Workshop.layout.is_empty():
+		hall.status.text = "Nothing on the crane"
+		return
+	confirm.dialog_text = "%s “%s”?" % [action,title]
+	confirm.ok_button_text = action
+	pending = change_saved.bind(action,title,path)
+	confirm.popup_centered()
+
+
+func change_saved(action: String, title: String, path: String) -> void:
+	if action=="Delete":
+		if DirAccess.remove_absolute(path)!=OK:
+			hall.status.text = "Could not delete rocket"
+			return
+		if rocket_name.text==title: rocket_name.clear()
+		hall.status.text = "Rocket deleted"
+	else:
+		if not save_design(path,title): return
+		rocket_name.text = title
+	refresh_library()
+
+
+func save_named(raw: String) -> void:
+	var title := raw.strip_edges()
+	if title.is_empty() or Workshop.layout.is_empty():
+		hall.status.text = "Enter a name and build a rocket"
+		return
+	var entries := designs()
+	for existing in entries:
+		if title.nocasecmp_to(existing)==0:
+			choose("Overwrite",existing,entries[existing])
+			return
+	if title=="Previous save" or BUILT_INS.has(title):
+		hall.status.text = "Choose a different name"
+		return
+	if DirAccess.make_dir_recursive_absolute(STORE)!=OK:
+		hall.status.text = "Could not create save folder"
+		return
+	# Names are metadata, never file paths.
+	var path := STORE.path_join("%s-%s.json" % [Time.get_ticks_usec(),randi()])
+	change_saved("Save",title,path)
