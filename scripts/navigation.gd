@@ -164,6 +164,11 @@ func resume() -> void:
 
 
 func go(path: String) -> void:
+	var scene := get_tree().current_scene
+	# Revalidate after confirmation. The online world keeps moving behind Esc.
+	if path==HALL and scene is FlightSession and not Session.is_client() and not scene.can_return_home():
+		resume()
+		return
 	resume()
 	# v22 warp (scripts/flight/warp.gd): never carried out of a flight.
 	Engine.time_scale = 1.0
@@ -298,6 +303,8 @@ func _transition(path: String, instant: bool) -> void:
 
 func leave(path: String) -> void:
 	var scene := get_tree().current_scene
+	if path==HALL and scene is FlightSession and not scene.can_return_home():
+		return
 	if scene.scene_file_path == PAD and scene.launched and not scene.finished:
 		var rows := _panel("confirm","End this flight?")
 		SetDressing.label(rows,"Flight progress will be lost. Your rocket stays in the workshop.",22)
@@ -378,7 +385,8 @@ func pause_game() -> void:
 	else:
 		# v22: the ways home of the old mission plate (Relaunch / Return), host and Solo.
 		button(rows,"Relaunch from Pad",leave.bind(PAD))
-		button(rows,"Return to Workshop",leave.bind(HALL))
+		if scene.can_return_home():
+			button(rows,"Return to Workshop",leave.bind(HALL))
 	button(rows,"Settings",settings)
 	button(rows,"Main Menu",leave.bind(MENU))
 	button(rows,"Exit Game",leave.bind(""))

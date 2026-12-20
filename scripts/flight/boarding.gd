@@ -590,6 +590,11 @@ func refuse(text: String) -> void:
 func enter_seat(uid: int, kind: String) -> void:
 	seat = kind
 	seat_uid = uid
+	# A network grant can arrive between ticks. Drop the walking text immediately.
+	holding = false
+	hold = 0.0
+	label.hide()
+	label.text = ""
 	notice = ""
 	notice_time = 0.0
 	if not outside:

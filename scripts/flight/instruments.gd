@@ -89,15 +89,15 @@ func _module(id: String, title: String, key: String, body: Vector2, default_open
 ## Opens or closes one panel (0..4) or all of them (index -1).
 func set_panel(index: int, value: bool) -> void:
 	for i in modules.size():
-		if modules[i].visible and (index<0 or index==i):
+		if index<0 or index==i:
 			modules[i].set_open(value)
 
 
 func toggle_panel(index: int) -> void:
 	if index<0:
-		var any_open := modules.any(func(m): return m.visible and m.open)
+		var any_open := modules.any(func(m): return m.open)
 		set_panel(-1,not any_open)
-	elif modules[index].visible:
+	else:
 		modules[index].toggle()
 
 

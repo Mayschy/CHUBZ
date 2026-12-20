@@ -76,7 +76,7 @@ func setup() -> void:
 	home_row.offset_top = -360
 	home_row.offset_bottom = -306
 	home_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	home_prompt = SetDressing.button(home_row,"Return home",flight._return_to_hangar)
+	home_prompt = SetDressing.button(home_row,"Return home",Navigation.leave.bind(Navigation.HALL))
 	home_prompt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	home_prompt.hide()
 	var map_layer := CanvasLayer.new()
@@ -273,7 +273,7 @@ func _place_boarding_label() -> void:
 	if not access or not access.get("label"):
 		return
 	var prompt: Label = access.label
-	var view: Vector2 = flight.hud.size
+	var view := prompt.get_viewport_rect().size
 	var area := Rect2(24,view.y-126,view.x-48,108)
 	if not access.outside:
 		# The ball moves left for a crew of three. Follow it even as F5 folds.

@@ -515,7 +515,7 @@ func host_three() -> void:
 		var ca = await ask(a, "lounge_view")
 		var cb = await ask(b, "lounge_view")
 		if check(ca is Dictionary and cb is Dictionary, "Both guests can enter the Vista interior"):
-			check(ca.clear_hud and cb.clear_hud, "No passenger hints or guest controls after F4 and F6")
+			check(ca.clear_hud and cb.clear_hud, "F4 available without persistent passenger text")
 			var sight: Vector3 = ca.eye.direction_to(cb.eye)
 			check(ca.eye.distance_to(cb.eye) > .5 and ca.forward.dot(sight) > .9 and cb.forward.dot(sight) < -.9,
 				"C-04 guests face one another (%s / %s)" % [ca.eye, cb.eye])
@@ -525,6 +525,8 @@ func host_three() -> void:
 	f._ignite()
 	await until(func(): return f.launched, 2)
 	await seconds(4.0)
+	if lounge:
+		check(await ask(a, "quiet_flight"), "Guest in external flight view has no walking or passenger text")
 	await land(f, pad)
 	var landed := await until(func(): return f.rocket.on_ground and f.boarding.can_exit(), 20)
 	check(landed, "Landed with three aboard")
@@ -537,6 +539,8 @@ func host_three() -> void:
 	sb = await ask(b, "fstate")
 	check(f.boarding.outside and sa.outside and sb.outside, "Everybody walks out on the planet")
 	check(not lift_info(f).shown, "After the launch the pad lift stays hidden")
+	if lounge:
+		check(await ask(a, "walk_hint"), "Walking prompt at bottom of guest screen after exit")
 	# Alfa's jetpack: the host and Bravo see the flame, Alfa does not jump around.
 	await ask(a, "walk", [Vector2(0, -1), 1.0])
 	await seconds(1.6)
@@ -1616,6 +1620,11 @@ func client_command(command: String, args: Array):
 			return warp_view(f) if f else null
 		"hop_status":   # v22 far
 			return String(f.pilot.get("status")) if f else null
+		"quiet_flight":
+			return f.launched and not f.boarding.outside and not f.boarding.label.visible and not f.boarding.label.text.contains("WASD")
+		"walk_hint":
+			var hint = f.boarding.label
+			return hint.is_visible_in_tree() and hint.text.contains("WASD") and absf(hint.get_global_rect().end.y-hint.get_viewport_rect().size.y+18)<2
 		"lounge_view":
 			if not f or not f.cockpit.enable():
 				return false
@@ -1624,7 +1633,10 @@ func client_command(command: String, args: Array):
 				return false
 			f.hud.toggle_panel(3)
 			f.hud.set_panel(-1,true)
-			return {"clear_hud": not f.hud.controls.visible and not f.boarding.label.visible, "eye": cabin.local_eye(), "forward": cabin.interior.global_basis.inverse() * -cabin.camera.global_basis.z}
+			var eye = cabin.local_eye()
+			var forward = cabin.interior.global_basis.inverse() * -cabin.camera.global_basis.z
+			cabin.disable()
+			return {"clear_hud": f.hud.controls.visible and f.hud.controls.open and not f.boarding.label.visible, "eye": eye, "forward": forward}
 		"cam_start":   # v22 far: cabin view on, every frame sampled (tools/jitter.gd)
 			if not f or not f.cockpit.enable():
 				return false

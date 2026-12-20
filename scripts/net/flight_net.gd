@@ -111,7 +111,6 @@ func _ready() -> void:
 		have_map = true
 		_apply_seats()
 	else:
-		flight.hud.controls.hide()
 		# Nobody flies from here until the host hands out seats.
 		_enter(-1, "")
 		for button in flight.find_children("*", "Button", true, false):

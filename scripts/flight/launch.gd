@@ -109,7 +109,7 @@ func _ready() -> void:
 				guided_design = false
 				break
 	# v0.0.20: the Hopper test rocket (data/hopper.json) gets the hop autopilot on G.
-	if not guided_design and Workshop.matches_file("res://data/hopper.json"):
+	if not guided_design and (Workshop.matches_file("res://data/hopper.json") or Workshop.matches_file("res://data/hopper_xl.json")):
 		pilot = preload("res://scripts/flight/hop_pilot.gd").new()
 		guided_design = true
 		hopper = true
@@ -362,8 +362,20 @@ func relaunch() -> void:
 	Navigation.go(Navigation.PAD)   # v18: behind the loading screen (was reload_current_scene)
 
 
+const HOME_RANGE := 50000.0
+
+
+func can_return_home() -> bool:
+	if Session.is_client() or not is_instance_valid(rocket):
+		return false
+	# Include altitude and undo floating-origin shifts, even when the host is on foot.
+	var pad := world.local(PackedFloat64Array([0.0,world.radius,0.0]))
+	return rocket.global_position.distance_squared_to(pad) <= HOME_RANGE*HOME_RANGE
+
+
 func _return_to_hangar() -> void:
-	Navigation.go(Navigation.HALL)
+	if can_return_home():
+		Navigation.go(Navigation.HALL)
 
 
 func _follow_camera(weight: float) -> void:
