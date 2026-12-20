@@ -3,11 +3,18 @@ extends RefCounted
 ## guest snapshot interpolation are inherited exactly once from the rocket.
 const Hardware = preload("res://scripts/flight/eva_hardware.gd")
 const Orbit = preload("res://scripts/flight/orbit.gd")
+const World = preload("res://scripts/flight/world.gd")
 const LIMIT := 20.0
 const REST := Vector3(0,-.43,.44)
 const EXIT := Hardware.GUIDE+Vector3.BACK*.023
 const BELT := Vector3(0,.39,0)
 const FLAG := 1 << 16
+## v0.0.25 suborbital EVA: allowed at 80 km+ while the air (60 km) is more
+## than START_MARGIN away; the winch pulls everybody in at WINCH_AT and the
+## crew is sat back down at BOARD_AT seconds before reentry.
+const START_MARGIN := 60.0
+const WINCH_AT := 30.0
+const BOARD_AT := 10.0
 const GRIP := 1 << 17
 
 var active := false
@@ -53,10 +60,45 @@ static func hatch(b, uid: int) -> Dictionary:
 	return {}
 
 
-static func unsafe(b) -> String:
+## Seconds until the rocket falls back into the air (World.top) on its current
+## vacuum trajectory, INF on a stable orbit (periapsis above the air).
+static func reentry_time(b) -> float:
+	var r: RocketBody = b.rocket
+	if r.broken or r.on_ground:
+		return 0.0
+	var guest: bool = b.net!=null and not b.net.authority()
+	var v: Vector3 = b.net.main.velocity if guest else r.linear_velocity
+	var p: Vector3 = r.world.radial(r.position)
+	var orbit := Orbit.solve(p,v)
+	if orbit.energy<0 and orbit.pe>=r.world.top:
+		return INF
+	var floor_r: float = Terrain.RADIUS+r.world.top
+	if p.length()<=floor_r:
+		return 0.0
+	var mu: float = float(World.SPEC.get_meta("gravity"))*Terrain.RADIUS*Terrain.RADIUS
+	var t := 0.0
+	var dt := .5
+	for i in 4000:
+		v -= p.normalized()*mu/p.length_squared()*dt
+		p += v*dt
+		t += dt
+		if p.length()<=floor_r:
+			return t
+	return INF
+
+
+## "m:ss" for the HUD.
+static func clock(seconds: float) -> String:
+	var s := maxi(0,ceili(seconds))
+	return "%d:%02d" % [s/60,s%60]
+
+
+## Why EVA may not start (starting) or must end (not starting), "" when fine.
+## Suborbital EVA is allowed with time to spare before reentry.
+static func unsafe(b, starting := true) -> String:
 	var r: RocketBody = b.rocket
 	var f = b.get_parent()
-	if not b.launched or r.broken or r.on_ground or r.altitude()<80000:
+	if not b.launched or r.broken or r.on_ground or (starting and r.altitude()<80000):
 		return "80 km required"
 	if Engine.time_scale!=1.0:
 		return "set time to 1x"
@@ -68,8 +110,13 @@ static func unsafe(b) -> String:
 		return "reduce spin"
 	var v: Vector3 = b.net.main.velocity if guest else r.linear_velocity
 	var orbit := Orbit.solve(r.world.radial(r.position),v)
-	if orbit.energy>=0 or orbit.pe<r.world.top:
-		return "stable orbit required"
+	if orbit.energy>=0:
+		return "escape trajectory"
+	var left := reentry_time(b)
+	if starting and left<START_MARGIN:
+		return "reentry in %s - too soon" % clock(left)
+	if not starting and left<=BOARD_AT:
+		return "reentry"
 	return ""
 
 
@@ -205,10 +252,14 @@ func move(p, dt: float, thrust: Vector3) -> void:
 
 
 func tick(b, dt: float) -> void:
-	if not b.net and unsafe(b):
-		finish(b)
-		b.refuse("EVA ended   automatic recovery")
-		return
+	if not b.net:
+		var why := unsafe(b,false)
+		if why:
+			finish(b)
+			b.refuse("Back inside   reentry ahead" if why=="reentry" else "EVA ended   automatic recovery")
+			return
+		if reentry_time(b)<WINCH_AT and not held:
+			winding = true
 	var p = b.player
 	var thrust := Vector3.ZERO
 	if not b.mission.open:
@@ -229,4 +280,7 @@ func draw(b) -> void:
 	if near(p): action += "     F   Board"
 	b.label.visible = not b.mission.open
 	b.label.text = "EVA    %.1f / 20 m      %s" % [length,action]
+	var left := reentry_time(b)
+	if left<INF:
+		b.label.text = "REENTRY IN %s%s\n" % [clock(left),"     WINCH PULLING YOU IN" if left<WINCH_AT else ""]+b.label.text
 	if not held and not winding: b.label.text += "\nWASD   Jetpack     Space / Ctrl   Up / Down"

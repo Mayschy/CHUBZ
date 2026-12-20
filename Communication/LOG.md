@@ -37,6 +37,24 @@
 
 ## Записи
 
+### 2026-12-20 19:00 — CLAUDE СДЕЛАЛ: v0.0.25 — EVA на суборбитальной траектории
+
+**Что сделано** (по просьбе владельца — только это, другие найденные проблемы не трогал)
+- `scripts/flight/eva.gd`: `reentry_time(b)` (вакуумная траектория до World.top, INF на устойчивой орбите), `clock()`, `unsafe(b, starting)`: для выхода — 80 км и `START_MARGIN` 60 с до атмосферы («reentry in m:ss - too soon»), для пребывания снаружи — конец за `BOARD_AT` 10 с («reentry»); убрано требование «stable orbit» (осталось «escape trajectory»). Соло: лебёдка с `WINCH_AT` 30 с, посадка в кресло на 10 с. HUD у вышедшего: REENTRY IN m:ss.
+- `scripts/net/flight_net.gd`: хост завершает EVA по `unsafe(b,false)`, один раз вызывает `recall_eva()` при < 30 с (`eva_recalled`).
+- `scripts/flight/boarding.gd`: сидящие видят CREW OUTSIDE   REENTRY IN m:ss.
+- Тесты: `tools/check_eva.gd` (+6: падение вниз — нельзя, подъём — можно, на орбите нет часов, отсчёт на HUD, лебёдка, посадка на 7,5 с). `tools/check_net_flight.gd` сценарий `--eva-sub` (гость выходит на подъёме, часы у обоих, лебёдка < 30 с, хост завершает за ≤ 10 с, гость в своём кресле, управление пилоту). Новый `tools/run_net_eva_checks.sh` — орбитальный EVA вдвоём/втроём (сценарии Codex) + суборбитальный.
+
+**Как проверено**
+- check_eva 0 ошибок; `run_net_eva_checks.sh` 77/0 без задержки и 77/0 при 150 мс; fast suite PASS (136 с).
+
+**Риски / не сделано (замечено при обзоре v0.0.24, владельцем отложено)**
+- `Session.GAME_VERSION` всё ещё "0.0.22" и версия exe 0.0.22.0 — сборки 0.0.22–0.0.25 пускают друг друга в сеть.
+- `run_net_coop_checks.sh` сценарий `station` падает (6) — тест не обновлён после ящиков с площадки и строки REFUELLING.
+- `run_net_checks.sh` 54/57 (киль у гостя). Fast suite 136 с из 180. В builds/windows 11 версий (1,8 ГБ). check_eva не в fast suite.
+
+**Коммит:** см. git log, ветка codex/prototype
+
 ### 2026-12-20 16:58 — CODEX СДЕЛАЛ: проверка одновременного выхода из lounge втроём
 
 **Что сделано**

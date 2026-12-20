@@ -34,9 +34,14 @@ func run():
 	check(not b.can_exit(),"Spin interlock")
 	r.angular_velocity = Vector3.ZERO
 	var v: Vector3 = r.linear_velocity
-	r.linear_velocity = Vector3.ZERO
-	check(not b.can_exit(),"Suborbital trajectory")
+	# v0.0.25: suborbital EVA is allowed with more than a minute before the air.
+	r.linear_velocity = Vector3.UP*-500
+	check(not b.can_exit() and "too soon" in str(b.exit_state()),"Falling suborbital: reentry too soon "+str(b.exit_state()))
+	r.linear_velocity = Vector3.UP*600
+	var left: float = eva.reentry_time(b)
+	check(b.can_exit() and left>60 and left<INF,"Rising suborbital: EVA allowed, reentry in %.0f s" % left)
 	r.linear_velocity = v
+	check(eva.reentry_time(b)==INF,"Stable orbit has no reentry clock")
 	check(b.can_exit(),"80 km stable orbit "+str(b.exit_state()))
 	var pod = eva.hatch(b,-1)
 	if pod.is_empty(): quit(1); return
@@ -80,5 +85,30 @@ func run():
 	r.angular_velocity = Vector3.UP*.12
 	eva.tick(b,.016)
 	check(not eva.active and not b.outside,"Automatic recovery")
+	r.angular_velocity = Vector3.ZERO
+	# v0.0.25 suborbital: out on the way up, the winch pulls Chubz in 30 s
+	# before the air, the crew is sat down 10 s before it.
+	r.position = Vector3.UP*80000
+	r.linear_velocity = Vector3.UP*600
+	b.disembark()
+	check(eva.active,"Suborbital EVA starts on the way up")
+	if eva.active:
+		var p2 = b.player
+		eva.key(b,KEY_E)
+		for i in 120: eva.move(p2,1./60.,Vector3.BACK)
+		check(not eva.held and not eva.near(p2),"Drifted away from the hatch")
+		eva.draw(b)
+		check("REENTRY IN" in b.label.text,"HUD shows the reentry clock: "+b.label.text.get_slice("\n",0))
+		# Fall: place the rocket ~25 s before the air, descending.
+		r.position = Vector3.UP*(f.world.top+12000)
+		r.linear_velocity = Vector3.UP*-400
+		var t0: float = eva.reentry_time(b)
+		eva.tick(b,1./60.)
+		check(t0<eva.WINCH_AT and eva.winding,"Winch starts under 30 s (%.0f s)" % t0)
+		for i in 300: eva.move(p2,1./60.,Vector3.ZERO)
+		check(eva.held and eva.near(p2),"Winch brings Chubz back to the hatch")
+		r.position = Vector3.UP*(f.world.top+3000)
+		eva.tick(b,1./60.)
+		check(not eva.active and not b.outside and b.seat_uid==original,"Sat back down before reentry (%.1f s left)" % eva.reentry_time(b))
 	print("Failures: ",failures)
 	quit(int(failures>0))

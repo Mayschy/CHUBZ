@@ -332,6 +332,13 @@ func _physics_process(dt: float) -> void:
 		if not holding:
 			label.visible = not notice.is_empty() and not body.broken
 			label.text = notice
+			# v0.0.25: seated crew see the reentry clock while somebody is outside.
+			var crew_out: bool = net != null and not net.eva_crew.is_empty()
+			if crew_out and not body.broken:
+				var left: float = eva.reentry_time(self)
+				if left < INF:
+					label.visible = true
+					label.text = "CREW OUTSIDE   REENTRY IN %s%s" % [eva.clock(left), "   WINCHING IN" if left < eva.WINCH_AT else ""] + ("\n" + notice if notice else "")
 		return
 	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED and not mission.open:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED

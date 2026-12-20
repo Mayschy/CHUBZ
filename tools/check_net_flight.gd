@@ -465,6 +465,53 @@ func host_run() -> void:
 		await host_leaves(clients, "clients not in flight")
 		return finish()
 	check(f.get("net") != null, "Host flight has FlightSession.net")
+	# v0.0.25: optional suborbital EVA (two processes): out on the way up,
+	# reentry clock on both machines, winch at 30 s, seated at 10 s.
+	if "--eva-sub" in OS.get_cmdline_user_args():
+		var r = f.rocket
+		var eva = f.boarding.eva
+		f.launched = true
+		r.position = Vector3.UP*80000
+		r.on_ground = false
+		r.freeze = false
+		r.linear_velocity = Vector3.UP*300
+		r.reset_physics_interpolation()
+		await seconds(1.)
+		var left: float = eva.reentry_time(f.boarding)
+		check(left>60 and left<INF,"Suborbital, reentry in %.0f s" % left)
+		var seat: int = f.net.my_seat_of(a)
+		# The guest's copy must show the climb before the hold counts.
+		var ready := false
+		for i in 40:
+			var st = await ask(a,"eva_status")
+			ready = st is Array and st.size()>6 and st[6][0]=="ok"
+			if ready: break
+			await seconds(.25)
+		check(ready,"Guest may leave the pod on the way up")
+		probe.rpc_id(a,"run","hold",[KEY_F,.88])
+		await seconds(2.)
+		var out = await ask(a,"eva_status")
+		check(out[0] and f.net.eva_crew.has(a),"Guest out on a suborbital hop "+str(out))
+		check("REENTRY IN" in str(out[4]),"Guest HUD: "+str(out[4]).get_slice("\n",0))
+		check("CREW OUTSIDE   REENTRY IN" in f.boarding.label.text and f.boarding.label.visible,"Seated host HUD: "+f.boarding.label.text)
+		await ask(a,"tap",[KEY_E])
+		await seconds(.25)
+		await ask(a,"hold",[KEY_S,1.0])
+		await seconds(1.5)
+		out = await ask(a,"eva_status")
+		check(out[0] and not out[1],"Guest drifting off the rail")
+		var winch := await until(func(): return eva.reentry_time(f.boarding)<eva.WINCH_AT-1.0, 120)
+		out = await ask(a,"eva_status")
+		check(winch and out[0] and (out[5] or out[1]),"Winch pulls the guest in under 30 s (%.0f s): %s" % [eva.reentry_time(f.boarding), str(out)])
+		var down := await until(func(): return not f.net.eva_crew.has(a), 30)
+		await seconds(1.)
+		out = await ask(a,"eva_status")
+		var t_left: float = eva.reentry_time(f.boarding)
+		check(down and t_left>3.0 and t_left<=eva.BOARD_AT+1.0,"Host ends the EVA before reentry (%.1f s left)" % t_left)
+		check(not out[0] and out[3]==seat,"Guest back in the original seat "+str(out))
+		check(not f.eva_busy(),"Controls back for the pilot")
+		await host_leaves(clients,"suborbital EVA")
+		return finish()
 	# Optional two- or three-process orbital EVA scenario.
 	if "--eva" in OS.get_cmdline_user_args():
 		var r = f.rocket
@@ -949,7 +996,7 @@ func client_command(command: String, args: Array):
 			var lines := 0
 			for avatar in f.net.avatars.avatars.values():
 				if avatar.has("rail") and avatar.frame.visible and avatar.cable.visible: lines += 1
-			return [f.boarding.eva.active,f.boarding.eva.held,lines,f.boarding.seat_uid]
+			return [f.boarding.eva.active,f.boarding.eva.held,lines,f.boarding.seat_uid,f.boarding.label.text,f.boarding.eva.winding,f.boarding.eva.status(f.boarding)]
 		"fstate":
 			return fstate()
 		"tap":

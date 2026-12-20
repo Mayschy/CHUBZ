@@ -282,6 +282,7 @@ func _seat_rows(entries: Array) -> Array:
 # stream carries rail-local positions while the passenger keeps their seat.
 const EVA = preload("res://scripts/flight/eva.gd")
 var eva_crew := {}
+var eva_recalled := false   # v0.0.25: the reentry winch already ran
 
 
 func request_eva(leave: bool) -> void:
@@ -669,9 +670,15 @@ func _physics_process(delta: float) -> void:
 	if not Session.online() or Session.host_scene != Session.PAD:
 		return
 	if Session.is_host():
-		if eva_crew and EVA.unsafe(flight.boarding):
+		if eva_crew and EVA.unsafe(flight.boarding,false):
 			eva_crew.clear()
 			_sync_eva()
+		# v0.0.25 suborbital EVA: the winch pulls everybody in before reentry.
+		if eva_crew and not eva_recalled and EVA.reentry_time(flight.boarding)<EVA.WINCH_AT:
+			eva_recalled = true
+			recall_eva()
+		elif not eva_crew:
+			eva_recalled = false
 		clock += delta
 		if trace_on:
 			var where := {}
