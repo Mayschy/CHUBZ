@@ -107,6 +107,12 @@ static func active() -> bool:
 	return status() == ACTIVE
 
 
+static func hopper_design() -> String:
+	if active() and current().station != &"kettle":
+		return "res://data/hopper_xl.json"
+	return "res://data/hopper.json"
+
+
 static func times_done(id: StringName) -> int:
 	return int(state().done.get(String(id), 0))
 

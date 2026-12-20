@@ -275,7 +275,7 @@ func launch_pad() -> void:
 
 ## v0.0.20: the Hopper test rocket straight to the pad (G flies it to the station).
 func _launch_hopper() -> void:
-	if Workshop.decode(FileAccess.get_file_as_string("res://data/hopper.json")):
+	if Workshop.decode(FileAccess.get_file_as_string(Contracts.hopper_design())):
 		Navigation.go(Navigation.PAD)
 
 

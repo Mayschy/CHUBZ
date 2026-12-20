@@ -79,6 +79,23 @@ func point(station: Dictionary, metres: float, angle: float) -> Vector3:
 
 func terrain_checks() -> void:
 	var t := Terrain.main()
+	var view = preload("res://scripts/flight/terrain_view.gd").new()
+	var expected := {&"polar": Terrain.Biome.SNOW, &"dune": Terrain.Biome.DESERT, &"ridge": Terrain.Biome.ALPINE, &"kettle": Terrain.Biome.TEMPERATE}
+	for station in Stations.LIST:
+		var pos := Stations.surface(station)
+		check(t.biome(pos.x,pos.y,pos.z) == expected[station.id] and t.elevation(pos.x,pos.y,pos.z) == station.level, "%s plateau in the correct biome" % station.title)
+		var a := PackedFloat64Array([pos.x,pos.y,pos.z])
+		var frame := Basis(Quaternion(Vector3.UP,pos.normalized()))
+		var grass: Dictionary = view._grass(a,frame,Vector2i.ZERO,1.0)
+		var clear := true
+		for data in grass.buffers.values():
+			clear = clear and data.is_empty()
+		for data in view._scatter(a,frame,Vector2i.ZERO).buffers.values():
+			for i in range(0,data.size(),16):
+				clear = clear and Vector3(data[i+3],data[i+7],data[i+11]).length()>100
+		check(clear, "%s free of ground cover, rocks and trees" % station.title)
+	view.water.free()
+	view.free()
 	var s: Dictionary = Stations.by_id(&"kettle")
 	check(not s.is_empty() and Stations.LIST.size() >= 1, "Kettle Flats is in Stations.LIST")
 	var level := float(s.level)
@@ -182,6 +199,15 @@ func hall_checks() -> void:
 	check(saved is Dictionary and saved.get("status") == "active" and saved.get("id") == "supply_kettle", "Contract saved to %s" % Contracts.SAVE)
 	orders.decline_button.pressed.emit()
 	check(Contracts.status() == Contracts.IDLE, "Drop contract clears it")
+	for i in range(1,Contracts.LIST.size()):
+		orders.routes[i].pressed.emit()
+		orders.accept_button.pressed.emit()
+		var route: Dictionary = Contracts.LIST[i]
+		check(Contracts.active() and Contracts.current().id == route.id and orders.board_title.text.contains(route.client), "Board selects %s" % route.title)
+		check(Contracts.accept(&"supply_kettle") != "", "An active contract cannot be overwritten")
+		check(workshop.decode(FileAccess.get_file_as_string(Contracts.hopper_design())) and workshop.valid(), "Long range Hopper loads and assembles")
+		orders.decline_button.pressed.emit()
+	orders.routes[0].pressed.emit()
 	orders.accept_button.pressed.emit()
 	orders.show_tab("parts")
 	check(orders.grid.visible and Contracts.active(), "Parts tab again, contract kept")

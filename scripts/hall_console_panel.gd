@@ -173,6 +173,8 @@ func save_design(path := "") -> void:
 
 func load_design(path := "") -> void:
 	path = path if path != "" else save_path
+	if path == "res://data/hopper.json":
+		path = Contracts.hopper_design()
 	if not FileAccess.file_exists(path) or not Workshop.decode(FileAccess.get_file_as_string(path)):
 		hall.status.text = "Missing or invalid design"
 		return

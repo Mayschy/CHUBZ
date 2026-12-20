@@ -2,6 +2,7 @@ extends SceneTree
 ## v0.0.20: the Hopper test rocket flies pad -> Kettle Flats Station on the hop
 ## autopilot (G), lands on the plateau, is refuelled (RocketBody.refuel_full),
 ## the chute is repacked and armed with P, and it flies back to the pad.
+## CHUBZ_ROUTE=polar_heat, dune_water or ridge_radio exercises the long-range variant.
 ## Slow (~15 min of flight, several minutes headless):
 ##   godot --headless --path . --fixed-fps 60 --script res://tools/check_hop.gd
 
@@ -108,7 +109,11 @@ func climb(f) -> void:
 
 func run() -> void:
 	var w = root.get_node("Workshop")
-	check(w.decode(FileAccess.get_file_as_string("res://data/hopper.json")), "Hopper design loads")
+	var route := OS.get_environment("CHUBZ_ROUTE")
+	if route:
+		Contracts.reset()
+		check(Contracts.accept(StringName(route)) == "", "Accept %s" % route)
+	check(w.decode(FileAccess.get_file_as_string(Contracts.hopper_design())), "Hopper design loads")
 	check(w.valid(), "Hopper design is valid")
 	change_scene_to_file("res://scenes/launch.tscn")
 	await scene_changed
@@ -116,8 +121,9 @@ func run() -> void:
 	for i in 30:
 		await physics_frame
 	check(f.hopper, "Launch pad recognises the Hopper and gives it the hop autopilot")
-	var ok: bool = await fly(f, "Pad -> Kettle Flats")
+	var ok: bool = await fly(f, "Pad -> " + Contracts.current().get("client", "Kettle Flats"))
 	if ok:
+		check(f.pilot.target_name == Contracts.current().get("client", "Kettle Flats Station"), "Reached the selected destination")
 		var b = f.rocket
 		await climb(f)
 		b.refuel_full()
@@ -128,7 +134,7 @@ func run() -> void:
 		check(b.recovery.chute_state == "Armed", "P arms the repacked chute")
 		key(f, KEY_P)
 		check(b.recovery.chute_state == "Packed", "P again disarms it")
-		await fly(f, "Kettle Flats -> pad")
+		await fly(f, "Station -> pad")
 		check(f.pilot.target_name == "Launch pad", "The way back goes to the launch pad")
 	print("Failures: %d" % failures)
 	quit(1 if failures else 0)

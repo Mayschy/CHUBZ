@@ -1,6 +1,6 @@
 extends RefCounted
 ## v0.0.20: autopilot of the "Hopper" test rocket (data/hopper.json). G on the
-## ground flies to the nearest other site (launch pad <-> Kettle Flats Station)
+## ground flies to the job site or nearest station and back
 ## on a ballistic hop:
 ##   Climb   - straight up, then a pitch program toward the target; the engine
 ##             is cut when the drag-aware impact prediction reaches the target.
@@ -40,11 +40,20 @@ var on_target: bool = false
 var g0: float = World.SPEC.get_meta("gravity")
 
 
-## Nearest other site seen from the rocket: the launch pad or a station.
+## An active job takes priority outbound. From a station, aim for home.
 func pick(f) -> void:
 	var here: Vector3 = f.rocket.world.radial(f.rocket.position).normalized()
 	var sites := [{"dir": Vector3.UP, "level": 0.0, "title": "Launch pad"}]
+	var job := Contracts.current()
+	var departing := not Stations.at(here, 20000.0).is_empty()
 	for s in Stations.LIST:
+		if Contracts.active() and s.id == job.station and Stations.distance(s, here) >= 20000.0:
+			target = Stations.direction(s)
+			target_level = s.level
+			target_name = s.title
+			return
+		if departing:
+			continue
 		sites.append({"dir": Stations.direction(s), "level": float(s.level), "title": s.title})
 	var best: Dictionary = {}
 	var far := -1.0
@@ -72,6 +81,9 @@ func toggle(f) -> void:
 	pick(f)
 	if target == Vector3.ZERO:
 		status = "No destination"
+		return
+	if target != Vector3.UP and Contracts.active() and Contracts.current().station != &"kettle" and f.rocket.stack.parts[0].id == &"heavy":
+		status = "Long route: reload Hopper in hangar"
 		return
 	if f.rocket.fuel < RESERVE*4:
 		status = "Not enough fuel - refuel first"
