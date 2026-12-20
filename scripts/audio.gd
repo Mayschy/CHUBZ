@@ -78,12 +78,18 @@ const TRACKS := {
 	"winter": "res://assets/music/winter.ogg",
 	"blizzard": "res://assets/music/blizzard.ogg",
 }
-## Space rotation, KSP-like: Calm twice, a pause, Drift once, a pause, repeat.
-## A number of loops for a track, seconds for a silence ("").
-const SPACE_PLAN := [["space_calm", 2], ["", 45.0], ["space_drift", 1], ["", 45.0]]
-const STREAM_GAIN := 2.6     # files sit at -20 LUFS; music 22 plays them about 4 dB down
-const FADE_IN := 5.0         # seconds from silence to full: zone changes crossfade
-const FADE_OUT := 4.0        # (the old track fades out while the new one fades in)
+## Space rotation: Calm twice, then Drift once, repeat. v0.0.26.2: no silence
+## between them, a long crossfade instead (a number of loops for a track,
+## seconds for a silence "" if one is ever wanted again).
+const SPACE_PLAN := [["space_calm", 2], ["space_drift", 1]]
+## v0.0.26.2: all music 25 % quieter (owner: "30-20 % тише").
+const MUSIC_TRIM := .75
+const STREAM_GAIN := 2.6*MUSIC_TRIM   # files sit at -20 LUFS
+const FADE_IN := 9.0         # seconds from silence to full: zone changes crossfade
+const FADE_OUT := 7.0        # (the old track fades out while the new one fades in)
+## Space rotation hands over this many seconds before a track's planned end,
+## so the crossfade finishes as the last loop does.
+const HANDOVER := 8.0
 ## A new zone must hold this long before the music follows it, so hovering at
 ## 70 km or skimming the storm edge does not flip tracks back and forth.
 const ZONE_HOLD := 2.5
@@ -276,7 +282,7 @@ func jet_sample(kind: String) -> AudioStream:
 
 func level(player: AudioStreamPlayer, gain: float) -> void:
 	gains[player] = gain
-	var volume := music if voices[player] in ["keys","pad","pluck","brush"] else effects
+	var volume := music*MUSIC_TRIM if voices[player] in ["keys","pad","pluck","brush"] else effects
 	player.volume_linear = gain*volume*.01
 
 
@@ -517,7 +523,7 @@ func music_tracks(area: String, dt: float) -> void:
 				plan_left = step[1]
 			else:
 				cue(step[0])
-				plan_left = deck[step[0]].stream.get_length()*step[1]
+				plan_left = deck[step[0]].stream.get_length()*step[1]-HANDOVER
 	for id in deck:
 		var target := 1.0 if id==track else 0.0
 		var rate := 1.0/(FADE_IN if target>0 else FADE_OUT)
