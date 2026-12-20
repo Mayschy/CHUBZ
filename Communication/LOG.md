@@ -37,6 +37,25 @@
 
 ## Записи
 
+### 2026-12-20 22:37 — CODEX СДЕЛАЛ: v0.0.27.6 — музыка пустыни, два экспресса и постер Vista
+
+**Что сделано**
+- По просьбе владельца подключил четыре его трека с плавными стыками и приоритетом бури над обломками и фоном. Смягчил пики всплеска. Добавил Dune Express, Volcano Express, заправку Caldera и фото в салоне Vista.
+
+**Какие файлы затронуты**
+- assets/music, assets/models/vista_poster.png, data, scripts/audio*.gd, scripts/flight/{launch,hop_pilot,station,stations,cockpit_view}.gd, scripts/hall_console_panel.gd, версии проекта и сети, export_presets.cfg, tools/check_hop.gd и README.md.
+
+**Как проверено**
+- audio_check, library, daynight, sandstorm, weather, crater, terrain_lock без провалов. check_hop с CHUBZ_EXPRESS=dune и volcano, CHUBZ_WARP=4, посадки в 224 и 285 м. Проверил оба вида из кресел через Vulkan.
+
+**Риски и что не доделано**
+- Обратный рейс не прогонял. При выходе из headless есть сообщения dummy renderer о material и ObjectDB.
+
+**Следующему агенту**
+- Сохранить локальное плато Caldera радиусом 380 м. На меньшем ракета скользила после посадки.
+
+**Коммит:** см. git log, ветка `codex/prototype`
+
 ### 2026-12-20 22:18 — CODEX СДЕЛАЛ: исправления космодрома и облаков в v0.0.27.5
 
 **Что сделано**

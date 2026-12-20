@@ -390,9 +390,9 @@ func _hud(delta: float) -> void:
 	var here: Vector3 = flight.boarding.player.global_position if flight.boarding.outside and is_instance_valid(flight.boarding.player) else flight.rocket.global_position
 	var q := flight.world.planet(here)
 	var p := Vector3(q[0], q[1], q[2])
-	if flight.polar and not Contracts.active():
+	if flight.express != &"" and not Contracts.active():
 		for i in sites.size():
-			if sites[i].station.id == &"polar": index = i
+			if sites[i].station.id == flight.express: index = i
 	elif not Contracts.active():
 		for i in range(1, sites.size()):
 			if Stations.distance(sites[i].station, p) < Stations.distance(sites[index].station, p):

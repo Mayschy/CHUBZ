@@ -204,6 +204,8 @@ const BUILT_INS := {
 	"Chubz Orbiter Mk.I":"res://data/orbiter.json",
 	"Hopper":"res://data/hopper.json",
 	"Hopper XL":"res://data/hopper_xl.json",
+	"Dune Express":"res://data/dune.json",
+	"Volcano Express":"res://data/volcano.json",
 	"Polar Express":"res://data/polar.json",
 }
 var library := VBoxContainer.new()
@@ -231,7 +233,7 @@ func build_library(right: VBoxContainer) -> void:
 		SetDressing.button(library,title,load_design.bind(BUILT_INS[title]))
 	SetDressing.label(library,"MY ROCKETS",18).modulate = SetDressing.ORANGE
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(365,430)
+	scroll.custom_minimum_size = Vector2(365,300)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	library.add_child(scroll)
 	saved_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL

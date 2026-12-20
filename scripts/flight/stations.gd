@@ -20,6 +20,9 @@ const LIST := LEGACY + [
 		"azimuth": 20.0, "range": 400000.0, "level": 383.0},
 	{"id": &"ridge", "title": "Ash Ridge Station",
 		"azimuth": 135.0, "range": 350000.0, "level": 2124.0},
+	{"id": &"volcano", "title": "Caldera Station",
+		"azimuth": 135.375102, "range": 391224.79, "level": 2813.0,
+		"flat": 380.0, "blend": 475.0},
 ]
 
 
@@ -60,7 +63,7 @@ static func flatten(x: float, y: float, z: float, e: float) -> float:
 	for s in LIST:
 		var d := distance(s, p)
 		if d < BLEND:
-			e = lerpf(float(s.level), e, smoothstep(FLAT, BLEND, d))
+			e = lerpf(float(s.level), e, smoothstep(s.get("flat",FLAT), s.get("blend",BLEND), d))
 	return e
 
 

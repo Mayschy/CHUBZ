@@ -53,7 +53,7 @@ func fly(f, title: String) -> bool:
 	var here: Vector3 = b.world.radial(b.position).normalized()
 	var miss: float = here.angle_to(p.target)*Terrain.RADIUS
 	check(not b.broken and b.on_ground, "%s: landed intact (%s)" % [title, p.status])
-	check(miss < Stations.FLAT, "%s: on the target plateau, %.0f m from the centre" % [title, miss])
+	check(miss < (380.0 if f.express == &"volcano" else Stations.FLAT), "%s: on the target plateau, %.0f m from the centre" % [title, miss])
 	check(b.linear_velocity.length() < .5, "%s: at rest (%.2f m/s)" % [title, b.linear_velocity.length()])
 	return true
 
@@ -120,6 +120,9 @@ func run() -> void:
 		Contracts.reset()
 		check(Contracts.accept(StringName(route)) == "", "Accept %s" % route)
 	var design := "res://data/polar.json" if OS.get_environment("CHUBZ_POLAR")=="1" else Contracts.hopper_design()
+	var express := OS.get_environment("CHUBZ_EXPRESS")
+	if express in ["dune","volcano"]:
+		design = "res://data/%s.json"%express
 	check(w.decode(FileAccess.get_file_as_string(design)), "Hopper design loads")
 	check(w.valid(), "Hopper design is valid")
 	change_scene_to_file("res://scenes/launch.tscn")
@@ -128,6 +131,13 @@ func run() -> void:
 	for i in 30:
 		await physics_frame
 	check(f.hopper, "Launch pad recognises the Hopper and gives it the hop autopilot")
+	if express:
+		check(f.express == StringName(express),"Express recognised")
+		await fly(f,express)
+		check(f.pilot.target_name == Stations.by_id(StringName(express)).title,"Correct destination")
+		print("Failures: ",failures)
+		quit(failures)
+		return
 	if route:
 		var yard = f.cargo
 		check(yard.crates.size()==2 and Cargo.loaded(f.rocket.stack.entries)==0,"Both crates wait outside")

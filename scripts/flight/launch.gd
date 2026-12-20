@@ -61,6 +61,7 @@ var cockpit := preload("res://scripts/flight/cockpit_view.gd").new()
 
 var chart := preload("res://scripts/flight/map.gd").new()
 var guided_design: bool = false
+var express: StringName = &""
 var polar := false
 var hopper: bool = false          # v0.0.20: hop autopilot instead of the orbiter's
 var pilot = preload("res://scripts/flight/guidance.gd").new()  # v0.0.20: or hop_pilot.gd
@@ -110,8 +111,12 @@ func _ready() -> void:
 				guided_design = false
 				break
 	# v0.0.20: the Hopper test rocket (data/hopper.json) gets the hop autopilot on G.
-	polar = Workshop.matches_file("res://data/polar.json")
-	if not guided_design and (polar or Workshop.matches_file("res://data/hopper.json") or Workshop.matches_file("res://data/hopper_xl.json")):
+	for route in [&"polar",&"dune",&"volcano"]:
+		if Workshop.matches_file("res://data/%s.json"%route):
+			express = route
+			break
+	polar = express == &"polar"
+	if not guided_design and (express != &"" or Workshop.matches_file("res://data/hopper.json") or Workshop.matches_file("res://data/hopper_xl.json")):
 		pilot = preload("res://scripts/flight/hop_pilot.gd").new()
 		guided_design = true
 		hopper = true
