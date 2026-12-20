@@ -330,9 +330,9 @@ func _celebrate() -> void:
 
 
 func _process(delta: float) -> void:
-	var night := float(Navigation.time_index == 3)
 	for s in sites:
-		s.node.animate(clock, night)
+		var elevation := Navigation.solar_dir().dot(s.basis.y)
+		s.node.animate(clock, 1.0-smoothstep(-.1,.22,elevation))
 	_hose()
 	_hud(delta)
 

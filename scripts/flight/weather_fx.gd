@@ -20,6 +20,8 @@ var snow_material: StandardMaterial3D
 var gusts := FastNoiseLite.new()
 var clock: float = 0.0
 var clear_fog := Color.WHITE
+var sandy := false
+var sand := 0.0
 var storm: float = 0.0      # 0..1 for checks and HUD-free debugging
 var blizzard: float = 0.0
 var polar_dir := Vector3.BACK
@@ -86,22 +88,25 @@ func apply(eye: Vector3, dir: Vector3, altitude: float, fresh_light: bool, delta
 	storm = w.x
 	blizzard = w.y
 	var env: Environment = flight.site.environment
-	var weather := maxf(storm*.7,blizzard)
+	sand = flight.site.settings.sandstorm_strength(dir)*(1.0-smoothstep(3500,7000,altitude))
+	clear_fog = env.fog_light_color
+	var weather := maxf(sand,maxf(storm*.7,blizzard))
 	if weather<=.001:
-		clear_fog = env.fog_light_color
 		snow.emitting = false
 		flight.camera.h_offset = 0
 		flight.camera.v_offset = 0
 		return
 	var gust := .78+.22*gusts.get_noise_1d(clock)+.12*gusts.get_noise_1d(clock*3.1+40)
-	env.fog_density += (storm*STORM_FOG+blizzard*BLIZZARD_FOG)*gust
-	env.volumetric_fog_density += (storm*.003+blizzard*.016)*gust
-	env.fog_sky_affect = lerpf(env.fog_sky_affect,1.0,clampf(storm*.6+blizzard,0,1))
+	env.fog_density += (storm*STORM_FOG+blizzard*BLIZZARD_FOG+sand*.018)*gust
+	env.volumetric_fog_density += (storm*.003+blizzard*.016+sand*.018)*gust
+	env.fog_sky_affect = lerpf(env.fog_sky_affect,1.0,clampf(storm*.6+blizzard+sand,0,1))
 	var bright := clampf(clear_fog.get_luminance()*1.6,.12,1.0)
 	env.fog_light_color = clear_fog.lerp(SNOW_COLOR*bright,clampf(storm*.6+blizzard*.9,0,1))
+	if sand>0:
+		env.fog_light_color = clear_fog.lerp(Color(.69,.41,.23)*maxf(.38,bright),sand)
 	if fresh_light:
 		# Overcast: the sun dims, flat ambient light fills in.
-		flight.site.sun.light_energy *= 1.0-.45*storm-.4*blizzard
+		flight.site.sun.light_energy *= 1.0-.45*storm-.4*blizzard-.78*sand
 		env.ambient_light_energy += .2*weather
 	# Wind around the cyclone, spiralling in towards the pole, along the ground.
 	var tangent := Vector3.BACK.cross(dir)
@@ -109,8 +114,16 @@ func apply(eye: Vector3, dir: Vector3, altitude: float, fresh_light: bool, delta
 	var poleward := (Vector3.BACK-dir*dir.z)
 	if poleward.length()<.001: poleward = Vector3.UP
 	var wind := (tangent.normalized()*.85+poleward.normalized()*.35-dir*.08).normalized()
+	if sand>0:
+		wind = Terrain.main().wind.slide(dir).normalized()
 	var inside: bool = flight.cockpit.active
-	var flakes := clampf(storm*.3+blizzard,0,1)*(0.0 if inside else 1.0)
+	var flakes := clampf(storm*.3+blizzard+sand,0,1)*(0.0 if inside else 1.0)
+	if sandy != (sand>0):
+		sandy = sand>0
+		# A tighter cloud keeps fine dust visible close to the camera.
+		(snow.draw_pass_1 as QuadMesh).size = Vector2(.037,.20) if sandy else Vector2(.035,.75)
+		snow_material.albedo_texture = preload("res://scripts/fx/fx_kit.gd").streak() if sandy else null
+		snow_process.emission_box_extents = Vector3(12,12,12) if sandy else Vector3(34,16,34)
 	snow.emitting = flakes>.02
 	snow.amount_ratio = flakes
 	snow.global_position = eye-wind*16.0
@@ -118,8 +131,8 @@ func apply(eye: Vector3, dir: Vector3, altitude: float, fresh_light: bool, delta
 	snow_process.gravity = -dir*3.0
 	snow_process.initial_velocity_min = 14.0+12.0*blizzard*gust
 	snow_process.initial_velocity_max = 24.0+18.0*blizzard*gust
-	snow_material.albedo_color = Color(bright,bright,bright,.42+.18*blizzard)
+	snow_material.albedo_color = Color(.99,.74,.43,.83) if sandy else Color(bright,bright,bright,.42+.18*blizzard)
 	# Buffeting: the chase camera only; the cockpit view stays steady.
-	var shake := (.05*blizzard+.012*storm)*(.6+.8*gust)
+	var shake := 0.0 if inside else (.05*blizzard+.012*storm+.04*sand)*(.6+.8*gust)
 	flight.camera.h_offset = shake*gusts.get_noise_1d(clock*9.0+100)
 	flight.camera.v_offset = shake*gusts.get_noise_1d(clock*11.0+200)

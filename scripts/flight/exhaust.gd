@@ -269,9 +269,9 @@ func drive(thrust: float, delta: float) -> void:
 			haze.set_shader_parameter("expand",expand)
 			haze.set_shader_parameter("ground",clearance)
 			haze.set_shader_parameter("fade",1.0-smoothstep(HAZE_RANGE*.6,HAZE_RANGE,distance))
-	var night: bool = settings.time_index==3
+	var night := smoothstep(.5,.75,settings.local_phase())*(1.0-smoothstep(.75,1,settings.local_phase()))
 	glow.visible = lit and burning
-	glow.light_energy = power*(9.0 if night else 4.5)*(.78+.22*_flick)*(1-.6*expand)
+	glow.light_energy = power*lerpf(4.5,9.0,night)*(.78+.22*_flick)*(1-.6*expand)
 	glow.light_color = Color("#ff7a2a").lerp(Color("#ffc27a"),power)
 	glow.omni_range = 6+7*power
 	# Sit the light where the flame meets the pad so the ground lights up.

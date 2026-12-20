@@ -41,7 +41,8 @@ func _ready() -> void:
 	clock.add_theme_font_size_override("font_size",22)
 	for title in ["Dawn","Day","Sunset","Night"]:
 		clock.add_item("Time of Day    /    "+title)
-	clock.selected = Navigation.time_index
+	clock.selected = roundi(Navigation.day_phase()*4)%4
+	clock.disabled = Session.is_client()
 	clock.item_selected.connect(Navigation.set_time)
 	Navigation.changed.connect(sync_clock)
 	rows.add_child(clock)
@@ -422,4 +423,5 @@ func symmetry(count: int) -> void:
 
 
 func sync_clock() -> void:
-	clock.selected = Navigation.time_index
+	clock.selected = roundi(Navigation.day_phase()*4)%4
+	clock.disabled = Session.is_client()

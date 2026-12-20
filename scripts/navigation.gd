@@ -27,7 +27,16 @@ const QUALITY := {
 var config_path := "user://visual_test.cfg" if "--visual-test" in OS.get_cmdline_user_args() else "user://bench.cfg" if "--bench" in OS.get_cmdline_user_args() or "--bench-client" in OS.get_cmdline_user_args() else "user://graphics.cfg"
 
 var options := {"sensitivity":1,"invert":false,"resolution":0,"fullscreen":false,"vsync":true,"fps":0}
+const DAY_SECONDS := 1200.0
 var time_index: int = 1
+var world_seconds := 0.0
+var day_offset := .25
+var observer_dir := Vector3.UP
+var weather_seed := randi()
+var sand := preload("res://scripts/flight/sandstorms.gd").new()
+var _broadcast_in := 0.0
+
+
 var overlay: ColorRect
 var page: String = ""
 var has_session: bool = false
@@ -42,6 +51,46 @@ var loading_path: String = ""   # scene being loaded in the background (newest g
 var _next: String = ""          # go() while the new scene settles: load this one right after
 var _phase: String = ""         # "" | "load" | "settle" | "reveal"
 var _generation: int = 0
+
+
+func day_phase() -> float:
+	return fposmod(day_offset + world_seconds/DAY_SECONDS, 1.0)
+
+
+func solar_dir() -> Vector3:
+	var angle := TAU*day_phase()
+	return Vector3(cos(angle), sin(angle), 0.0)
+
+
+func local_phase(dir: Vector3 = observer_dir) -> float:
+	return fposmod(day_phase()+atan2(dir.x,dir.y)/TAU,1.0)
+
+
+func is_night(dir: Vector3 = observer_dir) -> bool:
+	return local_phase(dir) >= .5
+
+
+func sandstorm_strength(dir: Vector3) -> float:
+	return sand.strength(dir)
+
+
+func sandstorm_distance(dir: Vector3) -> float:
+	return sand.distance(dir)
+
+
+func _physics_process(delta: float) -> void:
+	if get_tree().paused:
+		return
+	# Godot already scales physics time during warp.
+	world_seconds += delta
+	sand.sample(weather_seed,world_seconds)
+	if Session.is_host() and Session.players.size()>1:
+		_broadcast_in -= delta
+		if _broadcast_in <= 0:
+			_broadcast_in = .5
+			for peer in Session.players:
+				if peer != 1:
+					Session.world_state.rpc_id(peer,world_seconds,day_offset,weather_seed)
 
 
 func _ready() -> void:
@@ -74,6 +123,8 @@ func _ready() -> void:
 	var day = file.get_value("world","time",1)
 	if day is int and day in range(4):
 		time_index = day
+	day_offset = time_index*.25
+	sand.sample(weather_seed,world_seconds)
 	_apply_quality()
 	if saved:
 		_apply_display()
@@ -92,7 +143,11 @@ func apply_preset(index: int) -> void:
 
 
 func set_time(index: int) -> void:
+	if Session.is_client():
+		return
 	time_index = clampi(index,0,3)
+	day_offset = time_index*.25-world_seconds/DAY_SECONDS
+	_broadcast_in = 0.0
 	_save()
 	changed.emit()
 
@@ -470,7 +525,7 @@ func settings() -> void:
 	rows.add_child(grid)
 	preset_picker = _choice(grid,"Preset",PRESETS+["Custom"],_preset(),_select_preset)
 	preset_picker.set_item_disabled(4,true)
-	_choice(grid,"Time of Day",TIMES,time_index,set_time)
+	_choice(grid,"Set Time",TIMES,roundi(day_phase()*4)%4,set_time).disabled = Session.is_client()
 	var flags := ["Off","On"]
 	var specs := {
 		"sensitivity":["Mouse Speed",["Slow","Normal","Fast","Very fast"]],"invert":["Invert Y",flags],

@@ -2,6 +2,7 @@ extends Node
 ## FlightCamera coordinates framing, mouse orbit and the camera-dependent sky.
 
 var flight: FlightSession
+var work_light: OmniLight3D
 var globe_ready := false
 var weather: Node = null   # v0.0.26.1 polar storm and blizzard (scripts/flight/weather_fx.gd)
 
@@ -60,31 +61,41 @@ func update_sky() -> void:
 				flight.site.sky_mat.set_shader_parameter("planet_map",globe)
 				flight.site.sky_mat.set_shader_parameter("map_ready",true)
 				globe_ready = true
-		var origin: Vector3 = eye.global_position if eye and flight.boarding.eva.active else flight.camera.position
+		var origin: Vector3 = eye.global_position if eye else flight.camera.global_position
 		var observer := flight.world.radial(origin)/flight.world.radius
 		var altitude := maxf(0,flight.world.altitude(origin))
 		var blend := smoothstep(0,flight.world.top,altitude)
 		var air := exp(-altitude/4500)*(1-blend)
-		var light: Vector3 = flight.site.sun.basis.z
-		if Navigation.time_index==3: light.y = -absf(light.y)
+		var up := observer.normalized()
+		flight.site.flight_view = true
+		flight.site.apply_day(up)
+		var light := Navigation.solar_dir()
+		if not work_light:
+			work_light = OmniLight3D.new()
+			work_light.light_color = Color("#ffdaae")
+			work_light.omni_range = 21
+			add_child(work_light)
+		work_light.global_position = flight.rocket.global_position+flight.rocket.global_basis*Vector3(2,3,1)
+		work_light.light_energy = 5.0*flight.site.artificial*(1.0-blend)
+		work_light.visible = work_light.light_energy>.01 and not flight.rocket.broken
 		var horizon := -sqrt(maxf(0,1-1/maxf(1,observer.length_squared())))
-		var lit := smoothstep(horizon-.025,horizon+.025,light.dot(flight.hud.up))
+		var lit := smoothstep(horizon-.025,horizon+.025,light.dot(up))
 		flight.site.sky_mat.set_shader_parameter("observer",observer)
 		flight.site.sky_mat.set_shader_parameter("solar",light)
 		flight.site.sky_mat.set_shader_parameter("space",blend)
 		flight.site.environment.fog_sky_affect = .03*(1-blend)
 		flight.site.environment.fog_density = .00014*air   # v0.0.22: lighter, far mountains and deserts stay readable
 		flight.site.environment.volumetric_fog_density = .00030*air
-		if not flight.site.blend or not flight.site.blend.is_running():
-			var preset: Array = flight.site.TIMES[Navigation.time_index]
-			flight.site.environment.ambient_light_energy = lerpf(preset[7],.075,blend)
-			flight.site.sun.light_energy = lerpf(preset[6],1.45*lit,blend)
-			flight.site.sun.light_color = Color(preset[3]).lerp(Color.WHITE,blend)
-			if Navigation.time_index==3:
-				flight.site.sun.rotation_degrees.x = lerpf(-preset[4],preset[4],blend)
+		var env: Environment = flight.site.environment
+		var sun: DirectionalLight3D = flight.site.sun
+		env.ambient_light_energy = lerpf(env.ambient_light_energy,.075,blend)
+		sun.light_energy = lerpf(sun.light_energy,1.45,blend)*lit
+		sun.light_color = sun.light_color.lerp(Color.WHITE,blend)
+		for i in 2:
+			var fronts := Navigation.sand.fronts
+			flight.site.sky_mat.set_shader_parameter("dust%d"%i,fronts[i] if i<fronts.size() else Vector4.ZERO)
 		if not weather:
 			weather = preload("res://scripts/flight/weather_fx.gd").new()
 			weather.flight = flight
 			add_child(weather)
-		var fresh_light: bool = not flight.site.blend or not flight.site.blend.is_running()
-		weather.apply(eye.global_position if eye else flight.camera.global_position,observer.normalized(),altitude,fresh_light,get_process_delta_time())
+		weather.apply(origin,up,altitude,true,get_process_delta_time())

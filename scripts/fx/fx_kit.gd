@@ -150,8 +150,10 @@ static func burst(e: GPUParticles3D, explosiveness := .9) -> void:
 static func daylight() -> Color:
 	var loop := Engine.get_main_loop() as SceneTree
 	var nav: Node = loop.root.get_node_or_null("Navigation") if loop else null
-	var index: int = int(nav.get("time_index")) if nav and nav.get("time_index")!=null else 1
-	return [Color("#f2d2c0"),Color("#ffffff"),Color("#eec09c"),Color("#4a5670")][clampi(index,0,3)]
+	var phase: float = nav.local_phase()*4.0 if nav else 1.0
+	var i := floori(phase)%4
+	var palette := [Color("#f2d2c0"),Color("#ffffff"),Color("#eec09c"),Color("#4a5670")]
+	return palette[i].lerp(palette[(i+1)%4], smoothstep(0,1,phase-i))
 
 
 static func tinted(base: Color) -> Color:

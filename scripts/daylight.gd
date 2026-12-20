@@ -1,11 +1,12 @@
 extends WorldEnvironment
 ## Applies time of day and quality settings to the sky, lights and environment.
 
+# Zenith, horizon, cloud, sunlight, sun energy, ambient energy, fixtures.
 const TIMES = [
-	["456cb1","ffbc9b","ffd5ce","ffb897",14.0,-126.0,1.3,.46,.54],
-	["16519d","c4e4fa","fffdf3","fff4df",51.0,32.0,1.19,.44,.0],
-	["394787","ffa25b","ffb781","ffa35c",13.0,-168.0,1.52,.38,.72],
-	["030722","172e52","314569","a9c5ff",29.0,42.0,.085,.127,1.0]
+	["456cb1","ffbc9b","ffd5ce","ffb897",1.3,.46,.54],
+	["16519d","c4e4fa","fffdf3","fff4df",1.19,.44,.0],
+	["394787","ffa25b","ffb781","ffa35c",1.52,.38,.72],
+	["030722","172e52","314569","a9c5ff",.085,.127,1.0]
 ]
 @onready var settings := get_node("/root/Navigation")
 var indoor: bool = false
@@ -16,7 +17,7 @@ var sun := DirectionalLight3D.new()
 var sky_mat := ShaderMaterial.new()
 var fixtures: Array = []
 var emissive: Array = []
-var blend: Tween
+var flight_view := false
 var colors := [Color.BLACK,Color.BLACK,Color.BLACK]
 var darkness: float = 0.0
 var artificial: float = 0.0
@@ -109,10 +110,10 @@ func _ready() -> void:
 		probe.interior = true
 		add_child(probe)
 	settings.changed.connect(refresh)
-	refresh(true)
+	refresh()
 
 
-func refresh(instant := false) -> void:
+func refresh() -> void:
 	var opts: Dictionary = settings.options
 	environment.ssao_enabled = opts.ao
 	environment.ssil_enabled = opts.gi
@@ -126,23 +127,32 @@ func refresh(instant := false) -> void:
 	for batch in get_tree().get_nodes_in_group("foliage"):
 		if batch is MultiMeshInstance3D and batch.multimesh:
 			batch.multimesh.visible_instance_count = int(batch.multimesh.instance_count*opts.vegetation/3.0)
-	if blend:
-		blend.kill()
-	blend = create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS).set_parallel()
-	var time: int = settings.time_index
-	var data: Array = TIMES[time]
-	var seconds := 0.0 if instant else .85
-	for i in 3:
-		var key: String = ["zenith","horizon","cloud"][i]
-		blend.tween_method(colorize.bind(key,i),colors[i],Color(data[i]),seconds)
-	blend.tween_method(darken,darkness,float(time==3),seconds)
-	blend.tween_property(sun,"rotation_degrees",Vector3(-data[4],data[5],0),seconds)
-	blend.tween_property(sun,"light_color",Color(data[3]),seconds)
-	blend.tween_property(sun,"light_energy",data[6],seconds)
-	blend.tween_property(environment,"ambient_light_color",Color("#bbd4ed") if time!=3 else Color("#91b5fc"),seconds)
-	blend.tween_property(environment,"ambient_light_energy",data[7]+(.16 if indoor else .0),seconds)
-	blend.tween_property(environment,"fog_light_color",Color(data[1]),seconds)
-	blend.tween_method(illuminate,artificial,data[8],seconds)
+	apply_day(Vector3.UP)
+
+
+func _process(_delta: float) -> void:
+	if not flight_view:
+		apply_day(Vector3.UP)
+
+
+func apply_day(up: Vector3) -> void:
+	settings.observer_dir = up
+	var position: float = settings.local_phase(up)*4.0
+	var i := floori(position)%4
+	var a: Array = TIMES[i]
+	var b: Array = TIMES[(i+1)%4]
+	var t := smoothstep(0,1,position-i)
+	for j in 3:
+		colorize(Color(a[j]).lerp(Color(b[j]),t),["zenith","horizon","cloud"][j],j)
+	darken(lerpf(float(i==3),float(i==2),t))
+	var solar: Vector3 = settings.solar_dir()
+	sun.basis = Basis.looking_at(-solar,Vector3.BACK)
+	sun.light_color = Color(a[3]).lerp(Color(b[3]),t)
+	sun.light_energy = lerpf(a[4],b[4],t)
+	environment.ambient_light_color = Color("#bbd4ed").lerp(Color("#91b5fc"),darkness)
+	environment.ambient_light_energy = lerpf(a[5],b[5],t)+(.16 if indoor else .0)+.27*darkness
+	environment.fog_light_color = colors[1]
+	illuminate(lerpf(a[6],b[6],t))
 
 
 func illuminate(value: float) -> void:

@@ -9,7 +9,7 @@ signal status_changed(text: String)
 enum Mode {SOLO, HOST, CLIENT}
 
 const NetCode := preload("res://scripts/net/net_code.gd")
-const GAME_VERSION := "0.0.22"
+const GAME_VERSION := "0.0.27"
 const PROTOCOL := 2                   # 2: online flight (v0.0.14)
 const PORT := 7777
 const MAX_PLAYERS := 3
@@ -383,6 +383,7 @@ func hello(client_version: String, protocol: int, client_name: String) -> void:
 	print("CHUBZ NET: %s joined (%d/%d)" % [players[peer].name, players.size(), MAX_PLAYERS])
 	roster.rpc(players)
 	roster_changed.emit()
+	world_state.rpc_id(peer, Navigation.world_seconds, Navigation.day_offset, Navigation.weather_seed)
 	contract_state.rpc_id(peer, Contracts.packed())   # v20 station
 	if host_scene == PAD:
 		flight_layout.rpc_id(peer, Workshop.encode())
@@ -391,6 +392,15 @@ func hello(client_version: String, protocol: int, client_name: String) -> void:
 
 
 # ---------------------------------------------------------------- client
+
+
+@rpc("authority", "call_remote", "unreliable_ordered", 3)
+func world_state(seconds: float, offset: float, weather_seed: int) -> void:
+	if is_client():
+		Navigation.world_seconds = seconds
+		Navigation.day_offset = offset
+		Navigation.weather_seed = weather_seed
+		Navigation.sand.sample(weather_seed,seconds)
 
 
 func join(code: String) -> Error:
