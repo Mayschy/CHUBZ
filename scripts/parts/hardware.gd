@@ -26,7 +26,7 @@ static func dress(model: Node3D, row: Dictionary, rows: Array) -> void:
 		if bell.pos.distance_to(release.pos)<.001 and RocketPart.compatible(bell,release):
 			var cover := (SMALL if row.id=="engine" else LARGE).instantiate()
 			if row.id in ["quad","aurora"]:
-				cover.scale = Vector3(1.55/1.05,1.8/1.5,1.55/1.05)
+				cover.scale = Vector3(1.55/1.05,spec.height/1.5,1.55/1.05)
 			cover.name = "Interstage"
 			model.add_child(cover)
 			return

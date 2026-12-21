@@ -216,6 +216,25 @@ func integer(value: Variant,low: int,high: int) -> bool:
 	return value is float and is_finite(value) and value==floor(value) and value>=low and value<=high
 
 
+## Refit saved copies of the original Express only when every position
+## matches the old stack. Keep custom staging, part IDs and throttle limits.
+func _refit_express(rows: Array) -> void:
+	if not rows.any(func(r): return r.id=="aurora" and is_equal_approx(r.pos.y,9.02)):
+		return
+	var design = JSON.parse_string(FileAccess.get_file_as_string("res://data/kryos_express.json"))
+	if rows.size()!=design.parts.size(): return
+	var positions := []
+	for i in rows.size():
+		var target: Array = design.parts[i]
+		var pos := Vector3(target[1],target[2],target[3])
+		var offset := .56 if target[0]=="aurora" else (1.12 if pos.y>8.46 else 0.)
+		if rows[i].id!=target[0] or rows[i].pos.distance_to(pos+Vector3.UP*offset)>.002:
+			return
+		positions.append(pos)
+	for i in rows.size():
+		rows[i].pos = positions[i]
+
+
 func decode(raw: String) -> bool:
 	var data = JSON.parse_string(raw)
 	if not data is Dictionary or not integer(data.get("version"),1,2) or not data.get("parts") is Array:
@@ -247,6 +266,7 @@ func decode(raw: String) -> bool:
 			entry.stage = int(row[7])
 			entry.stop = int(row[8])
 		parsed.append(entry)
+	_refit_express(parsed)
 	if not legacy and data.has("flipped"):
 		if not data.flipped is Array: return false
 		for uid in data.flipped:

@@ -97,7 +97,7 @@ func configure(design: RocketStack) -> void:
 		var plume := preload("res://scripts/flight/exhaust.gd").new()
 		for node in get_children():
 			if node.get_meta("part_uid",-1) == stack.entries[i].uid:
-				if part.id in ["quad","aurora"]:
+				if part.id=="quad":
 					for x in [-.57,.57]:
 						for z in [-.57,.57]:
 							var jet := plume
@@ -317,6 +317,8 @@ func _burn(dt: float) -> void:
 			reserved += row.remaining
 		else:
 			row.power = throttle*row.limit/100.0 if row.get("active",false) else 0.0
+			if spec.id=="aurora":
+				row.power *= RocketForces.aurora_limit(altitude())
 			demand += full*row.power
 	var draw := minf(demand,fuel)
 	if priority:

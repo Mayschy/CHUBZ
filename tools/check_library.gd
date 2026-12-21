@@ -51,5 +51,11 @@ func run():
 	for row in legacy.parts:
 		if row[0]=="chute": row[7]=1
 	check(w.decode(JSON.stringify(legacy)) and w.stages==1 and w.matches_file("res://data/polar.json"),"Legacy chute stage removed")
+	var express := "res://data/kryos_express.json"
+	var original = JSON.parse_string(FileAccess.get_file_as_string(express))
+	for row in original.parts:
+		if row[0]=="aurora": row[2] += .56
+		elif row[2]>8.46: row[2] += 1.12
+	check(w.decode(JSON.stringify(original)) and w.valid() and w.matches_file(express),"Original Express refitted")
 	print("Failures: ",failures)
 	quit(int(failures>0))

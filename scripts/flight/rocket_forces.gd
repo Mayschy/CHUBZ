@@ -11,6 +11,12 @@ static func air(h: float) -> float:
 	if World.icy: return .036*exp(-maxf(h,0)/1800.0)*(1.0-smoothstep(6500,8500,h))
 	return SEA_LEVEL_DENSITY*exp(-maxf(0,h)/SCALE_HEIGHT)*(1-smoothstep(World.top*.75,World.top,h))
 
+## Back pressure limits plasma discharge and propellant flow together.
+static func aurora_limit(height: float) -> float:
+	var pressure := clampf(air(height)/SEA_LEVEL_DENSITY,0,1)
+	return 1.0-.80*pow(pressure,.40)
+
+
 static func layer(h: float) -> String:
 	if World.icy: return "Kryos sky" if h<World.top else "Kryos orbit"
 	var edges: PackedFloat64Array = World.SPEC.get_meta("layers")

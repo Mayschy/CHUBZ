@@ -9,6 +9,12 @@ func _initialize() -> void:
 		if not FileAccess.file_exists(path) and not ResourceLoader.exists(path):
 			push_error("Missing export: "+path)
 			failed = true
+	var soundtrack = load("res://scripts/audio.gd")
+	for path in soundtrack.TRACKS.values():
+		var stream = load(path)
+		if not stream is AudioStreamOggVorbis or stream.get_length()<=0:
+			push_error("Missing or invalid music: "+path)
+			failed = true
 	for id in catalog:
 		var model: PackedScene = catalog[id].model
 		if not model or not model.can_instantiate():

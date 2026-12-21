@@ -31,7 +31,7 @@ func run():
 			for i in range(0,132,2):
 				onset = maxi(onset,absi(pcm.decode_s16(i)))
 			check(onset<peak*.25 and peak<21500,"Soft heel attack without a sharp transient")
-		if kind in ["roar","hum"]:
+		if kind in ["roar","hum","plasma"]:
 			var seam := absi(pcm.decode_s16(0)-pcm.decode_s16(pcm.size()-2))
 			var energy := 0.
 			var changes := 0.
@@ -74,7 +74,7 @@ func run():
 	for i in 12: await physics_frame
 	check(sound.mode=="flight" and sound.stage==1 and sound.roar.volume_linear>0,"Ignition and flight")
 	var b: RocketBody = current_scene.rocket
-	b.position.y = b.world.top+100
+	b.position.y = maxf(b.world.top,70000.)+1500
 	for i in 6: await process_frame
 	check(sound.mode=="space","Space score")
 	await music_checks(sound,b)
@@ -103,6 +103,11 @@ func music_checks(sound, b: RocketBody) -> void:
 		await create_timer(.1).timeout
 	check(sound.zone=="space" and sound.track=="space_calm","Space opens with Calm (zone %s, track %s)" % [sound.zone,sound.track])
 	var top: float = b.world.top
+	var route: Callable = sound.get_script().route_music
+	check(route.call(6000,false,top,true)=="ascent" and route.call(69999,false,top,true)=="ascent","Ascent band")
+	check(route.call(5999,false,top,true)=="" and route.call(70000,false,top,true)=="" and route.call(20000,false,top,false)=="","Ascent limits and descent")
+	check(route.call(399999,false,top,true)=="" and route.call(400000,false,top,true)=="deep","Deep space threshold")
+	check(route.call(17000,true,8500,false)=="kryos_orbit" and route.call(800,true,8500,false)=="kryos_ice","Kryos approach and ice")
 	var zone: Callable = sound.get_script().music_zone
 	check(zone.call(Vector3(0,0,1),top+10000,top,false)=="storm_orbit","Storm seen from orbit")
 	check(zone.call(Vector3(.2,0,.98).normalized(),top+1,top,false)=="storm_orbit","Storm edge from orbit")
@@ -156,3 +161,10 @@ func music_checks(sound, b: RocketBody) -> void:
 	check(sound.track=="" and sound.deck_gain.values().max()==0,"Fade out back to the procedural score")
 	sound.music_tracks("space",3)
 	check(sound.track=="space_calm","Back in space starts with Calm")
+	sound.music_tracks("deep",3)
+	check(sound.track=="deep_major","Deep space starts with Major")
+	sound.music_tracks("deep",sound.plan_left+.1)
+	check(sound.track=="deep_echo","Deep space rotates into Echo")
+	for area in ["ascent","kryos_orbit","kryos_ice"]:
+		sound.music_tracks(area,3)
+		check(sound.track==area and sound.deck[area].stream.loop,area+" loops")

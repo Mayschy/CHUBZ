@@ -56,6 +56,7 @@ var gains: Dictionary = {}
 var melody: Array[AudioStreamPlayer]
 var chord: Array[AudioStreamPlayer]
 var hum: AudioStreamPlayer
+var plasma: AudioStreamPlayer
 var roar: AudioStreamPlayer
 var scrape: AudioStreamPlayer
 var machinery: Array[AudioStreamPlayer]
@@ -71,6 +72,11 @@ var muted_driver := AudioServer.get_driver_name() == "Dummy"
 ## Elsewhere (hall, lower atmosphere, other biomes) the procedural score plays.
 ## v0.0.26.1: within 15 km of Polar Cap Station (the blizzard) "blizzard" replaces "winter".
 const TRACKS := {
+	"ascent": "res://assets/music/ascent.ogg",
+	"deep_major": "res://assets/music/deep_major.ogg",
+	"deep_echo": "res://assets/music/deep_echo.ogg",
+	"kryos_orbit": "res://assets/music/kryos_orbit.ogg",
+	"kryos_ice": "res://assets/music/kryos_ice.ogg",
 	"desert": "res://assets/music/desert.ogg",
 	"desert_night": "res://assets/music/desert_night.ogg",
 	"sandstorm": "res://assets/music/sandstorm.ogg",
@@ -85,6 +91,7 @@ const TRACKS := {
 ## Space rotation: Calm twice, then Drift once, repeat. v0.0.26.2: no silence
 ## between them, a long crossfade instead (a number of loops for a track,
 ## seconds for a silence "" if one is ever wanted again).
+const DEEP_PLAN := [["deep_major", 1], ["deep_echo", 1]]
 const SPACE_PLAN := [["space_calm", 2], ["space_drift", 1]]
 ## v0.0.26.2: all music 25 % quieter (owner: "30-20 % тише").
 const MUSIC_TRIM := .75
@@ -125,6 +132,7 @@ func _ready() -> void:
 	plucks = bank("pluck",1.3,12)
 	brushes = bank("brush",.22,3)
 	hum = voice("hum",3.0)
+	plasma = voice("plasma",2.0)
 	roar = voice("roar",4.0)
 	scrape = voice("scrape",1.3)
 	machinery = [voice("valve",1.6),voice("press",1.2),voice("hoist",2.7),scrape]
@@ -168,7 +176,7 @@ func voice(kind: String, seconds: float) -> AudioStreamPlayer:
 	sample.format = AudioStreamWAV.FORMAT_16_BITS
 	var frames := int(seconds*RATE)
 	var overlap := 0
-	if kind in ["hum","roar","jet"]:
+	if kind in ["hum","roar","jet","plasma"]:
 		sample.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		sample.loop_end = frames
 		overlap = int(RATE*.22)
@@ -201,6 +209,8 @@ func voice(kind: String, seconds: float) -> AudioStreamPlayer:
 				amplitude = (.43*sin(string+.9*sin(2*string)*exp(-9*t))+.1*sin(3*string))*exp(-5*t)
 			"brush":
 				amplitude = (.64*(noise-mid)+.21*sin(phase*740))*exp(-27*t)
+			"plasma":
+				amplitude = .17*sin(phase*110)+.09*sin(phase*221)+.04*sin(phase*660)+.22*mid
 			"hum":
 				amplitude = .09*sin(phase*60)+.045*sin(phase*121)+1.4*body+.24*air
 			"roar","ignition":
@@ -398,6 +408,7 @@ func _process(dt: float) -> void:
 	var flight: bool = scene.scene_file_path==get_parent().PAD
 	var current := ""
 	var power := 0.0
+	var ion := 0.0
 	if scene.get_instance_id()!=scene_id:
 		scene_id = scene.get_instance_id()
 		stage = 0
@@ -415,7 +426,7 @@ func _process(dt: float) -> void:
 		mode = current
 		beat = 0
 	var area := music_zone_of(scene,dt) if flight else ""
-	music_tracks(area,dt)
+	music_tracks(area,dt/maxf(Engine.time_scale,1.))
 	if current and area=="":
 		score(dt)
 	var paused := get_tree().paused
@@ -423,12 +434,21 @@ func _process(dt: float) -> void:
 		workshop(scene,dt)
 	if flight and not paused and not scene.rocket.broken:
 		if scene.rocket.delivered_thrust>0:
-			power = clampf(scene.rocket.delivered_thrust/122000.,0,1)
-			if stage!=scene.stage:
+			for i in scene.rocket.engines:
+				var row: Dictionary = scene.rocket.stack.entries[i]
+				var drive := float(row.get("power",0.))
+				if row.id=="aurora":
+					ion = maxf(ion,drive)
+				else:
+					power += scene.rocket.stack.parts[i].thrust*drive/122000.
+			power = clampf(power,0,1)
+			if power>0 and stage!=scene.stage:
 				stage = scene.stage
 				level(ignition,.32)
 				if not muted_driver:
 					ignition.play()
+	plasma.pitch_scale = .82+.33*ion
+	loop_level(plasma,.24*sqrt(ion),dt)
 	engine_mix(power,dt)
 	loop_level(hum,.18 if hall else 0.,dt)
 
@@ -495,6 +515,13 @@ static func desert_zone(dir: Vector3, nav: Node) -> String:
 	return ""
 
 
+static func route_music(height: float, icy: bool, top: float, rising: bool) -> String:
+	if icy: return "kryos_orbit" if height>top else "kryos_ice"
+	if height>=400000: return "deep"
+	if height>=6000 and height<70000 and rising: return "ascent"
+	return ""
+
+
 func music_zone_of(scene: Node, dt: float) -> String:
 	var world = scene.get("world")
 	if world==null or scene.get("rocket")==null:
@@ -504,7 +531,9 @@ func music_zone_of(scene: Node, dt: float) -> String:
 	var c: PackedFloat64Array = world.planet(spot)
 	var dir := Vector3(c[0],c[1],c[2]).normalized()
 	var height: float = world.altitude(spot)
-	if world.icy: return "space" if height>world.top else "winter"
+	var rising: bool = scene.launched and scene.telemetry.velocity.dot(dir)>1
+	var route := route_music(height,world.icy,world.top,rising)
+	if route!="": return route
 	if height < STORM_LOW:
 		var desert := desert_zone(dir,get_node("/root/Navigation"))
 		if desert != "":
@@ -530,12 +559,13 @@ func music_tracks(area: String, dt: float) -> void:
 		plan_step = 0
 		plan_left = 0
 		track = ""
-		if area!="space":
+		if area not in ["space","deep"]:
 			cue(area)
-	if zone=="space":
+	if zone in ["space","deep"]:
 		plan_left -= dt
 		if plan_left<=0:
-			var step: Array = SPACE_PLAN[plan_step%SPACE_PLAN.size()]
+			var plan := DEEP_PLAN if zone=="deep" else SPACE_PLAN
+			var step: Array = plan[plan_step%plan.size()]
 			plan_step += 1
 			if step[0]=="":
 				cue("")

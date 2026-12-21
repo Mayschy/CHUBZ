@@ -48,11 +48,16 @@ var _jet_origin: Transform3D
 var _tilt := Vector3.ZERO
 
 
+var electric := false
 var companions: Array[Node3D] = []
 
 
 func mount(model: Node3D, part: RocketPart, offset := Vector3.ZERO) -> void:
 	_mount = model
+	electric = part.id=="aurora"
+	if electric:
+		transform = model.transform.translated_local(Vector3.DOWN*.351)
+		return
 	_bell = model.get_node_or_null(String(part.id)+"_gimbal")
 	# Start well inside the flared lining, including when seen from below.
 	var size := 1.5 if part.id=="heavy" else 1.0
@@ -77,6 +82,9 @@ func _steer(command: Vector3, delta: float) -> void:
 
 func _ready() -> void:
 	quality = Kit.quality()
+	if electric:
+		_plasma()
+		return
 	# [layer, shader, priority]: plume body, flame body, flame glow, core.
 	var stack := [[2,BODY,0],[1,BODY,1],[1,FLAME,2],[0,FLAME,3]]
 	for i in stack.size():
@@ -111,6 +119,41 @@ func _ready() -> void:
 	if quality>0:
 		trail = _trail()
 	_show(false)
+
+
+## One discharge annulus and nested expanding sheets of ionised gas.
+func _plasma() -> void:
+	for i in 5:
+		var mesh := MeshInstance3D.new()
+		var shader := ShaderMaterial.new()
+		shader.shader = preload("res://scripts/fx/aurora.gdshader")
+		shader.set_shader_parameter("face",i==0)
+		layers.append(shader)
+		if i==0:
+			var disc := PlaneMesh.new()
+			disc.size = Vector2(4,4)
+			mesh.mesh = disc
+		else:
+			var shell := CylinderMesh.new()
+			shell.radial_segments = 80
+			shell.rings = 12
+			shell.top_radius = .65+.17*i
+			shell.bottom_radius = shell.top_radius
+			shell.height = 1.
+			shell.cap_bottom = false
+			shell.cap_top = false
+			mesh.mesh = shell
+			mesh.position.y = -.5
+			mesh.extra_cull_margin = 9.
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mesh.material_override = shader
+		add_child(mesh)
+	glow.light_color = Color("#38bcff")
+	glow.omni_range = 5
+	glow.position.y = -.62
+	glow.shadow_enabled = false
+	add_child(glow)
+	visible = false
 
 
 func _cone(shader: ShaderMaterial, sides: int, rings: int) -> MeshInstance3D:
@@ -228,6 +271,12 @@ func drive(thrust: float, delta: float) -> void:
 	for jet in companions:
 		jet.drive(thrust,delta)
 	power = move_toward(power,thrust,delta*5)
+	if electric:
+		visible = power>.0001
+		if visible:
+			for shader in layers: shader.set_shader_parameter("drive",power)
+			glow.light_energy = 2.6*sqrt(power)
+		return
 	var burning := power>.02
 	_show(burning)
 	var body := get_parent() as RocketBody

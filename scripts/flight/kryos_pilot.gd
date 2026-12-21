@@ -49,7 +49,8 @@ func _burn(f: FlightSession, accel: Vector3) -> void:
 	var rate := minf(1.05,axis.angle_to(target)*4.0)
 	b.angular_velocity = turn.normalized()*rate
 	b.steering = Vector3.ZERO
-	var power := clampf(amount*b.mass/360000.0,0,1)*smoothstep(.88,.999,axis.dot(target))
+	var available := 360000.0*(RocketForces.aurora_limit(b.altitude()) if f.stage==2 else 1.0)
+	var power := clampf(amount*b.mass/available,0,1)*smoothstep(.88,.999,axis.dot(target))
 	if amount<.025: power = 0
 	f.throttle_command = power
 	b.throttle = power

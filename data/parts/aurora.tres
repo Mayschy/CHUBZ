@@ -1,14 +1,14 @@
 [gd_resource type="Resource" script_class="RocketPart" format=3]
 
 [ext_resource type="Script" path="res://scripts/parts/rocket_part.gd" id="1"]
-[ext_resource type="PackedScene" path="res://assets/models/quad.glb" id="2"]
+[ext_resource type="PackedScene" path="res://assets/models/aurora.glb" id="2"]
 
 [resource]
 script = ExtResource("1")
 id = &"aurora"
 title = "E-40 Aurora - Plasma"
 model = ExtResource("2")
-height = 1.8
+height = 0.68
 radius = 1.55
 dry_mass = 1050.0
 propellant = 0.0

@@ -763,6 +763,8 @@ func _place_frame() -> void:
 	for k in 12:
 		var dir := east.rotated(up,k*TAU/12)
 		var reach: float = (exit.radius if not exit.is_empty() else stack.parts[stack.parts.find(RocketStack.CAPSULE)].radius)+.42
+		# Leave a clear vertical path past the wider lander tank on Kryos.
+		if body.world.icy: reach = maxf(reach,2.1)
 		var candidate := capsule+dir*reach
 		var out := PhysicsRayQueryParameters3D.create(capsule,candidate+dir*.3)
 		out.collision_mask = 1
