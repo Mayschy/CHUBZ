@@ -60,6 +60,7 @@ func _ready() -> void:
 	var pip := preload("res://assets/models/pip.glb").instantiate()
 	room.add_child(pip)
 	suit = pip
+	Kit.patch(pip)
 	for side in [-1,1]:
 		var belt := Vector3(side*.31,.63,.351)
 		SetDressing.box(room,Vector3(.069,.52,.039),belt,Color("#314044"))
@@ -74,7 +75,7 @@ func _ready() -> void:
 	for mesh in pip.find_children("*","MeshInstance3D",true,false):
 		var id := String(mesh.name).get_slice(".",0).get_slice("_",0)
 		if id in ["Glove","Thumb","Finger","Hand","Cuff","Sleeve"]:
-			hands.append([mesh,mesh.position,mesh.rotation.z])
+			hands.append([mesh,mesh.position,mesh.rotation.z,mesh.transform])
 		if id in ["Face","Eye","Catchlight","Cheek","Mouth","Brow"]:
 			mesh.reparent(head)
 			features.append([mesh,id,mesh.scale,mesh.position])
@@ -102,6 +103,21 @@ func _ready() -> void:
 	camera.fov = 40
 	room.add_child(camera)
 
+
+const Kit = preload("res://scripts/social/kit.gd")
+var action:=0
+var played:=3.
+var gear:=0
+var shown:=0
+var tool_mesh:Node3D
+
+func gesture(id:int):
+	action=id
+	played=0
+	var face:int=Kit.FACE[id] if id<Kit.FACE.size() else 0
+	if face:
+		emote(face)
+		mood=manual
 
 func emote(index: int) -> void:
 	manual = ["LAUGH","SAD","JOY","ANGRY"][index-1]
@@ -152,8 +168,8 @@ func react(body: Telemetry, delta: float) -> void:
 			next = "ZERO_G"
 		elif body.thrust > 0:
 			next = "EXCITED"
-	manual_time = maxf(0,manual_time-delta)
-	if manual_time>0 and not body.broken and not landed:
+	manual_time = maxf(0,manual_time-delta/maxf(1.,Engine.time_scale))
+	if manual_time>0 and not body.broken:
 		next = manual
 	held += delta
 	if next != mood and (held > .55 or next == "CRASH"):
@@ -172,10 +188,25 @@ func animate(delta: float) -> void:
 	suit.scale.y = 1+.007*sin(time*2.7)
 	raise = move_toward(raise,1.0 if hand_up else 0.0,delta*3.5)
 	var swing := smoothstep(0.0,1.0,raise)*(2.4+.14*sin(time*7.0))
+	played+=delta/maxf(1.,Engine.time_scale)
+	if played>2.35: action=0
+	if shown!=gear:
+		if tool_mesh: tool_mesh.queue_free()
+		shown=gear
+		tool_mesh=Kit.prop(gear) if gear else null
+		if tool_mesh:
+			suit.add_child(tool_mesh)
+			tool_mesh.position=Vector3(.43,.82,.39)
+			tool_mesh.scale=Vector3.ONE*.66
+	if tool_mesh: tool_mesh.visible=not action or action==12
 	for hand in hands:
 		var rest: Vector3 = hand[1]
+		hand[0].basis=hand[3].basis
 		var lift := .085 if mood in ["EXCITED","SCARED","ORBIT","AWE","JOY","LAUGH"] else .0
 		var goal: Vector3 = rest+Vector3.UP*(lift+.009*sin(time*3+rest.x))
+		if swing<.001 and (action or gear and rest.x>0):
+			Kit.seat_hand(hand[0],hand[3],action,played,gear!=0)
+			continue
 		if rest.x>0.0 and swing>.001:
 			# Raised hand: the whole right sleeve and glove swing up about the
 			# shoulder (the meshes keep their geometry away from their origins)

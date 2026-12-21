@@ -40,7 +40,9 @@ func run():
 				landed = true
 				for j in 180: await physics_frame
 				p.toggle(f)
-			elif not f.world.icy and orbit and landed and f.can_return_home():
+			elif not f.world.icy and orbit and landed:
+				for j in 100: await physics_frame
+				if not f.can_return_home(): break
 				print("PASS Kryos round trip")
 				quit()
 				return

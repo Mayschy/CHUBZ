@@ -54,13 +54,29 @@ func run():
 		await process_frame
 		check(not v.opposite.visible,"No phantom occupant")
 	f.cockpit.disable()
-	f.launched = true
-	f.rocket.position = Vector3.ZERO
-	for metres in [50000,50001,0]:
-		f.world.origin = Vector3i(metres,0,0)
+	f.launched=true
+	f.rocket.position=Vector3.ZERO
+	f.rocket.linear_velocity=Vector3.ZERO
+	f.rocket.angular_velocity=Vector3.ZERO
+	f.rocket.on_ground=false
+	check(not f.can_return_home(),"Airborne over home")
+	f.rocket.on_ground=true
+	check(not f.can_return_home(),"Wait for stable ground contact")
+	f.home_rest=1.
+	f.rocket.linear_velocity=Vector3.RIGHT
+	check(not f.can_return_home(),"Still moving")
+	f.rocket.linear_velocity=Vector3.ZERO
+	f.rocket.delivered_thrust=3.
+	check(not f.can_return_home(),"Engine running")
+	f.rocket.delivered_thrust=0.
+	f.rocket.rotation.z=1.
+	check(not f.can_return_home(),"Tipped rocket")
+	f.rocket.rotation=Vector3.ZERO
+	for metres in [1400,1401,0]:
+		f.world.origin=Vector3i(metres,0,0)
 		f.flight_hud.refresh(f.telemetry,.016)
-		check(f.can_return_home()==(metres<=50000) and f.flight_hud.home_prompt.visible==(metres<=50000),"Home range at %d m" % metres)
-		if metres>50000:
+		check(f.can_return_home()==(metres<=1400) and f.flight_hud.home_prompt.visible==(metres<=1400),"Home range at %d m" % metres)
+		if metres>1400:
 			root.get_node("Navigation").leave("res://scenes/hall.tscn")
 			check(current_scene==f and not paused,"Out-of-range navigation blocked")
 	print("Failures: ",failures)

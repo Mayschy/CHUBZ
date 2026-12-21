@@ -105,6 +105,8 @@ class Ring extends Control:
 			draw_arc(center,38,-PI/2,-PI/2 + TAU*progress,48,color,7.0,true)
 
 
+var social
+
 func _ready() -> void:
 	physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
 	site = SetDressing.sky(self,true,2.2,HALL_MODEL)
@@ -157,6 +159,8 @@ func _ready() -> void:
 		net = preload("res://scripts/net/hall_net.gd").new()
 		net.hall = self
 		add_child(net)
+	social = preload("res://scripts/social/actions.gd").new()
+	add_child(social)
 
 
 # ---------------------------------------------------------------- world
@@ -480,8 +484,8 @@ func _process(delta: float) -> void:
 		else:
 			text = "%s   bring it close to a free socket   R turn / T flip / wheel distance" % what
 	target_label.text = text
-	cross.visible = not console_open
-	help_box.visible = not console_open
+	cross.visible = not console_open and not (social and social.wheel)
+	help_box.visible = not console_open and not (social and social.wheel)
 
 
 func show_notice(text: String,color := Color.WHITE) -> void:
@@ -534,7 +538,7 @@ func build_hud() -> void:
 	help_box = VBoxContainer.new()
 	help_box.position = Vector2(24,1040)
 	root.add_child(help_box)
-	var help := SetDressing.label(help_box,"WASD move   Shift run   Space jump   LMB hold: grab / pull stair   R turn  T flip  Wheel: distance   RMB hold: detach   Q/E: crane or stair   E: terminals   N legs  1-4 emotions  Esc menu",20)
+	var help := SetDressing.label(help_box,"WASD move   Shift run   Space jump   LMB hold: grab / pull stair   R turn  T flip  Wheel: distance   RMB hold: detach   Q/E: crane or stair   E: terminals   N legs  1-6 kit  B gestures  Esc menu",20)
 	help.add_theme_color_override("font_outline_color",Color.BLACK)
 	help.add_theme_constant_override("outline_size",5)
 

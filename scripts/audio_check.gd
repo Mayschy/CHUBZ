@@ -103,6 +103,11 @@ func music_checks(sound, b: RocketBody) -> void:
 		await create_timer(.1).timeout
 	check(sound.zone=="space" and sound.track=="space_calm","Space opens with Calm (zone %s, track %s)" % [sound.zone,sound.track])
 	var top: float = b.world.top
+	var landscape:Callable=sound.get_script().landscape
+	var vent=Terrain.main().volcanoes[0]
+	check(landscape.call(Vector3.UP)=="forest","Spaceport forest")
+	check(landscape.call(vent[0])=="vent","Volcanic crater")
+	check(landscape.call(vent[0].rotated(vent[3],.3*vent[2]/Terrain.RADIUS))=="embers","Volcanic slope")
 	var route: Callable = sound.get_script().route_music
 	check(route.call(6000,false,top,true)=="ascent" and route.call(69999,false,top,true)=="ascent","Ascent band")
 	check(route.call(5999,false,top,true)=="" and route.call(70000,false,top,true)=="" and route.call(20000,false,top,false)=="","Ascent limits and descent")
@@ -134,6 +139,14 @@ func music_checks(sound, b: RocketBody) -> void:
 	weather.night = true
 	check(desert.call(dune,weather)=="desert_night","Dune night")
 	check(desert.call(Vector3.UP,weather)=="","No dunes at launch")
+	var theme:Callable=sound.get_script().flight_theme
+	check(theme.call(Vector3.UP,70001,-200,false,top,weather)=="space","Above descent band")
+	check(theme.call(Vector3.UP,70000,-200,false,top,weather)=="forest","Biome at 70 km descending")
+	check(theme.call(vent[0],65000,-200,false,top,weather)=="vent","Crater on descent")
+	check(theme.call(dune,65000,-200,false,top,weather)=="desert_night","Descent into desert night")
+	check(theme.call(dir,65000,-200,false,top,weather)=="storm_close","Storm wins on descent")
+	check(theme.call(dir,65000,-200,true,8500,weather)=="kryos_orbit","Kryos wins on descent")
+	check(theme.call(dune,65000,200,false,top,weather)=="ascent","Upward flight uses launch track")
 	weather.free()
 	for id in sound.TRACKS:
 		var stream: AudioStream = load(sound.TRACKS[id])
@@ -165,6 +178,9 @@ func music_checks(sound, b: RocketBody) -> void:
 	check(sound.track=="deep_major","Deep space starts with Major")
 	sound.music_tracks("deep",sound.plan_left+.1)
 	check(sound.track=="deep_echo","Deep space rotates into Echo")
-	for area in ["ascent","kryos_orbit","kryos_ice"]:
+	sound.music_tracks("ascent",3)
+	check(sound.track=="liftoff","Liftoff Pulse")
+	sound.music_tracks("forest",3)
+	for area in ["ascent","kryos_orbit","kryos_ice","forest","embers","vent"]:
 		sound.music_tracks(area,3)
 		check(sound.track==area and sound.deck[area].stream.loop,area+" loops")

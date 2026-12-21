@@ -29,6 +29,10 @@ var kind: String = ""
 var body: RigidBody3D
 var exterior: Node3D
 var interior: Node3D
+const Kit = preload("res://scripts/social/kit.gd")
+var seat_hands: Array=[]
+var seat_prop:Node3D
+var seat_item:=0
 var opposite: Node3D
 var saved: Dictionary = {}          # GeometryInstance3D -> [layers, cast_shadow]
 var look: Vector2 = Vector2.ZERO    # yaw, pitch (smoothed)
@@ -106,6 +110,13 @@ func enable() -> bool:
 		add_poster(interior)
 		opposite = preload("res://assets/models/pip.glb").instantiate()
 		opposite.name = "Seatmate"
+		Kit.patch(opposite)
+		seat_hands.clear()
+		seat_item=0
+		seat_prop=null
+		for part in opposite.find_children("*","MeshInstance3D",true,false):
+			if String(part.name).get_slice(".",0).get_slice("_",0) in ["Glove","Thumb","Finger","Hand","Cuff","Sleeve"]:
+				seat_hands.append([part,part.transform])
 		interior.add_child(opposite)
 		opposite.scale = Vector3.ONE*.433
 		var second: bool = (flight.boarding.seat_uid & RocketStack.OPPOSITE)!=0
@@ -286,6 +297,8 @@ func _place() -> void:
 	if kind=="lounge":
 		var other_uid: int = flight.boarding.seat_uid ^ RocketStack.OPPOSITE
 		opposite.visible = flight.boarding.taken.has(other_uid) and not (flight.net and other_uid in flight.net.eva_crew.values())
+		if opposite.visible and flight.net and flight.social:
+			_seat_pose(flight.net.seats.get(other_uid,0))
 		if flight.boarding.seat_uid & RocketStack.OPPOSITE:
 			frame = frame.rotated_local(Vector3.UP,PI)
 	camera.global_transform = frame*Transform3D(view,eye)
@@ -313,3 +326,22 @@ static func add_poster(cabin: Node3D) -> void:
 		panel.rotation.y = -PI/2
 		panel.position = Vector3(.819 if photo else .82,-.315,0)
 		cabin.add_child(panel)
+
+func _seat_pose(peer:int):
+	var social=flight.social
+	var move:Array=social.moves.get(peer,[0,-4.])
+	var elapsed:float=social.clock-move[1]
+	var id:int=move[0] if elapsed<2.35 else 0
+	var item:int=social.held(peer)
+	if item not in [1,4,5]: item=0
+	if item!=seat_item:
+		if seat_prop: seat_prop.queue_free()
+		seat_item=item
+		seat_prop=Kit.prop(item) if item else null
+		if seat_prop:
+			opposite.add_child(seat_prop)
+			seat_prop.position=Vector3(.44,.8,.39)
+			seat_prop.scale=Vector3.ONE*.72
+	if seat_prop: seat_prop.visible=not id or id==12
+	for h in seat_hands:
+		Kit.seat_hand(h[0],h[1],id,elapsed,item!=0)

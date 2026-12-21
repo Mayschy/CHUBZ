@@ -198,9 +198,6 @@ func pilot_input() -> Dictionary:
 ## A key in the cockpit view. Returns true when launch.gd should run it locally.
 func key(code: int) -> bool:
 	match code:
-		KEY_1, KEY_2, KEY_3, KEY_4:
-			_emote(code - KEY_1 + 1)
-			return true
 		KEY_C, KEY_F, KEY_H, KEY_V:
 			return true
 	if not local_pilot():

@@ -116,6 +116,9 @@ func _ready() -> void:
 			features.append([mesh,id,mesh.scale,mesh.position,mesh.rotation.z])
 
 	# A segmented lip follows the curve of the face under the visor.
+	Kit.patch(suit,BODY_LAYER)
+	thumb_tip=Kit.bit(suit,Vector3(.1,.253,.107),Vector3.ZERO,Color("263344"),1)
+	thumb_tip.hide()
 	var ink := StandardMaterial3D.new()
 	ink.albedo_color = Color("#171a27")
 	var lip := SphereMesh.new()
@@ -132,12 +135,42 @@ func _ready() -> void:
 		lips.append(bead)
 
 
+const Kit = preload("res://scripts/social/kit.gd")
+var action := 0
+var played := 3.
+var equipped := 0
+var prop: Node3D
+var shove := Vector3.ZERO
+var partner:Node3D
+var thumb_tip: MeshInstance3D
+
+func equip(id: int) -> void:
+	if equipped==id: return
+	equipped=id
+	if is_instance_valid(prop): prop.queue_free()
+	prop=null
+	if id:
+		prop=Kit.prop(id)
+		gloves[1].add_child(prop)
+		prop.position=Vector3(0,-.14,.056)
+		prop.scale=Vector3.ONE*(.61 if id==1 else .76)
+
+func perform(id: int) -> void:
+	action=id
+	played=0
+	if id<Kit.FACE.size(): emote(Kit.FACE[id])
+
+
 func emote(index: int) -> void:
 	emotion = index
 	mood_time = 3.2
 
 
 func _process(dt: float) -> void:
+	played += dt/maxf(1.,Engine.time_scale)
+	var blend := Kit.weight(played)
+	thumb_tip.hide()
+	if played>=2.35: action=0
 	mood_time = maxf(0,mood_time-dt)
 	if mood_time<=0: emotion = 0
 	var level := level_basis().transposed()*velocity
@@ -148,6 +181,7 @@ func _process(dt: float) -> void:
 	phase = fmod(phase+dt*(6+speed*1.12),TAU)
 	var pulling: bool = hall_mode and grip.pulling()
 	var hugging := holding_rail or cargo_hands.size()==2   # v18 cargo
+	if is_instance_valid(prop): prop.visible=not hugging and not pulling and (action==0 or action>=12)
 	var weight := 1-exp(-14*dt)
 	var bounce := absf(sin(phase))*step*.065
 	var joy := float(emotion==3)*absf(sin(mood_time*6))
@@ -202,9 +236,34 @@ func _process(dt: float) -> void:
 			glove.position = tip+pose.y*.205
 			arm.basis = pose
 			continue
-		arm.basis = pose
-		glove.basis = pose
-		glove.position = arm.position-pose.y*.24
+		if i==1 and equipped:
+			pose=Basis.from_euler(Vector3(-1.32,0,-.19))
+		if action and (i==1 or action<=4 or action==10):
+			pose=pose.slerp(Kit.pose(action,played,side),blend)
+		arm.basis=pose
+		glove.basis=pose
+		glove.position=arm.position-pose.y*.24
+		if i==1:
+			if prop: prop.basis=pose.inverse()
+			if action in [6,9,11]:
+				var goal := Vector3(.32,1.31,.38) if action==6 else (Vector3(.095,1.19,.47) if action==9 else Vector3(.38,1.18,.57))
+				if action==11 and is_instance_valid(partner):
+					var middle:Vector3=(global_position+partner.global_position)*.5
+					goal=suit.to_local(middle)+Vector3.UP*1.23
+					goal=arm.position+(goal-arm.position).limit_length(.94)
+				glove.position=glove.position.lerp(goal,blend)
+				var link := arm.position-glove.position
+				arm.basis=Basis(Quaternion(Vector3.UP,link.normalized())).scaled_local(Vector3(1,minf(1.48,link.length()/.24),1))
+				elbow.visible=true
+				elbow.position=arm.position
+				elbow.basis=Basis(Quaternion(Vector3.UP,link.normalized())).scaled_local(Vector3(1,link.length(),1))
+			if action in [7,8]:
+				glove.rotate_object_local(Vector3.UP,blend*(1.55 if action==7 else -1.55))
+				var sign_y:=1 if action==7 else -1
+				thumb_tip.visible=blend>.35
+				thumb_tip.position=glove.position+Vector3(-.065,.164*sign_y*blend,.126)
+				thumb_tip.rotation.z=.21*sign_y
+
 	for i in lips.size():
 		var x := (i-9)/9.0
 		var curve: float = [.006,.034,-.033,.046,-.012][emotion]
@@ -235,8 +294,6 @@ func _process(dt: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not active or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_1,KEY_2,KEY_3,KEY_4]:
-		emote(event.keycode-KEY_1+1)
 	if event is InputEventMouseMotion:
 		turn(event.relative)
 
@@ -343,6 +400,8 @@ func _move(delta: float, level: Basis) -> void:
 	# Loose feel: lazy acceleration, a bit more slide when stopping than when starting.
 	var rate := 9.0 if d != Vector2.ZERO else 5.0
 	flat = flat.lerp(goal,1.0 - exp(-rate * delta))
+	flat += Vector2(shove.x,shove.z)
+	shove=Vector3.ZERO
 	velocity.x = flat.x
 	velocity.z = flat.y
 	if swimming:

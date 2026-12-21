@@ -9,7 +9,7 @@ signal status_changed(text: String)
 enum Mode {SOLO, HOST, CLIENT}
 
 const NetCode := preload("res://scripts/net/net_code.gd")
-const GAME_VERSION := "0.0.30.5"
+const GAME_VERSION := "0.0.31"
 const PROTOCOL := 2                   # 2: online flight (v0.0.14)
 const PORT := 7777
 const MAX_PLAYERS := 3
@@ -22,6 +22,7 @@ const FLIGHT_WAIT := "flight"          # v0.0.13 waiting screen, now only a fall
 const HALL := "hall"
 const PAD := "pad"                     # everyone flies together (scripts/net/flight_net.gd)
 
+var expedition := {}
 var nick: String = DEFAULT_NAME
 var mode: Mode = Mode.SOLO
 ## peer_id -> {"name": String, "color": Color}
@@ -539,6 +540,7 @@ func leave(reason := "", to_menu := true) -> void:
 ## The host's scene decides where clients are; a client leaving to the menu disconnects.
 func _scene_changed() -> void:
 	var current := get_tree().current_scene
+	if current and current.scene_file_path==Navigation.MENU: expedition.clear()
 	if not online() or not current:
 		return
 	var path := current.scene_file_path

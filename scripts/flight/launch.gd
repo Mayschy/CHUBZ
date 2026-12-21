@@ -167,6 +167,8 @@ func _ready() -> void:
 	warp = preload("res://scripts/flight/warp.gd").new()   # v22 warp, after net (outside check)
 	warp.flight = self
 	add_child(warp)
+	social = preload("res://scripts/social/actions.gd").new()
+	add_child(social)
 
 
 func _leave_seat() -> void:
@@ -207,7 +209,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if net and not net.key(event.physical_keycode):
 		return
 	match event.physical_keycode:
-		KEY_1,KEY_2,KEY_3,KEY_4: portrait.emote(event.physical_keycode-KEY_1+1)
 		KEY_N: rocket.toggle_legs()
 		KEY_P:
 			if rocket.has_chute: rocket.recovery.toggle_arm()
@@ -232,6 +233,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	home_rest = home_rest+delta if launched and not world.icy and _resting_home() else 0.
 	if not Session.is_client() and launched and not rocket.broken:
 		_check_soi()
 	var step := world.shift(rocket.position)
@@ -403,7 +405,14 @@ func relaunch() -> void:
 	Navigation.go(Navigation.PAD)   # v18: behind the loading screen (was reload_current_scene)
 
 
-const HOME_RANGE := 50000.0
+const HOME_RANGE := 1400.0
+var social
+var home_rest := 0.0
+
+
+func _resting_home() -> bool:
+	return rocket.on_ground and not rocket.broken and rocket.wet<=0 and rocket.delivered_thrust<=0 and rocket.linear_velocity.length()<.35 and rocket.angular_velocity.length()<.12 and rocket.global_basis.y.dot(rocket.up())>.94 and ground.agl(rocket.position)<rocket.stack.height+2.
+
 
 
 func can_return_home() -> bool:
@@ -411,7 +420,9 @@ func can_return_home() -> bool:
 		return false
 	# Include altitude and undo floating-origin shifts, even when the host is on foot.
 	var pad := world.local(PackedFloat64Array([0.0,world.radius,0.0]))
-	return rocket.global_position.distance_squared_to(pad) <= HOME_RANGE*HOME_RANGE
+	if rocket.global_position.distance_squared_to(pad)>HOME_RANGE*HOME_RANGE: return false
+	if not launched: return rocket.freeze and not rocket.broken and rocket.global_position.distance_to(pad)<.25
+	return home_rest>=.8 and _resting_home()
 
 
 func _return_to_hangar() -> void:

@@ -449,6 +449,38 @@ func host_run() -> void:
 			await seconds(.5)
 	check(synced, "Clients have the host's design before launch")
 
+	if "--social" in OS.get_cmdline_user_args():
+		var s=hall().social
+		await seconds(1.)
+		s.request("slot",1)
+		await ask(a,"social",["slot",1])
+		await seconds(.6)
+		check(s.body(a).equipped==1 and s.body(a).prop.visible,"Host sees guest wrench")
+		check(await ask(a,"gear",[1])==1,"Guest sees host wrench")
+		await ask(a,"social",["move",5])
+		await seconds(.4)
+		check(s.body(a).action==5,"Host sees wave")
+		var guest=s.body(a)
+		guest.global_position=s.TABLE+Vector3(-.7,.1,1.)
+		await seconds(.6)
+		await ask(a,"social",["take",0])
+		await seconds(.5)
+		check(guest.equipped==4 and not s.props[0].visible,"Guest takes telescope")
+		guest.global_position=s.TABLE+Vector3(.7,.1,1.)
+		await seconds(.6)
+		await ask(a,"social",["take",0])
+		await seconds(.5)
+		check(guest.equipped==5 and not s.props[3].visible,"Guest takes horn")
+		hall().player.position=Vector3(0,0,17)
+		guest.global_position=Vector3(0,.1,15.48)
+		await seconds(.4)
+		s.request("move",11)
+		await seconds(.3)
+		check(guest.action==11 and hall().player.action==11,"High five pair")
+		await seconds(.45)
+		s.request("move",10)
+		await seconds(.4)
+		check(guest.position.z<15.2,"Host pushes guest")
 	if not ResourceLoader.exists(FLIGHT_NET):
 		skip("Scenarios 1-6 (online flight)", "%s not present yet" % FLIGHT_NET)
 		await host_leaves(clients, "hangar, flight net missing")
@@ -474,6 +506,25 @@ func host_run() -> void:
 		await host_leaves(clients, "clients not in flight")
 		return finish()
 	check(f.get("net") != null, "Host flight has FlightSession.net")
+	if "--social" in OS.get_cmdline_user_args():
+		await seconds(1.)
+		check(f.social.held(a)==5,"Carry horn into Vista")
+		await ask(a,"social",["move",6])
+		await seconds(.5)
+		check(f.flight_hud.crew_panel.portrait(a).action==6,"Guest salutes in seat")
+		if clients.size()==2:
+			var second:int=clients[1]
+			await ask(second,"tap",[KEY_I])
+			await seconds(.8)
+			check(await ask(second,"seatmate_item")==5,"Opposite passenger sees horn")
+			await ask(a,"social",["move",11])
+			await seconds(.45)
+			check(f.flight_hud.crew_panel.portrait(a).action==11 and f.flight_hud.crew_panel.portrait(second).action==11,"High five in Vista")
+			await ask(second,"social",["move",10])
+			await seconds(.35)
+			check(f.flight_hud.crew_panel.portrait(second).action!=10,"No push in seats")
+			await host_leaves(clients,"social")
+			return finish()
 	if "--roundtrip" in OS.get_cmdline_user_args():
 		await seconds(2.0)
 		await ask(a,"tap",[KEY_I])
@@ -506,6 +557,18 @@ func host_run() -> void:
 				var exit_result = await ask(a,"ice_exit")
 				check(exit_result[0],"Guest leaves cabin "+str(exit_result))
 				await seconds(1.3)
+				if "--social" in OS.get_cmdline_user_args():
+					await ask(a,"social",["slot",2])
+					await ask(a,"social",["use",0])
+					await seconds(.6)
+					check(f.social.markers.size()>0,"Guest plants flag on Kryos")
+					await ask(a,"social",["slot",3])
+					await ask(a,"social",["use",0])
+					await seconds(.65)
+					check(f.social.held(a)==3,"Guest packs snow")
+					await ask(a,"social",["use",0])
+					await seconds(.38)
+					check(f.social.held(a)==0,"Guest throws snow")
 				var outside = await ask(a,"ice_walk")
 				check(f.net.anyone_outside() and outside,"Passenger standing on Kryos")
 				await seconds(5.)
@@ -732,7 +795,7 @@ func host_run() -> void:
 		skip("Passenger map", "Alfa is not a passenger")
 
 	# ---- 4. emote 3 from Alfa
-	await ask(a, "tap", [KEY_3])
+	await ask(a,"social",["move",3])
 	var seen := await until(func(): return crew_emotion(f, a) == 3 or remote_joy(f), 3)
 	if not seen and crew_entries(f) == null and not has_api(f.flight_hud, "emote"):
 		skip("Alfa's emote on the host crew panel", "flight_hud.emote / crew list missing")
@@ -1074,6 +1137,13 @@ func fstate() -> Dictionary:
 func client_command(command: String, args: Array):
 	var f = flight()
 	match command:
+		"seatmate_item":
+			return f.cockpit.seat_item if f.cockpit.opposite and f.cockpit.opposite.visible else -1
+		"social":
+			current_scene.social.request(args[0],args[1])
+			return true
+		"gear":
+			return current_scene.social.body(args[0]).equipped
 		"layout":
 			return workshop.encode()
 		"cabin_test":

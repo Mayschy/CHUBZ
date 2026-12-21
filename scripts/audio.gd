@@ -56,6 +56,8 @@ var gains: Dictionary = {}
 var melody: Array[AudioStreamPlayer]
 var chord: Array[AudioStreamPlayer]
 var hum: AudioStreamPlayer
+var horn: AudioStreamPlayer
+var clank: AudioStreamPlayer
 var plasma: AudioStreamPlayer
 var roar: AudioStreamPlayer
 var scrape: AudioStreamPlayer
@@ -72,6 +74,10 @@ var muted_driver := AudioServer.get_driver_name() == "Dummy"
 ## Elsewhere (hall, lower atmosphere, other biomes) the procedural score plays.
 ## v0.0.26.1: within 15 km of Polar Cap Station (the blizzard) "blizzard" replaces "winter".
 const TRACKS := {
+	"forest": "res://assets/music/forest.ogg",
+	"embers": "res://assets/music/embers.ogg",
+	"vent": "res://assets/music/vent.ogg",
+	"liftoff": "res://assets/music/liftoff.ogg",
 	"ascent": "res://assets/music/ascent.ogg",
 	"deep_major": "res://assets/music/deep_major.ogg",
 	"deep_echo": "res://assets/music/deep_echo.ogg",
@@ -114,15 +120,14 @@ const STORM_LOW := 6000.0
 const BLIZZARD_RADIUS := 15000.0
 var deck: Dictionary = {}       # track id -> AudioStreamPlayer (created on first use)
 var deck_gain: Dictionary = {}  # track id -> 0..1 fade
+var launch_count:=0
 var zone: String = ""           # "", "space", "storm_orbit", "storm_close", "winter"
 var track: String = ""          # the track fading in now ("" = silence)
 var pending: String = ""        # zone waiting out ZONE_HOLD
 var pending_time: float = 0.0
 var plan_step: int = 0
 var plan_left: float = 0.0
-var snow_check: float = 0.0
-var on_snow: bool = false
-var in_blizzard: bool = false
+
 
 
 func _ready() -> void:
@@ -132,6 +137,8 @@ func _ready() -> void:
 	plucks = bank("pluck",1.3,12)
 	brushes = bank("brush",.22,3)
 	hum = voice("hum",3.0)
+	horn=voice("horn",.46)
+	clank=voice("clank",.33)
 	plasma = voice("plasma",2.0)
 	roar = voice("roar",4.0)
 	scrape = voice("scrape",1.3)
@@ -209,6 +216,10 @@ func voice(kind: String, seconds: float) -> AudioStreamPlayer:
 				amplitude = (.43*sin(string+.9*sin(2*string)*exp(-9*t))+.1*sin(3*string))*exp(-5*t)
 			"brush":
 				amplitude = (.64*(noise-mid)+.21*sin(phase*740))*exp(-27*t)
+			"horn":
+				amplitude=.52*tanh(1.6*sin(phase*(460-220*t))+.6*sin(phase*(695-327*t)))*smoothstep(0,.04,t)
+			"clank":
+				amplitude=(.42*sin(phase*1120)+.23*sin(phase*2431)+.14*noise)*exp(-14*t)
 			"plasma":
 				amplitude = .17*sin(phase*110)+.09*sin(phase*221)+.04*sin(phase*660)+.22*mid
 			"hum":
@@ -425,7 +436,7 @@ func _process(dt: float) -> void:
 			next_note = 0
 		mode = current
 		beat = 0
-	var area := music_zone_of(scene,dt) if flight else ""
+	var area := music_zone_of(scene) if flight else ""
 	music_tracks(area,dt/maxf(Engine.time_scale,1.))
 	if current and area=="":
 		score(dt)
@@ -451,6 +462,12 @@ func _process(dt: float) -> void:
 	loop_level(plasma,.24*sqrt(ion),dt)
 	engine_mix(power,dt)
 	loop_level(hum,.18 if hall else 0.,dt)
+
+
+func toy(id:int):
+	var player:=horn if id==5 else clank
+	level(player,.37)
+	if not muted_driver: player.play()
 
 
 func engine_mix(power: float, dt: float) -> void:
@@ -522,7 +539,7 @@ static func route_music(height: float, icy: bool, top: float, rising: bool) -> S
 	return ""
 
 
-func music_zone_of(scene: Node, dt: float) -> String:
+func music_zone_of(scene: Node) -> String:
 	var world = scene.get("world")
 	if world==null or scene.get("rocket")==null:
 		return ""
@@ -531,19 +548,33 @@ func music_zone_of(scene: Node, dt: float) -> String:
 	var c: PackedFloat64Array = world.planet(spot)
 	var dir := Vector3(c[0],c[1],c[2]).normalized()
 	var height: float = world.altitude(spot)
-	var rising: bool = scene.launched and scene.telemetry.velocity.dot(dir)>1
-	var route := route_music(height,world.icy,world.top,rising)
-	if route!="": return route
-	if height < STORM_LOW:
-		var desert := desert_zone(dir,get_node("/root/Navigation"))
-		if desert != "":
-			return desert
-	snow_check -= dt
-	if snow_check<=0:
-		snow_check = 1.0
-		on_snow = height<STORM_LOW and Terrain.main().biome(c[0],c[1],c[2])==Terrain.Biome.SNOW
-		in_blizzard = Stations.distance(Stations.by_id(&"polar"),dir)<BLIZZARD_RADIUS
-	return music_zone(dir,height,world.top,on_snow,in_blizzard)
+	var vertical:float=scene.telemetry.velocity.dot(dir)
+	return flight_theme(dir,height,vertical if scene.launched else 0.,world.icy,world.top,get_node("/root/Navigation"))
+
+
+static func flight_theme(dir:Vector3,height:float,vertical:float,icy:bool,top:float,nav:Node) -> String:
+	var route:=route_music(height,icy,top,vertical>1.)
+	if icy or route=="deep": return route
+	if height>70000: return music_zone(dir,height,top,false)
+	if dir.z>STORM_COS and height>=STORM_LOW: return "storm_close"
+	if route=="ascent": return route
+	if height>=top and vertical>=-1: return "space"
+	if Stations.distance(Stations.by_id(&"polar"),dir)<BLIZZARD_RADIUS and height<STORM_LOW: return "blizzard"
+	var desert:=desert_zone(dir,nav)
+	if desert!="": return desert
+	return landscape(dir)
+
+
+static func landscape(dir:Vector3) -> String:
+	var terrain:=Terrain.main()
+	for vent in terrain.volcanoes:
+		var q:float=dir.angle_to(vent[0])*Terrain.RADIUS/vent[2]
+		if q<.08: return "vent"
+		if q<1: return "embers"
+	match terrain.biome_v(dir):
+		Terrain.Biome.SNOW: return "winter"
+		Terrain.Biome.ALPINE: return "embers"
+	return "forest"
 
 
 func music_tracks(area: String, dt: float) -> void:
@@ -560,7 +591,8 @@ func music_tracks(area: String, dt: float) -> void:
 		plan_left = 0
 		track = ""
 		if area not in ["space","deep"]:
-			cue(area)
+			cue(("liftoff" if launch_count%2==0 else "ascent") if area=="ascent" else area)
+			if area=="ascent": launch_count+=1
 	if zone in ["space","deep"]:
 		plan_left -= dt
 		if plan_left<=0:

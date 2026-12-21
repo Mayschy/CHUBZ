@@ -245,6 +245,9 @@ func client_command(command: String, args: Array):
 		"board":
 			f.net.request_seat(int(args[0]))
 			return true
+		"gesture":
+			pad().social.request("move",args[0])
+			return true
 		"key":
 			return f.net.key(int(args[0]))
 		"crew":
@@ -294,9 +297,9 @@ func pod_run() -> void:
 	await ask(client, "key", [KEY_SPACE])
 	await seconds(.5)
 	check(not f.launched, "Passenger Space does nothing")
-	await ask(client, "key", [KEY_3])
+	await ask(client, "gesture", [3])
 	await seconds(.3)
-	check(net.emotions.get(client) == 3, "Passenger emote reaches the host (%s)" % str(net.emotions))
+	check(f.social.moves.get(client,[0])[0] == 3, "Passenger emote reaches the host (%s)" % str(net.emotions))
 	# On the pad (before launch): the client leaves the pod, then wants the cockpit.
 	# (Exiting after a hop is avoided here: see the report, a host Chubz placed
 	# beside the hull can break the rocket.)

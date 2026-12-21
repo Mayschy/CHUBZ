@@ -812,9 +812,6 @@ func client_event(event: InputEvent) -> bool:
 				if holding >= 0:
 					send_act("flip" if event.keycode == KEY_T else "turn", [])
 				return true
-			KEY_1, KEY_2, KEY_3, KEY_4:
-				send_act("emote", [event.keycode - KEY_1 + 1])
-				return false
 	if event is InputEventMouseButton and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		match event.button_index:
 			MOUSE_BUTTON_LEFT:

@@ -1,0 +1,422 @@
+extends CanvasLayer
+## One authoritative inventory per peer, retained across hangar / pad transitions.
+const Kit = preload("res://scripts/social/kit.gd")
+const TABLE := Vector3(3.3,0,14)
+var scene
+var hall := false
+var state := {}
+var props := []
+var desk:StaticBody3D
+var sign_label:=Label3D.new()
+var markers := []
+var balls := []
+var cooldown := {}
+var moves := {}
+var wheel := false
+var cursor := Vector2.ZERO
+var hover := -1
+var hint := ""
+var remaining := 0.
+var zoom := false
+var overlay := preload("res://scripts/social/dial.gd").new()
+var flash := 0.
+var last_change:=0.
+var me := 1
+var clock := 0.
+
+func _ready():
+	name="FieldKit"
+	set_meta("keep_outside",true)
+	layer=8
+	scene=get_parent()
+	hall=scene.scene_file_path.ends_with("hall.tscn")
+	me=Session.me()
+	state={"crew":{},"flags":[]}
+	if not Session.is_client():
+		if Session.expedition.is_empty(): Session.expedition=state
+		else: state=Session.expedition
+		enroll(me)
+		Session.roster_changed.connect(roster)
+		roster()
+	else:
+		request.call_deferred("sync",0)
+	add_child(overlay)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	overlay.draw.connect(draw_ui)
+	table()
+	refresh()
+
+func enroll(peer):
+	if not state.crew.has(peer): state.crew[peer]={"slot":0,"bag":[0,1,2,3,0,0],"packed":false}
+
+func roster():
+	if Session.online():
+		for peer in state.crew.keys():
+			if not Session.players.has(peer): state.crew.erase(peer)
+		for peer in Session.players: enroll(peer)
+	if hall:
+		for peer in state.crew: state.crew[peer].packed=false
+	refresh()
+
+func table():
+	desk = StaticBody3D.new()
+	scene.add_child(desk)
+	desk.position=TABLE if hall else Vector3(5,0,4)
+	if not hall: desk.scale=Vector3.ONE*.5
+	var box := CollisionShape3D.new()
+	box.shape=BoxShape3D.new()
+	box.shape.size=Vector3(3.6,.9,1.1)
+	box.position.y=.45
+	desk.add_child(box)
+	Kit.bit(desk,Vector3(3.6,.15,1.1),Vector3(0,.82,0),Kit.INK)
+	Kit.bit(desk,Vector3(3.55,.032,.03),Vector3(0,.82,.55),Kit.ICE)
+	for side in [-1,1]:
+		Kit.bit(desk,Vector3(.17,.8,1),Vector3(side*1.52,.4,0),Kit.STEEL)
+	for i in 6:
+		var obj := Kit.prop(4 if i<3 else 5)
+		desk.add_child(obj)
+		obj.position=Vector3((i-2.5)*.56,1.005 if i<3 else 1.046,0)
+		obj.rotation.y=PI+.22
+		props.append(obj)
+	var label := sign_label
+	label.text="FIELD KIT    /    Y     TAKE  •  RETURN"
+	label.font_size=42
+	label.pixel_size=.003
+	label.modulate=Kit.ICE
+	label.position=Vector3(0,1.48,-.41)
+	desk.add_child(label)
+
+func body(peer):
+	if peer==me:
+		if hall: return scene.player
+		if scene.boarding.outside and not scene.boarding.eva.active: return scene.boarding.player
+	elif scene.net:
+		if hall: return scene.net.avatars.get(peer)
+		if scene.net.avatars and scene.net.avatars.avatars.has(peer):
+			var a=scene.net.avatars.avatars[peer]
+			if a.outside and not a.has("rail"): return a.body
+	return null
+
+func held(peer) -> int:
+	if not state.crew.has(peer): return 0
+	var row=state.crew[peer]
+	var id:int=row.bag[row.slot]
+	return 0 if id==3 and not row.packed else id
+
+func near_table(p) -> int:
+	if not is_instance_valid(p) or not desk or not desk.visible: return 0
+	var offset:Vector3=desk.to_local(p.global_position)
+	if absf(offset.x)>2.43 or absf(offset.z)>1.65 or absf(offset.y)>1.6: return 0
+	return 4 if offset.x<0 else 5
+
+func refresh():
+	for i in props.size():
+		var count:=0
+		for row in state.crew.values(): count+=row.bag.count(4 if i<3 else 5)
+		props[i].visible=i%3>=count
+	while markers.size()<state.flags.size():
+		var data=state.flags[markers.size()]
+		var flag:=Kit.prop(2,data[2])
+		scene.add_child(flag)
+		flag.scale=Vector3.ONE*.84
+		markers.append(flag)
+	for i in markers.size():
+		var data=state.flags[i]
+		var flag=markers[i]
+		flag.visible=not hall and scene.world.icy==data[0]
+		if flag.visible:
+			var at:Vector3=scene.world.local(data[1])
+			flag.global_position=at+scene.world.up(at)*.39
+			flag.global_basis=scene.world.tangent(data[1]).scaled(Vector3.ONE*.84)
+
+func note(line):
+	hint=line
+	remaining=2.
+
+func request(kind:String,n:int):
+	if Session.is_client(): submit.rpc_id(1,kind,n)
+	else: decide(me,kind,n)
+
+@rpc("any_peer","call_remote","reliable")
+func submit(kind:String,n:int):
+	var peer:=multiplayer.get_remote_sender_id()
+	if Session.is_host() and Session.players.has(peer): decide(peer,kind,n)
+
+func publish(event:Array,only:=0):
+	if Session.is_host():
+		if only and only!=me: receive.rpc_id(only,event)
+		elif not only: receive.rpc(event)
+	if not only or only==me: receive(event)
+
+@rpc("authority","call_remote","reliable")
+func receive(event:Array):
+	var peer:int=event[1]
+	if peer==me: last_change=clock
+	match event[0]:
+		"state":
+			state=event[2]
+			refresh()
+		"note": note(event[2])
+		"move":
+			moves[peer]=[event[2],clock]
+			var p=body(peer)
+			if is_instance_valid(p):
+				p.perform(event[2])
+				if event[2]==11: p.partner=body(event[3])
+			elif not hall:
+				var view=scene.flight_hud.crew_panel.portrait(peer)
+				if view: view.gesture(event[2])
+		"hit":
+			var p=body(peer)
+			if is_instance_valid(p) and (peer==me or hall and Session.is_host()):
+				p.shove=p.get_parent_node_3d().global_basis.inverse()*event[2] if p.get_parent_node_3d() else event[2]
+			if peer==me and event[3]: flash=.78
+		"ball":
+			var m:=Kit.prop(3)
+			scene.add_child(m)
+			m.scale=Vector3.ONE*.5
+			balls.append([m,event[2],event[3],peer,0.,scene.world.icy])
+		"sound":
+			if peer==me or (is_instance_valid(body(me)) and is_instance_valid(body(peer)) and body(me).global_position.distance_to(body(peer).global_position)<22) or (not hall and not body(me)):
+				Navigation.sound.toy(event[2])
+
+func seated(peer) -> bool:
+	if hall: return false
+	if scene.net: return peer in scene.net.seats.values() and not scene.net.eva_crew.has(peer)
+	return not scene.boarding.outside
+
+func decide(peer:int,kind:String,n:int):
+	enroll(peer)
+	var row=state.crew[peer]
+	var p=body(peer)
+	var inside:=seated(peer)
+	if kind=="sync":
+		publish(["state",peer,state],peer)
+		return
+	if kind=="slot" and n>=0 and n<6:
+		row.slot=n
+	elif kind=="take":
+		var id:=near_table(p)
+		if not id: return
+		if row.bag.has(id):
+			row.bag[row.bag.find(id)]=0
+			row.slot=0
+		else:
+			var slot:int=row.slot if row.slot>=4 and not row.bag[row.slot] else row.bag.find(0,4)
+			if slot<0: return
+			row.bag[slot]=id
+			row.slot=slot
+	elif kind in ["move","use"]:
+		if cooldown.get(peer,0.)>clock or (not inside and not is_instance_valid(p)): return
+		cooldown[peer]=clock+.32
+		if kind=="move":
+			if n<1 or n>11 or (inside and n==10): return
+			if n in [10,11]:
+				var other:=partner(peer,p,inside)
+				if not other:
+					publish(["note",peer,"Face a nearby friend"],peer)
+					return
+				if n==11:
+					publish(["move",other,n,peer])
+					publish(["move",peer,n,other])
+					return
+				else:
+					var direction:Vector3=body(other).global_position-p.global_position
+					publish(["hit",other,direction.normalized()*(7. if hall else 3.5),false])
+			publish(["move",peer,n])
+			return
+		var item:int=row.bag[row.slot]
+		if inside and item not in [1,4,5]: return
+		if not inside and (p.holding_rail or not p.cargo_hands.is_empty() or (hall and p.grip.pulling())): return
+		if item in [1,5]:
+			publish(["move",peer,12 if item==1 else 1])
+			publish(["sound",peer,item])
+			return
+		if item==4: return
+		if item==0: return
+		if hall:
+			publish(["note",peer,"Use outside on the planet"],peer)
+			return
+		var at:Vector3=p.global_position
+		var world=scene.world
+		var up:Vector3=world.up(at)
+		if item==3 and row.packed:
+			var dir:Vector3=-p.global_basis.z.normalized()
+			dir=dir*cos(p.look_x)+up*sin(p.look_x)
+			publish(["move",peer,13])
+			publish(["ball",peer,world.planet(at+up*.7+dir*.36),dir*12.+up*1.1])
+			row.packed=false
+		else:
+			if p.swimming or absf(scene.ground.agl(at))>1. or (peer==me and not p.is_on_floor()):
+				publish(["note",peer,"Stand on solid ground"],peer)
+				return
+			if item==3:
+				if not world.icy and Terrain.main().biome_v(up)!=Terrain.Biome.SNOW:
+					publish(["note",peer,"Find snow on Chubterra or Kryos"],peer)
+					return
+				row.packed=true
+				publish(["move",peer,13])
+			elif item==2:
+				if state.flags.size()>=48:
+					publish(["note",peer,"Expedition flag limit reached"],peer)
+					return
+				at-=p.global_basis.z.normalized()*.93
+				at-=up*scene.ground.agl(at)
+				state.flags.append([world.icy,world.planet(at),Session.player_color(peer) if Session.online() else Kit.GOLD])
+				publish(["move",peer,12])
+	else: return
+	publish(["state",peer,state])
+
+func partner(peer,p,inside:bool) -> int:
+	if not scene.net: return 0
+	if inside:
+		var uid:int=scene.net.seats.find_key(peer)
+		return scene.net.seats.get(uid ^ RocketStack.OPPOSITE,0)
+	var best:=0
+	var reach:=2.25 if hall else 1.18
+	for other in state.crew:
+		var q=body(other)
+		if other==peer or not is_instance_valid(q): continue
+		var d:Vector3=q.global_position-p.global_position
+		if d.length()<reach and -p.global_basis.z.normalized().dot(d.normalized())>.35:
+			best=other
+			reach=d.length()
+	return best
+
+func _physics_process(dt):
+	if not hall:
+		var home:bool=not scene.world.icy and Vector3(scene.world.origin).length_squared()<16000000
+		if desk.visible!=home:
+			desk.visible=home
+			desk.collision_layer=1 if home else 0
+		if home: desk.position=Vector3(5,0,4)-Vector3(scene.world.origin)
+	for i in range(balls.size()-1,-1,-1):
+		var b=balls[i]
+		var at:Vector3=scene.world.local(b[1])
+		b[4]+=dt
+		b[2]+=scene.world.gravity(at)*dt
+		at+=b[2]*dt
+		b[1]=scene.world.planet(at)
+		b[0].global_position=at
+		var done:bool=b[4]>7 or b[5]!=scene.world.icy or scene.ground.agl(at)<.07
+		for peer in state.crew:
+			if peer==b[3]: continue
+			var p=body(peer)
+			if not is_instance_valid(p): continue
+			var d:Vector3=at-p.global_position
+			var up:Vector3=scene.world.up(at)
+			if (d-up*clampf(d.dot(up),.16,.77)).length()<.32:
+				done=true
+				if not Session.is_client(): publish(["hit",peer,b[2].normalized()*2.2,true])
+				break
+		if done:
+			b[0].queue_free()
+			balls.remove_at(i)
+
+
+func allowed() -> bool:
+	if not state.crew.has(me) or Navigation.page!="": return false
+	if hall: return not scene.console_open and scene.player.active
+	return not scene.chart.visible and not scene.boarding.eva.active and (seated(me) or body(me)!=null)
+
+func _input(e):
+	if not allowed(): return
+	if wheel and e is InputEventMouseButton:
+		get_viewport().set_input_as_handled()
+		return
+	if e is InputEventKey and not e.echo:
+		var code:int=e.physical_keycode if e.physical_keycode else e.keycode
+		if code==KEY_B:
+			if e.pressed:
+				wheel=true
+				cursor=Vector2.ZERO
+				hover=-1
+			elif wheel:
+				wheel=false
+				if hover>=0: request("move",hover+1)
+		elif not e.pressed: return
+		elif code>=KEY_1 and code<=KEY_6:
+			zoom=false
+			request("slot",code-KEY_1)
+		elif code==KEY_Y and near_table(body(me)): request("take",0)
+		elif code==KEY_Z: use()
+		else: return
+	elif wheel and e is InputEventMouseMotion:
+		var previous:=hover
+		cursor=(cursor+e.relative).limit_length(195)
+		hover=posmod(roundi((cursor.angle()+PI/2)*Kit.MOVES.size()/TAU),Kit.MOVES.size()) if cursor.length()>36 else -1
+		if hover!=previous: overlay.growth=0.
+	elif e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT and body(me) and state.crew[me].slot!=0 and not wheel:
+		if hall and (scene.carried or scene.net and scene.net.holding>=0): return
+		use()
+	else: return
+	get_viewport().set_input_as_handled()
+
+func use():
+	if held(me)==4:
+		if body(me) or (not hall and scene.cockpit.active): zoom=not zoom
+		else: note("I   Switch to cabin view")
+	else: request("use",0)
+
+var zoom_cam: Camera3D
+var normal_fov:=78.
+func _process(dt):
+	clock+=dt/maxf(1.,Engine.time_scale)
+	remaining-=dt
+	flash=maxf(0,flash-dt)
+	overlay.visible=allowed()
+	if not overlay.visible: wheel=false
+	sign_label.visible=not wheel and (hall or body(me)!=null)
+	var cam=get_viewport().get_camera_3d()
+	if not allowed() or held(me)!=4 or (not body(me) and (hall or not scene.cockpit.active)): zoom=false
+	if is_instance_valid(zoom_cam) and (not zoom or cam!=zoom_cam):
+		zoom_cam.fov=normal_fov
+		zoom_cam=null
+	if zoom and cam:
+		if zoom_cam!=cam:
+			normal_fov=cam.fov
+			zoom_cam=cam
+		cam.fov=17
+	for peer in state.crew:
+		var p=body(peer)
+		var id:=held(peer)
+		if is_instance_valid(p):
+			p.equip(id)
+			if peer==me and p.prop: p.prop.visible=not zoom and not p.holding_rail and p.cargo_hands.is_empty() and (p.action==0 or p.action>=12) and (not hall or not p.grip.pulling())
+		if not hall:
+			var view=scene.flight_hud.crew_panel.portrait(peer)
+			if view: view.gear=id if seated(peer) and id in [1,4,5] else 0
+	if not hall and markers.size():
+		refresh()
+		for flag in markers:
+			if flag.visible:
+				for i in range(2,14): flag.get_child(i).position.z=.055*sin(i*.62-clock*4.)
+	overlay.growth=move_toward(overlay.growth,1.,dt*7.)
+	overlay.queue_redraw()
+
+func draw_ui():
+	if not state.crew.has(me): return
+	var mid:=overlay.size*.5
+	var row=state.crew[me]
+	if flash>0:
+		for i in 12:
+			overlay.draw_circle(mid+Vector2.from_angle(i*2.4)*i*16.,65.-3*i,Color(1,1,1,flash))
+	if zoom:
+		overlay.draw_arc(mid,mid.y*.76,0,TAU,120,Color("051420"),13,true)
+		for i in 4:
+			var dir:=Vector2.from_angle(i*PI/2)
+			overlay.draw_line(mid+dir*16,mid+dir*71,Kit.ICE,2)
+	if wheel:
+		overlay.radial(mid,hover,cursor,seated(me))
+		return
+	if seated(me) and clock-last_change>4 and remaining<=0: return
+	var base:=Vector2(mid.x,overlay.size.y-115 if hall else (281 if seated(me) else overlay.size.y-171))
+	var text:="B  Gestures     •     1–6  Kit"
+	var near:=near_table(body(me))
+	if near: text="Y   "+("Return " if row.bag.has(near) else "Take ")+Kit.ITEMS[near]
+	elif row.slot and row.bag[row.slot]:
+		var id:int=row.bag[row.slot]
+		if seated(me) and id in [2,3]: text="On foot only    •    B  Gestures"
+		else: text="Z   "+["","Swing","Plant flag","Throw" if row.packed else "Pack snow","Zoom","Honk"][id]+"    •    B  Gestures"
+	overlay.hotbar(base,row,hint if remaining>0 else text)
