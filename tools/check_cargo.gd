@@ -165,7 +165,7 @@ func hall_checks() -> void:
 	yard.spawn("S", Transform3D(Basis(), Vector3(24.4, Cargo.SIZE.S * hall.K * .5 + .05, 17.5)))
 	var bays_on_floor: int = hall.free_parts.get_children().filter(func(b): return b.get_meta("id") == "cargo").size()
 	check(bays_on_floor == 2, "Two G-01 bays on the cargo pallets")
-	check(hall.orders.ITEMS.has("cargo"), "G-01 in the parts counter")
+	check(root.get_node("Workshop").SHOP_ORDER.has("cargo"), "G-01 in the parts counter")
 	await ticks(90)
 	var resting := 0
 	for id in yard.crates:

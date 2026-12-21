@@ -3,6 +3,10 @@ extends Node
 
 signal lighting(enabled: bool)
 
+## Shop cards and atlas slots share this order. Append new parts and rerun tools/build_order_sheet.gd.
+const SHOP_ORDER := ["capsule","chute","shield","lamp","adapter",
+	"tank","wide","engine","heavy","ring","wide_ring","brace","ejector","fin","wing","ladder","leg","passenger","cargo","booster","fairing",
+	"collar","lounge","taper","titan","quad","titan_ring","aurora"]
 const CATALOG = {
 	"aurora":preload("res://data/parts/aurora.tres"),
 	"quad":preload("res://data/parts/quad.tres"),

@@ -30,11 +30,7 @@ func build():
 		light.light_color = Color(setting[3])
 		viewport.add_child(light)
 	var workshop = root.get_node("Workshop")
-	# Same order as HallOrders.sheet_order() (hall_orders.gd does not parse in --script mode).
-	var ids: Array = workshop.CATALOG.keys()
-	ids.erase("cargo")
-	ids.sort()
-	ids.append("cargo")
+	var ids: Array = workshop.SHOP_ORDER
 	if showcase:
 		ids = ["collar","lounge","quad","taper","titan","titan_ring"]
 		viewport.size = Vector2i(1920,1280)
@@ -43,6 +39,7 @@ func build():
 		var model: Node3D = workshop.CATALOG[ids[i]].model.instantiate()
 		viewport.add_child(model)
 		model.rotation_degrees = Vector3(26,-34,-10)
+		if ids[i]=="aurora": model.rotation_degrees = Vector3(-42,-34,-10)
 		if showcase:
 			model.rotation_degrees = Vector3(-32 if ids[i]=="quad" else 19,-53 if ids[i]=="lounge" else -22,-9)
 		var bounds := AABB()
