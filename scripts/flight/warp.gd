@@ -194,6 +194,7 @@ func _say(text: String) -> void:
 
 
 func _outside() -> bool:
+	if flight.cabin and not flight.cabin.poses.is_empty(): return true
 	if flight.eva_busy() or flight.boarding.outside:
 		return true
 	return flight.net != null and flight.net.has_method("anyone_outside") and flight.net.anyone_outside()
@@ -209,7 +210,7 @@ func blocker(target: int = 1) -> String:
 	if b.on_ground or flight.ground.agl(b.position) < 30.0:
 		return "on the ground"
 	if _outside():
-		return "everybody inside first"
+		return "everybody seated first"
 	if b.recovery.inflation > 0.0 or b.recovery.chute_state in ["Deploying", "Deployed"]:
 		return "parachute out"
 	if flight.ground.agl(b.position) < STOP_AGL and b.linear_velocity.dot(b.up()) < 0.0:

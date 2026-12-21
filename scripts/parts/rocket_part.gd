@@ -29,7 +29,7 @@ func action() -> String:
 
 
 func diameter(top: bool) -> String:
-	if id in ["titan","quad","aurora","titan_ring"] or (id=="taper" and not top):
+	if id in ["titan","quad","aurora","titan_ring","horizon"] or (id in ["taper","shoulder"] and not top):
 		return "XL"
 	if id in ["wide","heavy","wide_ring","lounge","taper"] or (id in ["adapter","collar"] and not top):
 		return "Large"
@@ -55,7 +55,7 @@ func sockets(entry: Dictionary) -> Array:
 	var radial := id in ["lamp","fin","wing","brace","ejector","ladder","leg"]
 	if not radial:
 		# Plain cylindrical couplings are reversible. The adapter swaps diameters.
-		var reversed: bool = entry.get("flipped",false) and id in ["titan","taper","collar","wide","tank","adapter","shield","ring","wide_ring","titan_ring","capsule","passenger","lounge","cargo"]
+		var reversed: bool = entry.get("flipped",false) and id in ["titan","taper","collar","wide","tank","adapter","shield","ring","wide_ring","titan_ring","capsule","passenger","lounge","horizon","shoulder","cargo"]
 		var up := Vector3.DOWN if reversed else Vector3.UP
 		var bottom := "bell" if thrust else "base"
 		result.append(port(entry,"bottom",-up,height/2,bottom,diameter(reversed),
@@ -64,8 +64,8 @@ func sockets(entry: Dictionary) -> Array:
 			var kind := "release" if id in ["ring","wide_ring","titan_ring"] else "top"
 			result.append(port(entry,"top",up,height/2,kind,diameter(not reversed),
 				["base","bell"] if kind == "release" else ["base"]))
-	if solid or id in ["titan","wide","tank","capsule","passenger","lounge","cargo"]:
-		var fittings := ["rung","utility"] if id in ["capsule","passenger","lounge"] else ["foot","clamp","rung","utility"]
+	if solid or id in ["titan","wide","tank","capsule","passenger","lounge","horizon","shoulder","cargo"]:
+		var fittings := ["rung","utility"] if id in ["capsule","passenger","lounge","horizon","shoulder"] else ["foot","clamp","rung","utility"]
 		for n in RAIL_COUNT:
 			result.append(port(entry,str(n),Vector3.RIGHT.rotated(Vector3.UP,n*TAU/RAIL_COUNT),
 				radius,"mount","Rail",fittings))

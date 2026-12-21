@@ -73,12 +73,12 @@ static func seat_rows(entries: Array) -> Array:
 	for row in entries:
 		if row.id == "capsule":
 			seats.append({"uid":int(row.uid),"kind":"pilot"})
-		elif row.id in ["passenger","lounge"]:
+		elif row.id in ["passenger","lounge","horizon"]:
 			pods.append(row)
 	pods.sort_custom(func(a,b): return a.pos.y < b.pos.y or (a.pos.y == b.pos.y and a.uid < b.uid))
 	for row in pods:
 		seats.append({"uid":int(row.uid),"kind":"passenger"})
-		if row.id == "lounge":
+		if row.id in ["lounge","horizon"]:
 			seats.append({"uid":int(row.uid) | OPPOSITE,"kind":"passenger"})
 	return seats
 

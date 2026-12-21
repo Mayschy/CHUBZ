@@ -508,7 +508,7 @@ func host_run() -> void:
 	check(f.get("net") != null, "Host flight has FlightSession.net")
 	if "--social" in OS.get_cmdline_user_args():
 		await seconds(1.)
-		check(f.social.held(a)==5,"Carry horn into Vista")
+		check(f.social.held(a)==5,"Carry horn into Horizon")
 		await ask(a,"social",["move",6])
 		await seconds(.5)
 		check(f.flight_hud.crew_panel.portrait(a).action==6,"Guest salutes in seat")
@@ -519,7 +519,7 @@ func host_run() -> void:
 			check(await ask(second,"seatmate_item")==5,"Opposite passenger sees horn")
 			await ask(a,"social",["move",11])
 			await seconds(.45)
-			check(f.flight_hud.crew_panel.portrait(a).action==11 and f.flight_hud.crew_panel.portrait(second).action==11,"High five in Vista")
+			check(f.flight_hud.crew_panel.portrait(a).action==11 and f.flight_hud.crew_panel.portrait(second).action==11,"High five in Horizon")
 			await ask(second,"social",["move",10])
 			await seconds(.35)
 			check(f.flight_hud.crew_panel.portrait(second).action!=10,"No push in seats")
@@ -530,7 +530,7 @@ func host_run() -> void:
 		await ask(a,"tap",[KEY_I])
 		await seconds(.8)
 		var loaded = await ask(a,"cabin_test")
-		check(loaded[0],"Vista enabled before launch "+str(loaded))
+		check(loaded[0],"Horizon enabled before launch "+str(loaded))
 		await ask(a,"trial_speed",[32])
 		trial_speed(32)
 		f.pilot.toggle(f)
@@ -541,6 +541,24 @@ func host_run() -> void:
 			if previous!=f.pilot.mode:
 				previous = f.pilot.mode
 				print("MET ",f.duration," ",previous," h ",f.rocket.altitude()," fuel ",f.rocket.fuel)
+				if previous=="Kryos transfer" and "--walk" in OS.get_cmdline_user_args():
+					trial_speed(1)
+					await ask(a,"trial_speed",[1])
+					await ask(a,"tap",[KEY_U])
+					await seconds(.6)
+					check(f.cabin.walkers.has(a) and f.warp.blocker(2)!="","Guest unstraps and blocks warp")
+					if f.cabin.walkers.has(a):
+						var start_pos:Vector3=f.cabin.walkers[a].body.position
+						await ask(a,"walk_input",[true])
+						await seconds(.76)
+						await ask(a,"walk_input",[false])
+						var moved:float=start_pos.distance_to(f.cabin.walkers[a].body.position)
+						check(moved>.18 and await ask(a,"walking"),"Guest walks in local frame "+str(moved))
+						await ask(a,"tap",[KEY_U])
+						await seconds(.5)
+						check(f.cabin.walkers.is_empty() and not await ask(a,"walking"),"Guest straps in")
+					await ask(a,"trial_speed",[32])
+					trial_speed(32)
 				if previous=="Kryos orbit":
 					await seconds(.45)
 					var ref = await ask(a,"reference")
@@ -573,7 +591,7 @@ func host_run() -> void:
 				check(f.net.anyone_outside() and outside,"Passenger standing on Kryos")
 				await seconds(5.)
 				var boarded = await ask(a,"ice_seat")
-				check(boarded and not f.net.anyone_outside(),"Passenger back inside Vista")
+				check(boarded and not f.net.anyone_outside(),"Passenger back inside Horizon")
 				if not boarded or f.net.anyone_outside(): break
 				if exit_result[0]:
 					await ask(a,"tap",[KEY_I])
@@ -1137,6 +1155,11 @@ func fstate() -> Dictionary:
 func client_command(command: String, args: Array):
 	var f = flight()
 	match command:
+		"walk_input":
+			key(KEY_D,args[0])
+			return true
+		"walking":
+			return f.cabin.walking() and f.cockpit.kind=="horizon"
 		"seatmate_item":
 			return f.cockpit.seat_item if f.cockpit.opposite and f.cockpit.opposite.visible else -1
 		"social":

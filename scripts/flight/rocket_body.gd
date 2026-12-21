@@ -24,6 +24,7 @@ const SETTLE_RATE := 3.2
 var world := preload("res://scripts/flight/world.gd").new()
 var previous_half_step := 0.0
 var residual: Vector3 = Vector3.ZERO
+var specific_force:=Vector3.ZERO
 var proper_g: float = 0.0
 
 var gear_down: bool = false
@@ -190,7 +191,8 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		axes.transposed()*state.angular_velocity,center_of_mass,RocketForces.air(height),mass)
 	state.apply_central_force(drag)
 	state.apply_torque(axes*aero.torque)
-	proper_g = (drag+axes.y*axial_thrust+recovery.braking).length()/mass/RocketForces.STANDARD_GRAVITY
+	specific_force=(drag+axes.y*axial_thrust+recovery.braking)/mass
+	proper_g=specific_force.length()/RocketForces.STANDARD_GRAVITY
 	state.apply_torque(state.transform.basis * steering * mass * 2.5)
 	if controlled and stabilization:
 		state.apply_torque(-state.angular_velocity * mass * 1.8)

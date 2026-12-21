@@ -137,11 +137,11 @@ func step(f: FlightSession) -> void:
 				lateral = lateral.limit_length(22)
 			var tau := clampf(agl*.001,.38,3)
 			_track(f,lateral-up*down,tau,curve)
-			if agl<1.6:
+			if agl<(.8 if icy else .48):
 				_burn(f,Vector3.ZERO)
 				status = "Return to Chubterra" if icy else "Home"
 
 
 func icy_speed(h: float, icy: bool) -> float:
 	var limit := 200.0 if icy else clampf(95+h*.008,95,680)
-	return minf(limit,sqrt(maxf(2,2*(.9 if icy else 3.8)*h)))
+	return minf(limit,sqrt(maxf(2,2*(.9 if icy else 2.0)*h)))

@@ -120,7 +120,7 @@ func _ready() -> void:
 		pilot = preload("res://scripts/flight/hop_pilot.gd").new()
 		guided_design = true
 		hopper = true
-	if Workshop.matches_file("res://data/kryos_express.json"):
+	if Workshop.matches_file("res://data/kryos_express.json") or Workshop.matches_file("res://data/kryos_vista.json"):
 		pilot = preload("res://scripts/flight/kryos_pilot.gd").new()
 		guided_design = true
 		hopper = true
@@ -169,6 +169,8 @@ func _ready() -> void:
 	add_child(warp)
 	social = preload("res://scripts/social/actions.gd").new()
 	add_child(social)
+	cabin=preload("res://scripts/flight/horizon.gd").new()
+	add_child(cabin)
 
 
 func _leave_seat() -> void:
@@ -298,6 +300,10 @@ func _physics_process(delta: float) -> void:
 		rocket.throttle = 0
 		rocket.steering = Vector3.ZERO
 		return
+	if cabin and cabin.walking():
+		rocket.steering=Vector3.ZERO
+		if pilot.mode: pilot.step(self)
+		return
 	if warp.factor == 100 and _axis(KEY_SHIFT, KEY_CTRL) > 0:
 		warp.ask("stop")
 		return
@@ -407,6 +413,7 @@ func relaunch() -> void:
 
 const HOME_RANGE := 1400.0
 var social
+var cabin
 var home_rest := 0.0
 
 

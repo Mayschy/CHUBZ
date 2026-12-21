@@ -33,15 +33,19 @@ func run():
 	var p = f.boarding.player
 	var start: Vector3 = p.global_position
 	print("Floor ",p.is_on_floor()," start ",start)
-	p.forced_jump = true
-	for i in 360:
+	p.forced_move = Vector2.UP
+	var reached := {}
+	for i in 650:
 		await physics_frame
-		if p.position.y>7: p.forced_move = Vector2.UP
-		if i%60==0: print("Rise ",p.global_position-start)
-		if f.boarding.near_hatch():
+		if i%60==0: print("Rise ",p.global_position-start," climbing ",p.climbing," ",reached)
+		var hatch = f.boarding.near_seat()
+		if f.cargo._door_bay(f.cargo.torso(p)): reached["cargo"]=true
+		if hatch.is_empty(): continue
+		reached[hatch.kind]=true
+		if reached.size()==3:
 			f.boarding.board()
-			print("PASS Crew back aboard ", not f.boarding.outside)
+			print("PASS Crew back aboard ", not f.boarding.outside, reached)
 			quit(int(f.boarding.outside))
 			return
-	print("FAIL Could not reach capsule")
+	print("FAIL Could not reach capsule ",reached)
 	quit(1)

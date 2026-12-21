@@ -6,8 +6,10 @@ signal lighting(enabled: bool)
 ## Shop cards and atlas slots share this order. Append new parts and rerun tools/build_order_sheet.gd.
 const SHOP_ORDER := ["capsule","chute","shield","lamp","adapter",
 	"tank","wide","engine","heavy","ring","wide_ring","brace","ejector","fin","wing","ladder","leg","passenger","cargo","booster","fairing",
-	"collar","lounge","taper","titan","quad","titan_ring","aurora"]
+	"collar","lounge","taper","titan","quad","titan_ring","aurora","horizon","shoulder"]
 const CATALOG = {
+	"horizon":preload("res://data/parts/horizon.tres"),
+	"shoulder":preload("res://data/parts/shoulder.tres"),
 	"aurora":preload("res://data/parts/aurora.tres"),
 	"quad":preload("res://data/parts/quad.tres"),
 	"titan":preload("res://data/parts/titan.tres"),
@@ -225,7 +227,7 @@ func integer(value: Variant,low: int,high: int) -> bool:
 func _refit_express(rows: Array) -> void:
 	if not rows.any(func(r): return r.id=="aurora" and is_equal_approx(r.pos.y,9.02)):
 		return
-	var design = JSON.parse_string(FileAccess.get_file_as_string("res://data/kryos_express.json"))
+	var design = JSON.parse_string(FileAccess.get_file_as_string("res://data/kryos_vista.json"))
 	if rows.size()!=design.parts.size(): return
 	var positions := []
 	for i in rows.size():

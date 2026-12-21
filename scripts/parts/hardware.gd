@@ -9,6 +9,7 @@ var legs: Array = []
 static func dress(model: Node3D, row: Dictionary, rows: Array) -> void:
 	if row.id=="ladder":
 		model.add_to_group("chubz_ladder")
+		_ladder_mount(model,row,rows)
 	if row.id in ["lamp","leg"]:
 		cabin_bracket(model,row,rows)
 	if row.id=="cargo":
@@ -90,3 +91,38 @@ func lowest_y() -> float:
 		var foot: Vector3 = leg.frame*(Leg.sole(leg.value)*leg.k)
 		low = minf(low,foot.y)
 	return low
+
+
+static func _ladder_mount(model:Node3D,row:Dictionary,rows:Array) -> void:
+	var axis := RocketPart.orientation(row).x
+	for base in rows:
+		if base.id not in ["aurora","shoulder"]: continue
+		var offset:Vector3 = row.pos-base.pos
+		var h := offset.y
+		var radius := offset.slide(Vector3.UP).length()
+		if base.id=="aurora":
+			# Bottom tank rail includes a drop section for low-gravity landings.
+			if absf(radius-1.635)<.002 and h>.34 and h<.50:
+				var drop := preload("res://assets/models/ladder.glb").instantiate()
+				drop.position.y=-.93
+				model.add_child(drop)
+				drop.add_to_group("chubz_ladder")
+			continue
+		# Stand-offs keep a continuous climbing line above the reducer.
+		var depth := 0.0
+		if absf(radius-1.635)<.002 and absf(h)<.9:
+			depth=.86*(h+.9)/1.8
+		elif absf(radius-.775)<.002 and h>.9 and h<3.85:
+			var aligned := false
+			for lower in rows:
+				if lower.id=="ladder" and (lower.pos-base.pos-axis*1.635).slide(Vector3.UP).length()<.002 and absf(lower.pos.y-base.pos.y)<.9:
+					aligned=true
+					break
+			if not aligned: continue
+			model.position+=model.basis.x*.86
+			model.set_meta("stand_off",true)
+			depth=.86
+		else: continue
+		for side in [-.15,.15]:
+			SetDressing.box(model,Vector3(depth+.1,.055,.05),Vector3(-depth*.5-.05,0,side),Color("#495766"))
+		return

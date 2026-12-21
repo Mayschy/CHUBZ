@@ -2,7 +2,7 @@
 from pathlib import Path
 from math import sin, cos, pi, tau
 from random import Random
-import bpy
+import bpy, sys
 from mathutils import Vector, Matrix
 
 ROOT = Path(__file__).resolve().parents[1] / 'assets'
@@ -198,8 +198,10 @@ def hangar():
     for i in range(-5,6):
         box(amber,(i,15.092,.27),(.63,.09,.19))
 
-hangar()
-hall = finish("hall")
+range_only = "--range-only" in sys.argv
+if not range_only:
+    hangar()
+    hall = finish("hall")
 def spaceport():
     for radius,level,material in [(13,.004,concrete),(8,.006,steel),(6,.008,alloy),(5.85,.01,asphalt),(2,.012,dark)]:
         disk(material,0,0,level,radius,.001)
@@ -265,8 +267,24 @@ def spaceport():
     box(teal,(-48,68,1.2),(32.4,32.4,2.4))
     for x in range(-63,-32,2):
         for z in (6,10,14):
-            box(window,(x,51.8,z),(1.86,.34,3.71))
-            box(window,(-31.9,x+131,z),(.3,1.88,3.71))
+            # Both facades have the same sixteen bays. The east wall spans Y=52..84.
+            y = x+116
+            if abs(x+48)>6:
+                box(steel,(x,51.936,z),(1.91,.132,3.76))
+                box(window,(x,51.856,z),(1.72,.05,3.55))
+                box(alloy,(x,51.809,z),(1.8,.075,.105))
+            box(steel,(-31.94,y,z),(.138,1.91,3.76))
+            box(window,(-31.85,y,z),(.062,1.72,3.55))
+            box(alloy,(-31.8,y,z),(.075,1.8,.105))
+    for z in (4,16):
+        box(teal,(-31.89,68,z),(.27,32,.21))
+        box(teal,(-48,51.87,z),(32,.27,.21))
+    for x in (-54,-42):
+        box(steel,(x,51.6,7.88),(.53,.87,15.76))
+        for z in (2,7,12):
+            box(lamp,(x,51.14,z),(.23,.09,1.48))
+    for x in (-63,-33):
+        disk(signal,x,53,21.46,.17,.35)
     box(steel,(-48,51.42,7.65),(11.3,.52,15.3))
     for i in range(30):
         box(wall,(-48,51.12,i*.5+.25),(10.6,.24,.46))
@@ -283,6 +301,7 @@ def spaceport():
 
 spaceport()
 site = finish("range")
-for obj in hall.objects:
-    obj.location.x += 115
-bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'source'/'site.blend'))
+if not range_only:
+    for obj in hall.objects:
+        obj.location.x += 115
+    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'source'/'site.blend'))

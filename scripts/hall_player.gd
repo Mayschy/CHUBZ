@@ -383,7 +383,8 @@ func _move(delta: float, level: Basis) -> void:
 		var outward := level.transposed()*rail.global_basis.x.normalized()
 		# Keep a comfortable distance from the rungs.
 		var gap: float = rail.to_local(global_position+global_basis.y*.86).x
-		velocity = -d.y*Vector3.UP*CLIMB_SPEED*unit-outward*.6*unit*clampf((gap-.22)*5.0,-1.0,1.0)
+		var grip := .18 if rail.has_meta("stand_off") else .22
+		velocity = -d.y*Vector3.UP*CLIMB_SPEED*unit-outward*.6*unit*clampf((gap-grip)*5.0,-1.0,1.0)
 		slide(level)
 		return
 	if climbing:

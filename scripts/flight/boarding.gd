@@ -118,12 +118,12 @@ func hatches() -> Array:
 	return Seats.hatches(all_bodies())
 
 
-## Hatches the local Chubz may try: only the capsule in Solo, every seat online.
+## Solo may board Horizon directly from outside. Other pods remain multiplayer seats.
 func boardable() -> Array:
 	var list := hatches()
 	if net:
 		return list
-	return list.filter(func(h): return h.kind==Seats.PILOT)
+	return list.filter(func(h): return h.kind==Seats.PILOT or h.body.stack.parts[h.index].id=="horizon")
 
 
 ## The body that carries the local seat (or the last exit hatch), else rocket.
@@ -138,6 +138,7 @@ func seat_body() -> RocketBody:
 ## Why Chubz may or may not leave right now: [state, text]. state is "ok",
 ## "wait" (will open by itself) or "locked".
 func exit_state() -> Array:
+	if get_parent().get("cabin") and get_parent().cabin.walking(): return ["locked","U   Strap in first"]
 	var body := seat_body()
 	if body.broken:
 		return ["locked",""]
@@ -570,7 +571,7 @@ func disembark() -> void:
 func _update_levels() -> void:
 	levels.clear()
 	for hatch in hatches():
-		if hatch.uid==exit_uid or net!=null or hatch.kind==Seats.PILOT:
+		if hatch.uid==exit_uid or net!=null or hatch.kind==Seats.PILOT or hatch.body.stack.parts[hatch.index].id=="horizon":
 			levels[hatch.uid] = maxf(DECK_LOW,hatch.position.y-.48)
 	if levels.is_empty():
 		levels[exit_uid] = maxf(DECK_LOW,capsule.y-.48)
@@ -598,6 +599,11 @@ func place_player() -> void:
 ## F at a hatch. Solo: always the pilot seat, as before. Online: ask the host,
 ## which answers with enter_seat() or refuse().
 func board() -> void:
+	if not net:
+		var near:=near_seat()
+		if not near.is_empty() and near.kind==Seats.PASSENGER:
+			enter_seat(near.uid,near.kind)
+			return
 	if net:
 		var hatch := near_seat()
 		if hatch.is_empty():

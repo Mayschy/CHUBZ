@@ -13,12 +13,13 @@ const MODELS := {
 	"pilot": "res://assets/models/capsule_interior.glb",
 	"passenger": "res://assets/models/passenger_interior.glb",
 	"lounge": "res://assets/models/lounge_interior.glb",
+	"horizon": "res://assets/models/horizon_interior.glb",
 }
 ## Eye point in the part frame (Godot axes: +Z is the hatch / window side).
-const EYES := {"pilot": Vector3(0,.17,-.06), "passenger": Vector3(0,.1,-.12), "lounge": Vector3(0,.126,-.494)}
+const EYES := {"pilot": Vector3(0,.17,-.06), "passenger": Vector3(0,.1,-.12), "horizon":Vector3(0,-.851,-.963), "lounge": Vector3(0,.126,-.494)}
 ## Head lean toward the look direction, so a Chubz can peer out of a porthole.
-const LEAN := {"pilot": .09, "passenger": .2, "lounge": .11}
-const YAW_LIMIT := {"pilot": 1.45, "passenger": 1.95, "lounge": 2.15}
+const LEAN := {"pilot": .09, "passenger": .2, "horizon":.09,"lounge": .11}
+const YAW_LIMIT := {"pilot": 1.45, "passenger": 1.95, "horizon":2.55,"lounge": 2.15}
 const PITCH_LIMIT := Vector2(-.95,.85)
 const FOV := 74.0
 
@@ -70,8 +71,8 @@ func seat() -> Dictionary:
 	var where := Seats.locate(boarding.all_bodies(),boarding.seat_uid)
 	if where.is_empty() or where.body.broken:
 		return {}
-	var vista: bool = where.body.stack.parts[where.index].id=="lounge"
-	return {"kind":"lounge" if vista else boarding.seat,"body":where.body,"index":where.index}
+	var module_id:String=where.body.stack.parts[where.index].id
+	return {"kind":module_id if module_id in ["lounge","horizon"] else boarding.seat,"body":where.body,"index":where.index}
 
 
 func _scene(path: String) -> PackedScene:
@@ -106,8 +107,8 @@ func enable() -> bool:
 	interior.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	body.add_child(interior)
 	interior.reset_physics_interpolation()
-	if kind=="lounge":
-		add_poster(interior)
+	if kind in ["lounge","horizon"]:
+		if kind=="lounge": add_poster(interior)
 		opposite = preload("res://assets/models/pip.glb").instantiate()
 		opposite.name = "Seatmate"
 		Kit.patch(opposite)
@@ -122,6 +123,7 @@ func enable() -> bool:
 		var second: bool = (flight.boarding.seat_uid & RocketStack.OPPOSITE)!=0
 		opposite.position = Vector3(0,-.362,-.533 if second else .533)
 		opposite.rotation.y = 0 if second else PI
+		if kind=="horizon": opposite.position=Vector3(0,-1.34,-1.025 if second else 1.025)
 		# Bring the boots forward over the seat pan, with the heels below the knees.
 		for mesh in opposite.find_children("*","MeshInstance3D",true,false):
 			if String(mesh.name).begins_with("Boot") or String(mesh.name).begins_with("Sole") or String(mesh.name).begins_with("Toe"):
@@ -133,6 +135,12 @@ func enable() -> bool:
 	lamp.light_color = Color("#ffd9a8")
 	lamp.light_energy = .22
 	lamp.omni_range = 1.1
+	if kind=="horizon":
+		lamp.position=Vector3(0,.63,0)
+		lamp.light_energy=.94
+		lamp.omni_range=3.65
+		lamp.light_color=Color("f7faff")
+		lamp.omni_attenuation=.66
 	if kind=="lounge":
 		lamp.position.y = .48
 		lamp.light_energy = .37
@@ -294,6 +302,15 @@ func _place() -> void:
 	var heading := Basis(Vector3.UP,look.x)
 	var eye: Vector3 = EYES[kind]+heading*Vector3(0,0,LEAN[kind]*clampf(absf(look.x)/1.2,0,1))
 	var view := Basis(Vector3.UP,PI+look.x)*Basis(Vector3.RIGHT,look.y)
+	if kind=="horizon" and flight.cabin:
+		_horizon_pose()
+		if flight.cabin.walking():
+			var cabin=flight.cabin
+			var at:Vector3=cabin.views[Session.me()][0]+Vector3.UP*cabin.EYE
+			var dir:Vector2=cabin.direction
+			camera.global_transform=frame*Transform3D(Basis(Vector3.UP,dir.x)*Basis(Vector3.RIGHT,dir.y),at)
+			return
+		if flight.boarding.seat_uid & RocketStack.OPPOSITE: frame=frame.rotated_local(Vector3.UP,PI)
 	if kind=="lounge":
 		var other_uid: int = flight.boarding.seat_uid ^ RocketStack.OPPOSITE
 		opposite.visible = flight.boarding.taken.has(other_uid) and not (flight.net and other_uid in flight.net.eva_crew.values())
@@ -345,3 +362,23 @@ func _seat_pose(peer:int):
 	if seat_prop: seat_prop.visible=not id or id==12
 	for h in seat_hands:
 		Kit.seat_hand(h[0],h[1],id,elapsed,item!=0)
+
+func _horizon_pose():
+	var uid:int=flight.boarding.seat_uid ^ RocketStack.OPPOSITE
+	var peer:int=flight.net.seats.get(uid,0) if flight.net else 0
+	opposite.visible=peer!=0 and not flight.net.eva_crew.has(peer)
+	if not opposite.visible: return
+	var walking:bool=flight.cabin.views.has(peer)
+	var side:=1 if uid & RocketStack.OPPOSITE else -1
+	if walking:
+		var pose:Array=flight.cabin.views[peer]
+		opposite.position=pose[0]
+		opposite.rotation.y=pose[1].x+PI
+	else:
+		opposite.position=Vector3(0,-1.34,side*1.025)
+		opposite.rotation.y=PI if side>0 else 0.
+	for foot in opposite.find_children("*","MeshInstance3D",true,false):
+		if String(foot.name).get_slice(".",0) in ["Boot","Sole","Toe","Tread"]:
+			if not foot.has_meta("seat_z"): foot.set_meta("seat_z",foot.position.z)
+			foot.position.z=foot.get_meta("seat_z")-(.33 if walking and not String(foot.name).begins_with("Tread") else 0.)
+	_seat_pose(peer)

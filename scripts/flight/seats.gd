@@ -61,7 +61,7 @@ static func hatches(bodies: Array) -> Array:
 			continue
 		for i in stack.entries.size():
 			var row: Dictionary = stack.entries[i]
-			if row.id=="capsule" or row.id in [POD_ID,"lounge"]:
+			if row.id=="capsule" or row.id in [POD_ID,"lounge","horizon"]:
 				found[int(row.uid)] = {"body":body,"index":i}
 				entries.append(row)
 	var result := []

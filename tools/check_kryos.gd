@@ -8,6 +8,9 @@ func run():
 	if not w.decode(FileAccess.get_file_as_string("res://data/kryos_express.json")) or not w.valid():
 		quit(1)
 		return
+	if OS.has_environment("TEST_FREIGHT"):
+		for row in w.layout:
+			if row.id=="cargo": row.cargo=["L","S"]
 	root.get_node("Navigation").world_seconds = float(OS.get_environment("KRYOS_EPOCH"))
 	change_scene_to_file("res://scenes/launch.tscn")
 	await scene_changed
