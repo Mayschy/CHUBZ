@@ -175,20 +175,22 @@ func step(delta: float, eva := false, thrust := false) -> void:
 		return
 	held_time = held_time+delta if space else 0.0
 	var lift := 0.0 if eva else player.position.y-ground_height
+	var low_g: bool = not eva and player.lake_world!=null and player.lake_world.icy
+	var ceiling := 12.0 if low_g else CEILING
 	if locked and space and held_time>=IGNITE:
 		# An empty pack only coughs, no push.
 		cough_timer -= delta
 		if cough_timer<=0.0:
 			cough_timer = SPUTTER_EVERY
 			_cough_fx(false)
-	burning = space and not locked and held_time>=IGNITE and fuel>0.0 and lift<CEILING
+	burning = space and not locked and held_time>=IGNITE and fuel>0.0 and lift<ceiling
 	if not burning:
 		return
-	fuel = maxf(0.0,fuel-delta/BURN)
+	fuel = maxf(0.0,fuel-delta/(4.8 if low_g else BURN))
 	# A nearly empty pack stutters: short gaps in the flame and the push.
 	if fuel<LOW and fmod(clock*7.0,1.0)<.12+.35*(1.0-fuel/LOW):
 		choke = .2
-	var fade := clampf((CEILING-lift)/CEILING_FADE,0.0,1.0)
+	var fade := clampf((ceiling-lift)/CEILING_FADE,0.0,1.0)
 	var gravity: float = player.GRAVITY*(1.0 if player.hall_mode else .5)
 	if not eva and player.velocity.y<RISE_MAX:
 		player.velocity.y = minf(player.velocity.y+THRUST*fade*choke*delta,RISE_MAX+gravity*delta)
@@ -334,7 +336,7 @@ func _process(delta: float) -> void:
 	if not local:
 		# Cosmetic estimate of the other player's tank for the gauge needle.
 		sneeze_time = maxf(0.0,sneeze_time-delta)
-		fuel = clampf(fuel-delta/BURN if on else fuel+delta/RECHARGE*.8,0.0,1.0)
+		fuel = clampf(fuel-delta/(4.8 if Terrain.icy else BURN) if on else fuel+delta/RECHARGE*.8,0.0,1.0)
 	var target := 0.0
 	if on:
 		target = .25 if stutter else .62+.08*sin(Time.get_ticks_msec()*.031)

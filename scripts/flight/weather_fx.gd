@@ -141,7 +141,14 @@ func apply(eye: Vector3, dir: Vector3, altitude: float, fresh_light: bool, delta
 	blizzard = w.y
 	var env: Environment = flight.site.environment
 	sand = flight.site.settings.sandstorm_strength(dir)*(1.0-smoothstep(3500,7000,altitude))
-	_local(eye,dir,altitude,env)
+	if flight.world.icy:
+		sand = 0
+		storm = 0
+		mountain = 0
+		rain.emitting = false
+		blizzard = (.055+.04*sin(clock*.17))*(1.0-smoothstep(800,2800,altitude))
+	else:
+		_local(eye,dir,altitude,env)
 	clear_fog = env.fog_light_color
 	var weather := maxf(sand,maxf(storm*.7,blizzard))
 	if weather<=.001:

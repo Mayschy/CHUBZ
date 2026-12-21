@@ -84,6 +84,10 @@ func update_sky() -> void:
 		var lit := smoothstep(horizon-.025,horizon+.025,light.dot(up))
 		var kryos := System.position(System.KRYOS, Navigation.world_seconds)
 		var radius := float(System.KRYOS.get_meta("radius"))
+		flight.site.sky_mat.set_shader_parameter("icy",flight.world.icy)
+		if flight.world.icy:
+			kryos = -kryos
+			radius = Terrain.RADIUS
 		flight.site.sky_mat.set_shader_parameter("kryos",Vector4(kryos.x,kryos.y,kryos.z,radius)/flight.world.radius)
 		flight.site.sky_mat.set_shader_parameter("observer",observer)
 		flight.site.sky_mat.set_shader_parameter("solar",light)
@@ -98,7 +102,13 @@ func update_sky() -> void:
 		sun.light_color = sun.light_color.lerp(Color.WHITE,blend)
 		for i in 2:
 			var fronts := Navigation.sand.fronts
-			flight.site.sky_mat.set_shader_parameter("dust%d"%i,fronts[i] if i<fronts.size() else Vector4.ZERO)
+			flight.site.sky_mat.set_shader_parameter("dust%d"%i,fronts[i] if not flight.world.icy and i<fronts.size() else Vector4.ZERO)
+		if flight.world.icy:
+			flight.site.sky_mat.set_shader_parameter("space",.68+.32*blend)
+			env.ambient_light_energy = .42-.28*blend
+			env.fog_light_color = Color("#99bad6")
+			env.fog_density = .000055*air
+			env.volumetric_fog_density = .000045*air
 		if not weather:
 			weather = preload("res://scripts/flight/weather_fx.gd").new()
 			weather.flight = flight
@@ -106,4 +116,5 @@ func update_sky() -> void:
 			highlands.flight = flight
 			add_child(highlands)
 		weather.apply(origin,up,altitude,true,get_process_delta_time())
+		if flight.world.icy: return
 		highlands.update(origin,Navigation.world_seconds,Navigation.weather_seed,weather.mountain)

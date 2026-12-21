@@ -66,7 +66,7 @@ func run():
 	f._ignite()
 	check(f.stage==stage and f.warp._outside(),"Stage and warp locked")
 	var p = b.player
-	check(p.cargo_hands.size()==2 and p.camera.current,"Hands, EVA camera")
+	check(p.holding_rail and p.camera.current,"Hands, EVA camera")
 	eva.key(b,KEY_E)
 	for i in 60: eva.move(p,1./60.,Vector3.BACK)
 	check(p.jetpack.fuel<1 and eva.drift.z>1,"Jetpack impulse")

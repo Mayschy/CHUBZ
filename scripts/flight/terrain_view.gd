@@ -5,7 +5,7 @@ extends Node3D
 const N := 32                 # cells per level side, must be divisible by 4
 const LEVELS := 11
 const BASE := 6.0             # metres per cell on the finest level
-const R := Terrain.RADIUS
+var R := Terrain.RADIUS
 const REANCHOR := 24000.0
 const HIDE_ABOVE := 24000.0
 const CELL := 96.0            # scatter cell size
@@ -36,7 +36,7 @@ var levels: Array[MeshInstance3D] = []
 var ground := ShaderMaterial.new()
 var water: MeshInstance3D
 var scatter: Dictionary = {}
-var anchor: PackedFloat64Array = PackedFloat64Array([0.0,R,0.0])
+var anchor: PackedFloat64Array = PackedFloat64Array([0.0,Terrain.RADIUS,0.0])
 var frame: Basis = Basis()          # columns: e1, up, e2 of the shown anchor
 var centers: Dictionary = {}             # level -> Vector2i of the shown geometry
 var water_center: Vector2 = Vector2(INF,INF)
@@ -130,9 +130,14 @@ func follow(eye: Vector3) -> void:
 		task = -1
 		_apply(job)
 	_place()
+	if R != world.radius and task<0:
+		R = world.radius
+		centers.clear()
+		anchor = PackedFloat64Array([0.0,R,0.0])
+		water.visible = not world.icy
 	var p := world.planet(eye)
 	var biome := Terrain.main().biome_weights(p[0],p[1],p[2])
-	ground.set_shader_parameter("biome",biome)
+	ground.set_shader_parameter("biome",Vector3(1,0,0) if world.icy else biome)
 	var height := world.altitude(eye)
 	# Blend the coarse outer rings into the baked globe during ascent.
 	visible = height<HIDE_ABOVE
@@ -148,7 +153,7 @@ func follow(eye: Vector3) -> void:
 	var f := frame
 	var uv := _project(p,a,f)
 	var full := centers.is_empty()
-	if uv.length()>REANCHOR:
+	if full or uv.length()>REANCHOR or Vector3(p[0],p[1],p[2]).dot(f.y)<0:
 		# Re-anchor on the sphere directly below the camera.
 		var k := R/sqrt(p[0]*p[0]+p[1]*p[1]+p[2]*p[2])
 		a = PackedFloat64Array([p[0]*k,p[1]*k,p[2]*k])
@@ -179,13 +184,13 @@ func follow(eye: Vector3) -> void:
 	var want_scatter := agl<SCATTER_AGL
 	var cell := Vector2i(floori(uv.x/CELL),floori(uv.y/CELL))
 	var redo_scatter := want_scatter and (full or cell!=scatter_cell or not scatter_on)
-	var redo_water := full or uv.distance_to(water_center)>maxf(120.0,agl*.08)
+	var redo_water := not world.icy and (full or uv.distance_to(water_center)>maxf(120.0,agl*.08))
 	if not want_scatter and scatter_on:
 		scatter_on = false
 		for kind in DECOR:
 			scatter[kind].multimesh.instance_count = 0
 	# v22 flora: grass window, rebuilt every GRASS_CELL of camera travel.
-	var want_grass := agl<GRASS_AGL
+	var want_grass := not world.icy and agl<GRASS_AGL
 	var near := Vector2i(floori(uv.x/GRASS_CELL),floori(uv.y/GRASS_CELL))
 	var redo_grass := want_grass and (full or near!=grass_cell or not grass_on)
 	if not want_grass and grass_on:
@@ -295,7 +300,7 @@ func _level(a: PackedFloat64Array, f: Basis, level: int, wanted: Dictionary, fin
 			n = n.normalized()
 			var steep := clampf(1.0-n.dot(up),0,1)*3.0
 			var w := a[0]+p.x
-			colors[j*(N+1)+i] = shaper.shade(elev[at],steep,w,a[1]+p.y,a[2]+p.z)
+			colors[j*(N+1)+i] = Color("#d4e6f4").lerp(Color("#364454"),smoothstep(.06,.32,steep)) if R<100000 else shaper.shade(elev[at],steep,w,a[1]+p.y,a[2]+p.z)
 			normals[j*(N+1)+i] = n
 			verts[j*(N+1)+i] = p
 	# Stitch: odd vertices on the outer border sit on the parent's straight edge.
@@ -393,7 +398,15 @@ func _scatter(a: PackedFloat64Array, f: Basis, center: Vector2i) -> Dictionary:
 		for ci in range(center.x-SPAN,center.x+SPAN+1):
 			rng.seed = hash(Vector3i(ci,cj,int(a[0])^int(a[2])))
 			look.seed = rng.seed+7919
-			if _locked_cell(a,f,(ci+.5)*CELL,(cj+.5)*CELL,CELL):
+			if R<100000:
+				for i in 12:
+					var s := _surface_point(a,f,(ci+rng.randf())*CELL,(cj+rng.randf())*CELL,0.0)
+					var place := Vector3(s[0]-a[0],s[1]-a[1],s[2]-a[2])
+					var scale_k := .14+pow(rng.randf(),4)*1.95
+					var turn := f*Basis(Vector3.UP,rng.randf()*TAU)
+					var kind := "rock_snow" if i%3 else "ice"
+					_push(buffers[kind],turn.scaled_local(Vector3(1,.62,1.3)*scale_k),place,Color("#c4d6e8"))
+			elif _locked_cell(a,f,(ci+.5)*CELL,(cj+.5)*CELL,CELL):
 				_settled_cell(a,f,ci,cj,rng,look,buffers,legacy)
 			else:
 				_wild_cell(a,f,ci,cj,rng,look,buffers)

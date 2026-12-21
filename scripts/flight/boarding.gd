@@ -143,7 +143,7 @@ func exit_state() -> Array:
 		return ["locked",""]
 	if not launched:
 		return ["ok","EXIT   hold F"]
-	if not body.on_ground and body==rocket and body.altitude()>=60000 and not outside:
+	if not body.on_ground and body==rocket and body.altitude()>=(11000 if rocket.world.icy else 60000) and not outside:
 		if net and net.eva_crew.size() and seat==Seats.PILOT:
 			return ["locked","EVA   R to recall crew"]
 		return eva.status(self)
@@ -304,7 +304,10 @@ func _physics_process(dt: float) -> void:
 		eva.tick(self,dt)
 		return
 	var body := seat_body()
-	var resting: bool = body.on_ground and body.linear_velocity.length()<MAX_EXIT_SPEED and body.angular_velocity.length()<MAX_EXIT_SPIN
+	var replica := body.puppet and body==rocket and net!=null
+	var speed: float = net.main.velocity.length() if replica else body.linear_velocity.length()
+	var spin: float = net.main.spin if replica else body.angular_velocity.length()
+	var resting: bool = body.on_ground and speed<MAX_EXIT_SPEED and spin<MAX_EXIT_SPIN
 	settle = settle+dt if resting else 0.0
 	flash = maxf(0,flash-dt)
 	notice_time = maxf(0,notice_time-dt)

@@ -4,6 +4,7 @@ extends Node
 signal lighting(enabled: bool)
 
 const CATALOG = {
+	"aurora":preload("res://data/parts/aurora.tres"),
 	"quad":preload("res://data/parts/quad.tres"),
 	"titan":preload("res://data/parts/titan.tres"),
 	"taper":preload("res://data/parts/taper.tres"),

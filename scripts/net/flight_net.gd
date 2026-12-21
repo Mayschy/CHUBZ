@@ -796,7 +796,7 @@ func _sync(peer: int) -> void:
 
 func _send_state() -> void:
 	var list := _live()
-	var flags := int(flight.launched) | int(flight.finished) << 1 | int(flight.success) << 2 | int(flight.airborne) << 3
+	var flags := int(flight.launched) | int(flight.finished) << 1 | int(flight.success) << 2 | int(flight.airborne) << 3 | int(flight.world.icy) << 4
 	var ints := PackedInt32Array([flight.stage, flags, flight.landings, list.size()])
 	var floats := PackedFloat32Array([flight.throttle_command, flight.duration, flight.ceiling, flight.peak])
 	var coords := PackedFloat64Array([clock])
@@ -840,6 +840,10 @@ func state(ints: PackedInt32Array, floats: PackedFloat32Array, coords: PackedFlo
 	if not Session.is_client():
 		return
 	states_received += 1
+	if flight.world.icy != bool(ints[1] & 16):
+		history.clear()
+		globals.clear()
+		flight.switch_frame(bool(ints[1] & 16))
 	var t := coords[0]
 	var local := game_clock
 	offset = minf(offset, local - t) if offset != INF else local - t

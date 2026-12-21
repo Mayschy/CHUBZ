@@ -29,7 +29,7 @@ func action() -> String:
 
 
 func diameter(top: bool) -> String:
-	if id in ["titan","quad","titan_ring"] or (id=="taper" and not top):
+	if id in ["titan","quad","aurora","titan_ring"] or (id=="taper" and not top):
 		return "XL"
 	if id in ["wide","heavy","wide_ring","lounge","taper"] or (id in ["adapter","collar"] and not top):
 		return "Large"

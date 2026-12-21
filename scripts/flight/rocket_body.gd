@@ -97,7 +97,7 @@ func configure(design: RocketStack) -> void:
 		var plume := preload("res://scripts/flight/exhaust.gd").new()
 		for node in get_children():
 			if node.get_meta("part_uid",-1) == stack.entries[i].uid:
-				if part.id=="quad":
+				if part.id in ["quad","aurora"]:
 					for x in [-.57,.57]:
 						for z in [-.57,.57]:
 							var jet := plume

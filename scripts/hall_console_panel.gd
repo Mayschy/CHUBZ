@@ -205,6 +205,7 @@ const BUILT_INS := {
 	"Hopper":"res://data/hopper.json",
 	"Hopper XL":"res://data/hopper_xl.json",
 	"Dune Express":"res://data/dune.json",
+	"Kryos Express":"res://data/kryos_express.json",
 	"Volcano Express":"res://data/volcano.json",
 	"Polar Express":"res://data/polar.json",
 }

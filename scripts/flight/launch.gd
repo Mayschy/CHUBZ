@@ -120,6 +120,11 @@ func _ready() -> void:
 		pilot = preload("res://scripts/flight/hop_pilot.gd").new()
 		guided_design = true
 		hopper = true
+	if Workshop.matches_file("res://data/kryos_express.json"):
+		pilot = preload("res://scripts/flight/kryos_pilot.gd").new()
+		guided_design = true
+		hopper = true
+		express = &"kryos"
 	add_child(rocket)
 	rocket.reset_physics_interpolation()
 	ground.track([rocket])
@@ -210,6 +215,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			if not eva_busy() and guided_design and (not finished or hopper):
 				pilot.toggle(self)
 		KEY_X:
+			if pilot.mode=="Kryos orbit": pilot.status = "Land on Kryos"
 			pilot.mode = ""
 			throttle_command = 0
 		KEY_C: orbit_camera = not orbit_camera
@@ -226,6 +232,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if not Session.is_client() and launched and not rocket.broken:
+		_check_soi()
 	var step := world.shift(rocket.position)
 	if not step.is_zero_approx():
 		for node in get_children():
@@ -399,7 +407,7 @@ const HOME_RANGE := 50000.0
 
 
 func can_return_home() -> bool:
-	if Session.is_client() or not is_instance_valid(rocket):
+	if world.icy or Session.is_client() or not is_instance_valid(rocket):
 		return false
 	# Include altitude and undo floating-origin shifts, even when the host is on foot.
 	var pad := world.local(PackedFloat64Array([0.0,world.radius,0.0]))
@@ -435,3 +443,53 @@ func _crash(body: RocketBody) -> void:
 
 func splash(point: Vector3, strength: float, size := 4.0) -> void:
 	splash_fx.splash(point,strength,size)
+
+const System = preload("res://scripts/flight/celestial_system.gd")
+
+func _check_soi() -> void:
+	var r := world.radial(rocket.position)
+	var k := System.position(System.KRYOS,Navigation.world_seconds)
+	if not world.icy and r.distance_to(k)<System.SOI:
+		switch_frame(true)
+	elif world.icy and r.length()>System.SOI+500:
+		switch_frame(false)
+
+
+## A translated, non-rotating frame. Keep the scene near the spacecraft
+## and transform both position and velocity at the same epoch.
+func switch_frame(icy: bool) -> void:
+	if icy==world.icy: return
+	var sign_k := -1.0 if icy else 1.0
+	var offset := sign_k*System.position(System.KRYOS,Navigation.world_seconds)
+	var boost := sign_k*System.velocity(Navigation.world_seconds)
+	var old := world.origin
+	var center := Vector3(old)+Vector3.UP*world.radius+offset
+	ground.reset_frame()
+	world.select_body(icy)
+	Terrain.icy = icy
+	chart.flat = false
+	world.origin = Vector3i((center-Vector3.UP*world.radius).round())
+	var correction := center-Vector3.UP*world.radius-Vector3(world.origin)
+	rocket.position += correction
+	# A frozen replica has no local velocity. Boosting it leaves a permanent
+	# orbital speed in the guest's seat-exit check after landing.
+	if not Session.is_client():
+		rocket.linear_velocity += boost
+		rocket.incoming = rocket.linear_velocity
+	rocket.reset_physics_interpolation()
+	cockpit.poses.clear()
+	for node in site.get_children():
+		if node is Node3D:
+			node.position += Vector3(old-world.origin)
+			node.reset_physics_interpolation()
+	for b in detached:
+		if is_instance_valid(b):
+			b.position += Vector3(old-world.origin)
+			b.freeze = true
+			b.visible = not icy
+	if warp and warp.factor>4 and not Session.is_client(): warp.ask("stop")
+
+
+func _exit_tree() -> void:
+	world.select_body(false)
+	Terrain.icy = false

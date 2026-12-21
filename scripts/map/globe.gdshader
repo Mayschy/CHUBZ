@@ -46,6 +46,7 @@ float gridline(float value, float width) {
 	return 1.0 - smoothstep(0.0, width, d);
 }
 
+uniform bool icy = false;
 void fragment() {
 	vec2 q = (UV * 2.0 - 1.0) * extent;
 	q.y = -q.y;
@@ -84,6 +85,7 @@ void fragment() {
 		vec3 polar = textureGrad(poles, puv, pdx, pdy).rgb;
 		base = mix(base, polar, smoothstep(radians(60.0), radians(66.0), abs(lat)));
 	}
+	if(icy) base=mix(vec3(.07,.105,.15),vec3(.76,.86,.97),smoothstep(.37,.56,fbm(d*7.)+.12*abs(d.z)));
 	float ndl = dot(d, sun);
 	float day = smoothstep(-0.10, 0.28, ndl);
 	vec3 surface = base * (0.86 + 0.22 * max(ndl, 0.0));

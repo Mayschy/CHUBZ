@@ -7,6 +7,14 @@ static var radius: float = SPEC.get_meta("radius")
 static var mu: float = SPEC.get_meta("gravity")*radius*radius
 static var top: float = SPEC.get_meta("air_top")
 # Integer metres, exactly representable across the entire playable sphere.
+static var icy := false
+
+static func select_body(kryos: bool) -> void:
+	icy = kryos
+	radius = 75000.0 if icy else SPEC.get_meta("radius")
+	mu = (1.65 if icy else float(SPEC.get_meta("gravity")))*radius*radius
+	top = 8500.0 if icy else SPEC.get_meta("air_top")
+
 var origin := Vector3i.ZERO
 
 ## Keep absolute coordinates in float64 until the final scene conversion.

@@ -219,6 +219,7 @@ func blocker(target: int = 1) -> String:
 
 func _space_limit(target: int) -> String:
 	var b := flight.rocket
+	if target >= 10 and b.world.icy: return "Kryos proximity: x4 maximum"
 	if target == 100:
 		if b.altitude() < 200000.0:
 			return "x100 requires 200 km altitude"

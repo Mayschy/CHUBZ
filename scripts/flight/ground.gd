@@ -8,7 +8,8 @@ const REACH := 260.0          # AGL below which a body must have ground
 const PREPARE := 480.0        # AGL below which ground is prepared in the background
 const KEEP := 74.0            # start a replacement beyond this offset from the centre
 const COVER := 112.0          # beyond this the old patch no longer covers the body
-const R := Terrain.RADIUS
+var R: float:
+	get: return world.radius
 
 const World = preload("res://scripts/flight/world.gd")
 var world: World
@@ -28,6 +29,17 @@ func _exit_tree() -> void:
 	if task>=0:
 		WorkerThreadPool.wait_for_task_completion(task)
 		task = -1
+
+
+## Never install a completed tile from the previous gravity frame.
+func reset_frame() -> void:
+	if task>=0:
+		WorkerThreadPool.wait_for_task_completion(task)
+		task = -1
+	job = {}
+	for patch in patches:
+		patch.body.queue_free()
+	patches.clear()
 
 
 ## Surface height above the datum below a scene point.
@@ -120,7 +132,7 @@ func _make(at: Vector3, deferred: bool) -> int:
 	var e := Terrain.main().elevation(q[0],q[1],q[2])
 	var center := PackedFloat64Array([q[0]*k*(R+e)/R,q[1]*k*(R+e)/R,q[2]*k*(R+e)/R])
 	var basis := World.tangent(center)
-	var order := {"center":center,"basis":basis}
+	var order := {"radius":R,"center":center,"basis":basis}
 	if deferred:
 		job = order
 		task = WorkerThreadPool.add_task(_heights.bind(order),false,"Chubterra ground")
@@ -147,7 +159,7 @@ static func _heights_now(order: Dictionary, terrain: Terrain) -> PackedFloat32Ar
 			var y := c[1]+b.x.y*u+b.z.y*v
 			var z := c[2]+b.x.z*u+b.z.z*v
 			var e := terrain.elevation(x,y,z)
-			var k := (R+e)/sqrt(x*x+y*y+z*z)
+			var k := (float(order.radius)+e)/sqrt(x*x+y*y+z*z)
 			# Height of the true surface point above the tangent plane at the centre.
 			var h := (x*k-c[0])*b.y.x+(y*k-c[1])*b.y.y+(z*k-c[2])*b.y.z
 			data[j*SIDE+i] = h/SPACING

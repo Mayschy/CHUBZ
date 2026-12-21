@@ -48,6 +48,7 @@ var jetpack: Node3D = null
 # v18 cargo: a carried crate slows the walk and holds both gloves (scripts/cargo/cargo_yard.gd).
 var carry_slow: float = 1.0
 var cargo_hands: Array = []
+var holding_rail := false
 
 
 func _ready() -> void:
@@ -146,7 +147,7 @@ func _process(dt: float) -> void:
 		step = clampf(speed*.35,.25,1.0)
 	phase = fmod(phase+dt*(6+speed*1.12),TAU)
 	var pulling: bool = hall_mode and grip.pulling()
-	var hugging := cargo_hands.size()==2   # v18 cargo
+	var hugging := holding_rail or cargo_hands.size()==2   # v18 cargo
 	var weight := 1-exp(-14*dt)
 	var bounce := absf(sin(phase))*step*.065
 	var joy := float(emotion==3)*absf(sin(mood_time*6))
@@ -174,7 +175,14 @@ func _process(dt: float) -> void:
 		var pose := Basis.from_euler(Vector3(swing,0,side*(.18+joy*1.35)))
 		elbow.visible = false
 		if pulling or hugging:
-			var tip := suit.to_local(cargo_hands[i] if hugging else grip.hand_point(i))
+			var tip: Vector3
+			if holding_rail:
+				# The handhold and suit share a moving parent. Never cache a
+				# world-space grip across network updates or origin shifts.
+				var bar := Vector3.RIGHT*(.154 if i==0 else -.154)
+				tip = (transform*suit.transform).affine_inverse()*bar
+			else:
+				tip = suit.to_local(cargo_hands[i] if hugging else grip.hand_point(i))
 			var reach := tip-arm.position
 			if reach.length()>.55:
 				var joint := arm.position+reach*.37+Vector3(side*.22,-.29,0)
@@ -346,7 +354,7 @@ func _move(delta: float, level: Basis) -> void:
 		if jump:
 			velocity.y = JUMP*unit
 	else:
-		velocity.y = maxf(velocity.y - GRAVITY * unit * delta,-45.0)
+		velocity.y = maxf(velocity.y - GRAVITY * (.17 if lake_world and lake_world.icy else 1.0) * unit * delta,-45.0)
 	slide(level)
 	# Never leave the building: if something goes wrong, go back to the spawn point.
 	if hall_mode and position.y < -3.0:

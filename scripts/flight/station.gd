@@ -168,6 +168,7 @@ func fuel_target(i: int) -> RocketBody:
 
 
 func _physics_process(delta: float) -> void:
+	if flight.world.icy: return
 	_place()
 	clock += delta
 	_local_hold(delta)
@@ -330,6 +331,10 @@ func _celebrate() -> void:
 
 
 func _process(delta: float) -> void:
+	if flight.world.icy:
+		chip.hide()
+		pump_panel.hide()
+		return
 	for s in sites:
 		var elevation := Navigation.solar_dir().dot(s.basis.y)
 		s.node.animate(clock, 1.0-smoothstep(-.1,.22,elevation))

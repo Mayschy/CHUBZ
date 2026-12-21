@@ -1,0 +1,146 @@
+extends RefCounted
+## Powered rendezvous. All translation comes from staged engines and gravity.
+const System = preload("res://scripts/flight/celestial_system.gd")
+var mode := ""
+var status := "Fly to Kryos"
+var returning := false
+var hold_until := 0.0
+var pole := Vector3.FORWARD
+var resume := ""
+
+func toggle(f: FlightSession) -> void:
+	if mode:
+		status = "Resume"
+		f.throttle_command = 0
+		f.rocket.throttle = 0
+		mode = ""
+		return
+	if f.net and f.net.anyone_outside():
+		status = "Board the crew first"
+		return
+	if f.finished and not f.world.icy:
+		status = "Relaunch for a new trip"
+		return
+	if f.stage==0: f._ignite()
+	if f.rocket.on_ground or not f.airborne:
+		returning = f.world.icy
+		mode = "Kryos ascent" if returning else "Launch"
+		f.rocket.freeze = false
+		f.finished = false
+		var aim := -System.position(System.KRYOS,Navigation.world_seconds).normalized() if returning else Vector3.RIGHT
+		pole = f.rocket.up().cross(aim).normalized()
+		if pole.length()<.5: pole = Vector3.BACK
+	else:
+		if f.world.icy and not returning and resume in ["Kryos transfer","Departure window"]:
+			resume = "Capture"
+			pole = f.rocket.up().cross(f.rocket.linear_velocity).normalized()
+		mode = resume if resume else "Launch"
+		if mode=="Kryos orbit": mode = "Ice descent"
+	status = "Resume"
+
+
+func _burn(f: FlightSession, accel: Vector3) -> void:
+	var b := f.rocket
+	var amount := accel.length()
+	var axis := b.basis.y
+	var target := accel.normalized() if amount>.025 else axis
+	var turn := axis.cross(target)
+	if turn.length_squared()<.000001 and axis.dot(target)<0: turn = b.basis.x
+	var rate := minf(1.05,axis.angle_to(target)*4.0)
+	b.angular_velocity = turn.normalized()*rate
+	b.steering = Vector3.ZERO
+	var power := clampf(amount*b.mass/360000.0,0,1)*smoothstep(.88,.999,axis.dot(target))
+	if amount<.025: power = 0
+	f.throttle_command = power
+	b.throttle = power
+
+
+func _track(f: FlightSession, desired: Vector3, tau: float, curve := Vector3.ZERO) -> void:
+	var b := f.rocket
+	_burn(f,(desired-b.linear_velocity)/tau-b.world.gravity(b.position)+curve)
+
+
+func _approach(distance: float, speed: float, brake: float, tau: float) -> float:
+	return signf(distance)*minf(speed,minf(absf(distance)/tau,sqrt(2*brake*absf(distance))))
+
+
+func step(f: FlightSession) -> void:
+	var b := f.rocket
+	var r := b.world.radial(b.position+b.basis*b.center_of_mass)
+	var up := r.normalized()
+	var h := r.length()-b.world.radius
+	var v := b.linear_velocity
+	var side := v.slide(up)
+	var east := pole.cross(up).normalized()
+	var icy := f.world.icy
+	var k := System.position(System.KRYOS,Navigation.world_seconds)
+	var kv := System.velocity(Navigation.world_seconds)
+	var target := (-k.normalized()*1450.0-kv) if returning else (k-r).normalized()*1450.0+kv
+	var speed := sqrt(f.world.mu/r.length())
+	var curve := -up*side.length_squared()/r.length()
+	resume = mode
+	match mode:
+		"Launch":
+			if f.stage==1 and b.fuel<=9550:
+				f._ignite()
+				return
+			if f.stage==1 or h<34000:
+				_burn(f,up*36.0-side*.05)
+			else:
+				mode = "Parking orbit"
+		"Kryos ascent":
+			_track(f,up*175.0,3)
+			if h>5200: mode = "Parking orbit"
+		"Parking orbit":
+			var height := 17500.0 if icy else 108000.0
+			var climb := _approach(height-h,260 if icy else 750,4 if icy else 7,24)
+			var tangent := sqrt(f.world.mu/(f.world.radius+height))
+			_track(f,up*climb+east*tangent,6,curve+east*v.dot(up)*side.length()/r.length())
+			if absf(height-h)<1200 and absf(speed-side.length())<10 and absf(v.dot(up))<5:
+				mode = "Departure window"
+		"Departure window":
+			_burn(f,Vector3.ZERO)
+			if up.dot(target.normalized())>.28 and (east.dot(target)>0 or up.dot(target.normalized())>.8):
+				mode = "Home transfer" if icy else "Kryos transfer"
+		"Kryos transfer","Home transfer":
+			if icy!=returning:
+				mode = "Home approach" if returning else "Capture"
+				pole = up.cross(side).normalized() if side.length()>5 else up.cross(Vector3.RIGHT).normalized()
+				return
+			_track(f,target,7)
+		"Capture":
+			var radial := _approach(92000-r.length(),1450,6,17)
+			_track(f,up*radial+east*sqrt(f.world.mu/92000.0),4,curve+east*v.dot(up)*side.length()/r.length())
+			if absf(h-17000)<120 and absf(v.dot(up))<10:
+				var orbit := preload("res://scripts/flight/orbit.gd").solve(r,v)
+				if orbit.pe>11000 and orbit.get("ap",INF)<23000:
+					mode = "Kryos orbit"
+					hold_until = f.duration+90
+		"Kryos orbit":
+			_burn(f,Vector3.ZERO)
+			if f.duration>=hold_until: mode = "Ice descent"
+		"Home approach":
+			var goal := Vector3.UP
+			var gap := up.angle_to(goal)*r.length()
+			var horizontal := goal.slide(up).normalized()*_approach(gap,1450,6,15)
+			var radial := _approach(407000-r.length(),1450,6,20)
+			_track(f,up*radial+horizontal,5,curve+horizontal*radial/r.length())
+			if gap<200 and absf(h-107000)<1000 and side.length()<25: mode = "Home descent"
+		"Ice descent","Home descent":
+			if not b.gear_down: b.toggle_legs()
+			var agl := f.ground.agl(b.position)+b.stack.hardware.lowest_y()
+			var down := minf(icy_speed(agl,icy),maxf(1.35,agl*.30))
+			var lateral := Vector3.ZERO
+			if not icy:
+				lateral = Vector3.UP.slide(up)*r.length()*.065
+				lateral = lateral.limit_length(22)
+			var tau := clampf(agl*.001,.38,3)
+			_track(f,lateral-up*down,tau,curve)
+			if agl<1.6:
+				_burn(f,Vector3.ZERO)
+				status = "Return to Chubterra" if icy else "Home"
+
+
+func icy_speed(h: float, icy: bool) -> float:
+	var limit := 200.0 if icy else clampf(95+h*.008,95,680)
+	return minf(limit,sqrt(maxf(2,2*(.9 if icy else 3.8)*h)))

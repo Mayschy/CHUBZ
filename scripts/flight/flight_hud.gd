@@ -221,7 +221,19 @@ func refresh(t: FlightSession.Telemetry, delta: float) -> void:
 	if t.warning and t.warning!=t.status: lines.append(t.warning)
 	flight.conditions.text = "\n".join(lines)
 	flight.stage_info.text = "Stage %d / %d    Engines %d\n%s" % [flight.stage,Workshop.stages,t.active_engines,flight.staging.remaining()]
-	if flight.hopper:
+	if flight.express == &"kryos":
+		var system = preload("res://scripts/flight/celestial_system.gd")
+		var k: Vector3 = system.position(system.KRYOS,Navigation.world_seconds)
+		var home := flight.world.icy
+		var distance := t.radial.distance_to(-k if home else k) - (300000.0 if home else 75000.0)
+		var destination := "Chubterra" if home else "Kryos"
+		var hint: String = flight.pilot.status
+		if flight.pilot.mode:
+			hint = flight.pilot.mode+"    X  Cut"
+		if flight.pilot.mode=="Kryos orbit":
+			hint = "Kryos orbit    X  Hold"
+		flight.stage_info.text = "Stage %d / %d    Engines %d\n%s   %.1f km\nG   %s"%[flight.stage,Workshop.stages,t.active_engines,destination,distance*.001,hint]
+	elif flight.hopper:
 		var hop_text: String = flight.pilot.status if flight.pilot.status else "Hop autopilot"
 		flight.stage_info.text += "\nG   "+(("HOP " + flight.pilot.mode.to_upper()) if flight.pilot.mode else hop_text)+"     X   Cut"
 	elif flight.guided_design and (flight.stage==0 or flight.pilot.mode or (flight.stage==2 and t.altitude_asl>t.air_top)): flight.stage_info.text += "\nG   "+(flight.pilot.mode if flight.pilot.mode else "Guidance")+"     X   Cut"

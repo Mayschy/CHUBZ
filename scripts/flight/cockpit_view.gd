@@ -263,7 +263,9 @@ func _physics_process(_delta: float) -> void:
 ## ~1.8 m every 512 m (tools/check_cockpit_jitter.gd). Planet coordinates do
 ## not change at a shift, so a plain lerp of the last two ticks is smooth.
 func _pose() -> Transform3D:
-	if pose_body != body or poses.size() < 2 or not get_tree().physics_interpolation:
+	# FlightNet already interpolates the frozen guest hull. A second,
+	# one-tick-delayed pose puts adjacent tanks inside the guest cabin.
+	if body.get("puppet") or pose_body != body or poses.size() < 2 or not get_tree().physics_interpolation:
 		return body.get_global_transform_interpolated()
 	var w := Engine.get_physics_interpolation_fraction()
 	var a: PackedFloat64Array = poses[0][0]

@@ -306,7 +306,19 @@ static func pad_distance(x: float, y: float, z: float) -> float:
 
 ## Elevation above the datum sphere, in metres, for a planet-centred point.
 ## v0.0.20: station plateaus (Stations.flatten) are levelled on top.
+static var icy := false
+
+## Broad ice plains between folded ridges. Sample the same unit direction
+## for collision tiles and the concentric render meshes.
+static func frost(p: Vector3) -> float:
+	var n := p.normalized()
+	var a := sin(n.x*24+n.z*14)*cos(32*n.y-8*n.x)
+	var b := sin(n.z*91+n.x*47)*sin(n.y*76-n.z*34)
+	var crags := absf(sin(n.z*370+n.y*80)*cos(n.x*210))
+	return 45.0+pow(maxf(0,a+.28*b),2)*(620+48*crags)+4*b
+
 func elevation(x: float, y: float, z: float) -> float:
+	if icy: return frost(Vector3(x,y,z))
 	var e := _raw(x,y,z)
 	# v0.0.22: Stations.flatten() only matters within its BLEND radius; skip the
 	# (comparatively slow) call elsewhere. Same result either way.

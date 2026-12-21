@@ -97,7 +97,7 @@ func refresh() -> void:
 
 func _input(event: InputEvent) -> void:
 	if visible and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_TAB:
-		flat = not flat
+		flat = not flat and not World.icy
 		refresh()
 		get_viewport().set_input_as_handled()
 
@@ -120,7 +120,7 @@ func _gui_input(event: InputEvent) -> void:
 		if event.button_index==MOUSE_BUTTON_LEFT:
 			for i in 2:
 				if tab_rects[i].has_point(event.position):
-					flat = i==1
+					flat = i==1 and not World.icy
 	refresh()
 
 
@@ -263,6 +263,7 @@ func _draw() -> void:
 		var half := scale_px*extent
 		globe.position = center-Vector2(half,half)
 		globe.size = Vector2(half,half)*2
+		shader.set_shader_parameter("icy",World.icy)
 		shader.set_shader_parameter("extent",extent)
 		shader.set_shader_parameter("air_top",World.top/World.radius)
 		shader.set_shader_parameter("inv_view",Basis(view.inverse()))
@@ -295,6 +296,7 @@ func _paint() -> void:
 	_paint_legend(c)
 	_paint_tabs(c)
 	var hint := "DRAG  rotate      WHEEL  zoom      F  follow ship      TAB  globe / ground track      M  close"
+	if World.icy: hint = "DRAG  rotate      WHEEL  zoom      F  follow ship      M  close"
 	if flat: hint = "DRAG  pan      WHEEL  zoom      F  follow ship      TAB  globe / ground track      M  close"
 	var face := SetDressing.font("caps")
 	var w := face.get_string_size(hint,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+48
@@ -414,6 +416,20 @@ func _paint_globe(c: CanvasItem) -> void:
 		c.draw_line(at+Vector2(-7,-7),at+Vector2(7,7),Color(RED,alpha),3,true)
 		c.draw_line(at+Vector2(-7,7),at+Vector2(7,-7),Color(RED,alpha),3,true)
 		_label(c,at+Vector2(16,-10),"IMPACT  "+clock(impact_time),Color(RED,alpha),16)
+	if World.icy:
+		_ship(c,project(r),project(r+b.velocity*10)-project(r),hidden(r))
+		return
+	var system = preload("res://scripts/flight/celestial_system.gd")
+	var satellite: Vector3 = system.position(system.KRYOS,Navigation.world_seconds)
+	var arc := PackedVector2Array()
+	for i in 129:
+		arc.append(project(system.position(system.KRYOS,system.period(system.KRYOS)*i/128.0)))
+	c.draw_polyline(arc,Color(ICE,.36),1.2,true)
+	if not hidden(satellite):
+		var spot_k := project(satellite)
+		var radius_k := maxf(4,scale_px*.25)
+		c.draw_circle(spot_k,radius_k,ICE)
+		_label(c,spot_k+Vector2(radius_k+6,-4),"KRYOS  "+km(satellite.distance_to(r)),ICE,15)
 	# Pad.
 	var pad := Vector3.UP*World.radius
 	_desert(c)
@@ -639,7 +655,7 @@ func _paint_panel(c: CanvasItem) -> void:
 	var head := Rect2(rect.position+Vector2(6,5),Vector2(rect.size.x-12,36))
 	c.draw_style_box(SetDressing.drawn("header"),head)
 	c.draw_rect(Rect2(head.position+Vector2(14,7),Vector2(5,head.size.y-14)),ORANGE)
-	SetDressing.engrave(c,head.position+Vector2(26,25),"CHUBTERRA  ·  MAP",17,Color.WHITE)
+	SetDressing.engrave(c,head.position+Vector2(26,25),("KRYOS  ·  MAP" if World.icy else "CHUBTERRA  ·  MAP"),17,Color.WHITE)
 	var status: String = o.status
 	if not b.launched and b.altitude_agl<50: status = "ON THE PAD"
 	elif b.afloat: status = "SPLASHED DOWN"
@@ -659,7 +675,7 @@ func _paint_panel(c: CanvasItem) -> void:
 		["INCLINATION",("%.1f°"%o.inc if o.has("inc") else "—"),ICE],
 		["ORBIT SPEED","%.0f m/s"%o.circular,ICE],
 		["IMPACT",(clock(impact_time) if impact!=Vector3.ZERO else "—"),RED,
-			("%.0f km from pad"%(World.radius*Vector3.UP.angle_to(impact)*.001) if impact!=Vector3.ZERO else "")],
+			("%.0f km from pad"%(World.radius*Vector3.UP.angle_to(impact)*.001) if impact!=Vector3.ZERO and not World.icy else "")],
 	]
 	var y := box.end.y+12
 	for row in rows:
@@ -697,6 +713,7 @@ func _paint_legend(c: CanvasItem) -> void:
 	SetDressing.engrave(c,head.position+Vector2(26,24),"LEGEND",15,Color.WHITE)
 	var y := rect.position.y+62
 	for it in items:
+		if World.icy and it[0] in ["pad","station","dust"]: continue
 		var at := Vector2(rect.position.x+36,y)
 		match it[0]:
 			"line": c.draw_line(at-Vector2(14,0),at+Vector2(14,0),it[1],3,true)
@@ -720,6 +737,11 @@ func _paint_legend(c: CanvasItem) -> void:
 				c.draw_line(at+Vector2(-6,6),at+Vector2(6,-6),it[1],3)
 		_text(c,at+Vector2(26,6),it[2],SetDressing.TEXT,15)
 		y += 23
+	if World.icy:
+		_text(c,Vector2(rect.position.x+20,y+18),"KRYOS   /   75 km radius",ICE,15)
+		_text(c,Vector2(rect.position.x+20,y+47),"Gravity    1.65 m/s²",ICE,15)
+		_text(c,Vector2(rect.position.x+20,y+76),"Thin air   8.5 km",ICE,15)
+		return
 	# Elevation ramp, sampled from the bake palette.
 	_text(c,Vector2(rect.position.x+20,y+8),"ELEVATION",Color(ICE,.75),12,"caps")
 	var bar := Rect2(rect.position.x+20,y+16,rect.size.x-40,12)
@@ -745,6 +767,7 @@ func _paint_tabs(c: CanvasItem) -> void:
 	var names := ["GLOBE","GROUND TRACK"]
 	var x := size.x*.5+PANEL_W*.35-170
 	for i in 2:
+		if World.icy and i==1: continue
 		var on := flat==(i==1)
 		var rect := Rect2(x+i*172,26,164,40)
 		tab_rects[i] = rect

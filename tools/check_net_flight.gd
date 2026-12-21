@@ -403,10 +403,19 @@ func p95(values: Array) -> float:
 	return sorted[mini(sorted.size()-1, int(sorted.size()*.95))]
 
 
+# Accelerate the two test processes, keeping 20 physics steps/game second.
+func trial_speed(speed: int) -> void:
+	Engine.time_scale = speed
+	Engine.physics_ticks_per_second = 60 if speed==1 else 20*speed
+	Engine.max_physics_steps_per_frame = maxi(8,speed*3)
+
+
 func host_run() -> void:
 	session.nick = "Hosty"
 	var pods := players_wanted-1 if passenger_part() else 0
-	if players_wanted==3 and "--eva" in OS.get_cmdline_user_args():
+	if "--kryos" in OS.get_cmdline_user_args():
+		check(workshop.decode(FileAccess.get_file_as_string("res://data/kryos_express.json")) and workshop.valid(),"Kryos Express valid")
+	elif players_wanted==3 and "--eva" in OS.get_cmdline_user_args():
 		check(workshop.decode(FileAccess.get_file_as_string("res://data/polar.json")) and workshop.valid(),"Polar Express with a shared lounge")
 	elif passenger_part():
 		design(pods)
@@ -465,6 +474,56 @@ func host_run() -> void:
 		await host_leaves(clients, "clients not in flight")
 		return finish()
 	check(f.get("net") != null, "Host flight has FlightSession.net")
+	if "--roundtrip" in OS.get_cmdline_user_args():
+		await seconds(2.0)
+		await ask(a,"tap",[KEY_I])
+		await seconds(.8)
+		var loaded = await ask(a,"cabin_test")
+		check(loaded[0],"Vista enabled before launch "+str(loaded))
+		await ask(a,"trial_speed",[32])
+		trial_speed(32)
+		f.pilot.toggle(f)
+		var visited := false
+		var previous := ""
+		while f.duration<8000 and not f.rocket.broken:
+			await physics_frame
+			if previous!=f.pilot.mode:
+				previous = f.pilot.mode
+				print("MET ",f.duration," ",previous," h ",f.rocket.altitude()," fuel ",f.rocket.fuel)
+				if previous=="Kryos orbit":
+					await seconds(.45)
+					var ref = await ask(a,"reference")
+					check(ref[0] and ref[1]==2 and ref[5]=="Kryos orbit","Guest in Kryos orbit after separation "+str(ref))
+					visited = true
+			if f.finished:
+				trial_speed(1)
+				await ask(a,"trial_speed",[1])
+				await seconds(2.)
+				var ref = await ask(a,"reference")
+				check(f.success and ref[3] and ref[0]==f.world.icy and ref[2]==f.landings,"Shared landing "+str(ref))
+				if not f.world.icy or not f.success: break
+				check(f.boarding.can_exit(),"Crew may disembark on Kryos")
+				var exit_result = await ask(a,"ice_exit")
+				check(exit_result[0],"Guest leaves cabin "+str(exit_result))
+				await seconds(1.3)
+				var outside = await ask(a,"ice_walk")
+				check(f.net.anyone_outside() and outside,"Passenger standing on Kryos")
+				await seconds(5.)
+				var boarded = await ask(a,"ice_seat")
+				check(boarded and not f.net.anyone_outside(),"Passenger back inside Vista")
+				if not boarded or f.net.anyone_outside(): break
+				if exit_result[0]:
+					await ask(a,"tap",[KEY_I])
+					await seconds(.6)
+				f.pilot.toggle(f)
+				await ask(a,"trial_speed",[32])
+				trial_speed(32)
+		trial_speed(1)
+		check(visited and f.success and f.landings==2 and f.can_return_home(),"Round trip to the spaceport")
+		var passenger = await ask(a,"cabin_test")
+		check(passenger[0] and passenger[1]<.005,"Cabin stays aligned during transfer "+str(passenger))
+		await host_leaves(clients,"Kryos")
+		return finish()
 	# v0.0.25: optional suborbital EVA (two processes): out on the way up,
 	# reentry clock on both machines, winch at 30 s, seated at 10 s.
 	if "--eva-sub" in OS.get_cmdline_user_args():
@@ -523,6 +582,12 @@ func host_run() -> void:
 		r.reset_physics_interpolation()
 		await seconds(2.)
 		check(not f.boarding.can_exit(),"Pilot stays inside")
+		await ask(a,"tap",[KEY_I])
+		await seconds(1.)
+		var cabin = await ask(a,"cabin_test")
+		check(cabin[0] and cabin[1]<.005,"Guest interior aligned at orbital speed "+str(cabin))
+		await ask(a,"tap",[KEY_I])
+		await seconds(.45)
 		var reserved := {}
 		for peer in clients:
 			reserved[peer] = f.net.my_seat_of(peer)
@@ -538,7 +603,7 @@ func host_run() -> void:
 		check(f.stage==before,"Stage inhibited")
 		for peer in clients:
 			var outside = await ask(peer,"eva_status")
-			check(outside[0] and outside[1] and outside[2]==clients.size()-1,"Guest gripping, other tethers visible "+str(outside))
+			check(outside[0] and outside[1] and outside[2]==clients.size()-1 and outside[7]<4,"Guest gripping, other tethers visible "+str(outside))
 		await ask_all(clients,"tap",[KEY_E])
 		await seconds(.25)
 		await ask_all(clients,"hold",[KEY_S,1.0])
@@ -954,7 +1019,26 @@ class LateSampler extends Node:
 		tick.call()
 
 
+var cabin_error := 0.0
+var cabin_frames := 0
+var was_inside := false
+
 func sample_rocket() -> void:
+	var scene = flight()
+	if scene and scene.cockpit.active != was_inside:
+		was_inside = scene.cockpit.active
+		print("Cabin ",was_inside," MET ",scene.duration," seat ",scene.boarding.seat_uid," stage ",scene.stage)
+	if scene and scene.cockpit.active and is_instance_valid(scene.cockpit.body):
+		var cam = scene.cockpit
+		var expected: Transform3D = cam.body.get_global_transform_interpolated()*cam.exterior.transform
+		var error: float = cam.interior.global_position.distance_to(expected.origin)
+		if error>.005 and error>cabin_error: print("Cabin delta ",error," stage ",scene.stage," MET ",scene.duration," puppet ",cam.body.puppet)
+		cabin_error = maxf(cabin_error,error)
+		cabin_frames += 1
+		if "--cabin-shots" in OS.get_cmdline_user_args() and cabin_frames in [6,14,24]:
+			var frame = root.get_texture().get_image()
+			frame.resize(960,540)
+			frame.save_png("res://.godot/vista%d.png"%cabin_frames)
 	if sampling:
 		var f = flight()
 		var t := now()
@@ -992,11 +1076,30 @@ func client_command(command: String, args: Array):
 	match command:
 		"layout":
 			return workshop.encode()
+		"cabin_test":
+			var cam = f.cockpit
+			if not cam.active: return [false,INF,cabin_frames]
+			return [cam.active and cabin_frames>5,cabin_error,cabin_frames]
+		"ice_exit":
+			var state_before = f.boarding.exit_state()
+			f.boarding.disembark()
+			return [f.boarding.outside,state_before,f.rocket.linear_velocity.length(),f.net.main.velocity.length()]
+		"ice_walk":
+			if not f.boarding.outside: return false
+			ice_board(f.boarding)
+			return f.boarding.player.is_on_floor()
+		"ice_seat":
+			return not f.boarding.outside and f.boarding.seat=="passenger"
+		"trial_speed":
+			trial_speed(args[0])
+			return true
+		"reference":
+			return [f.world.icy,f.stage,f.landings,f.success,f.rocket.altitude(),f.pilot.mode]
 		"eva_status":
 			var lines := 0
 			for avatar in f.net.avatars.avatars.values():
 				if avatar.has("rail") and avatar.frame.visible and avatar.cable.visible: lines += 1
-			return [f.boarding.eva.active,f.boarding.eva.held,lines,f.boarding.seat_uid,f.boarding.label.text,f.boarding.eva.winding,f.boarding.eva.status(f.boarding)]
+			return [f.boarding.eva.active,f.boarding.eva.held,lines,f.boarding.seat_uid,f.boarding.label.text,f.boarding.eva.winding,f.boarding.eva.status(f.boarding),f.boarding.player.arms[0].basis.y.length() if f.boarding.eva.active else 0.0]
 		"fstate":
 			return fstate()
 		"tap":
@@ -1039,3 +1142,15 @@ func client_command(command: String, args: Array):
 
 func _board_async(f, kind: String) -> void:
 	board_note = await board_at(f, kind)
+
+
+func ice_board(b) -> void:
+	var p = b.player
+	p.forced_jump = true
+	for i in 245:
+		await physics_frame
+		if not b.outside: return
+		if p.position.y>5: p.forced_move = Vector2.UP
+		if b.near_hatch():
+			b.board()
+			return

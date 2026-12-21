@@ -72,10 +72,10 @@ static func reentry_time(b) -> float:
 	var orbit := Orbit.solve(p,v)
 	if orbit.energy<0 and orbit.pe>=r.world.top:
 		return INF
-	var floor_r: float = Terrain.RADIUS+r.world.top
+	var floor_r: float = World.radius+r.world.top
 	if p.length()<=floor_r:
 		return 0.0
-	var mu: float = float(World.SPEC.get_meta("gravity"))*Terrain.RADIUS*Terrain.RADIUS
+	var mu: float = World.mu
 	var t := 0.0
 	var dt := .5
 	for i in 4000:
@@ -98,8 +98,8 @@ static func clock(seconds: float) -> String:
 static func unsafe(b, starting := true) -> String:
 	var r: RocketBody = b.rocket
 	var f = b.get_parent()
-	if not b.launched or r.broken or r.on_ground or (starting and r.altitude()<80000):
-		return "80 km required"
+	if not b.launched or r.broken or r.on_ground or (starting and r.altitude()<(11000 if World.icy else 80000)):
+		return "11 km required" if World.icy else "80 km required"
 	if Engine.time_scale!=1.0:
 		return "set time to 1x"
 	if r.delivered_thrust>0 or r.throttle>0 or f.throttle_command>0 or f.pilot.mode:
@@ -187,8 +187,8 @@ func near(p) -> bool:
 	return p.position.distance_to(REST)<.85
 
 
-static func hands(p, bar: Node3D) -> void:
-	p.cargo_hands = [bar.to_global(Vector3.RIGHT*.154),bar.to_global(Vector3.LEFT*.154)]
+static func hands(p, _bar: Node3D) -> void:
+	p.holding_rail = true
 
 
 func grip(p) -> void:
@@ -213,7 +213,7 @@ func key(b, code: int) -> void:
 		KEY_E:
 			if held:
 				held = false
-				p.cargo_hands = []
+				p.holding_rail = false
 			elif near(p): grip(p)
 		KEY_R:
 			if not held: winding = true

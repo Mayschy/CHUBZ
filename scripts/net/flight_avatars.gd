@@ -64,6 +64,7 @@ func clear_eva(peer: int) -> void:
 		if is_instance_valid(a.rail): a.rail.queue_free()
 		a.erase("rail")
 		a.history.clear()
+		a.body.holding_rail = false
 		a.body.cargo_hands = []
 		a.frame.hide()
 
@@ -158,12 +159,14 @@ func _process(delta: float) -> void:
 		if a.has("rail") and is_instance_valid(a.rail):
 			var rail: Node3D = a.rail
 			var pose := rail.get_global_transform_interpolated()
-			a.frame.global_transform = pose*Transform3D(Basis.IDENTITY,Vector3(planet[0],planet[1],planet[2]))
+			var relative := EVA.REST if a.grip else Vector3(planet[0],planet[1],planet[2])
+			a.frame.global_transform = pose*Transform3D(Basis.IDENTITY,relative)
 			EVA.Hardware.connect_line(a.cable,pose*EVA.EXIT,a.frame.global_position+pose.basis*EVA.BELT)
 			chubz.cargo_hands = [pose*Vector3.RIGHT*.154,pose*Vector3.LEFT*.154] if a.grip else []
+			chubz.holding_rail = false
 		else:
 			a.frame.global_transform = Transform3D(World.tangent(planet),pos)
-		chubz.rotation = Vector3(0,lerp_angle(s[2],e[2],w),0)
+		chubz.rotation = Vector3(0,0.0 if a.get("grip",false) and a.has("rail") else lerp_angle(s[2],e[2],w),0)
 		chubz.look_x = lerpf(s[3],e[3],w)
 		chubz.head.rotation.x = chubz.look_x
 		# The slope of the current pair is in sender seconds. Render delta can

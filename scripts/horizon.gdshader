@@ -8,6 +8,7 @@ uniform vec4 dust0;
 uniform vec4 dust1;
 uniform sampler2D weather : repeat_enable, filter_linear_mipmap;
 uniform sampler2D planet_map : source_color, repeat_enable, filter_linear_mipmap;
+uniform bool icy = false;
 uniform bool map_ready = false;
 
 uniform float space = 0.;
@@ -136,6 +137,7 @@ vec3 frozen_world(vec3 d, vec3 sky_rgb, float visibility) {
 	float wind = terrain(p*vec3(.28,.28,1.8)+peaks*.23);
 	ice = mix(ice,vec3(.73,.82,.9),.48*smoothstep(.53,.75,wind));
 	vec3 face = ice*(.024+1.18*max(light,0.));
+	if(icy) face = globe(n,max(light,0.));
 	float edge = exp(-abs(1.-r2)*13.)*smoothstep(-.24,.5,light);
 	return mix(sky_rgb,face,visibility*(1.-smoothstep(.976,1.014,r2)))+vec3(.12,.34,.57)*edge*visibility;
 }
@@ -168,6 +170,11 @@ void sky() {
 			float light = max(dot(n,solar),0.);
 			float rim = pow(1.-clamp(-dot(n,d),0.,1.),3.);
 			vec3 surface = mix(globe(n,light),vec3(.23,.48,.78)*(.04+light),rim);
+			if(icy){
+				float ridges = terrain(n*.42)+.38*terrain(n*1.6)+.19*terrain(n*5.);
+				surface = mix(vec3(.085,.12,.17),vec3(.76,.87,.96),smoothstep(.66,.84,ridges+.16*abs(n.z)))*(.06+light);
+				surface += vec3(.12,.22,.35)*rim;
+			}
 			result = mix(surface,horizon,exp(-space*15.)*rim);
 		} else if (b<0.){
 			float day = max(dot(normalize(observer-d*b),solar),0.);

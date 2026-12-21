@@ -8,9 +8,11 @@ const World = preload("res://scripts/flight/world.gd")
 static var SCALE_HEIGHT: float = World.SPEC.get_meta("scale_height")
 
 static func air(h: float) -> float:
+	if World.icy: return .036*exp(-maxf(h,0)/1800.0)*(1.0-smoothstep(6500,8500,h))
 	return SEA_LEVEL_DENSITY*exp(-maxf(0,h)/SCALE_HEIGHT)*(1-smoothstep(World.top*.75,World.top,h))
 
 static func layer(h: float) -> String:
+	if World.icy: return "Kryos sky" if h<World.top else "Kryos orbit"
 	var edges: PackedFloat64Array = World.SPEC.get_meta("layers")
 	var names := ["Troposphere","Stratosphere","Upper Atmosphere"]
 	for i in edges.size():

@@ -504,6 +504,7 @@ func music_zone_of(scene: Node, dt: float) -> String:
 	var c: PackedFloat64Array = world.planet(spot)
 	var dir := Vector3(c[0],c[1],c[2]).normalized()
 	var height: float = world.altitude(spot)
+	if world.icy: return "space" if height>world.top else "winter"
 	if height < STORM_LOW:
 		var desert := desert_zone(dir,get_node("/root/Navigation"))
 		if desert != "":
