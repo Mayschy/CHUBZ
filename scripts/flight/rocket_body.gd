@@ -22,6 +22,7 @@ const SPIN_IMPACT_SHARE := .5
 const SETTLE_TILT := deg_to_rad(18.0)
 const SETTLE_RATE := 3.2
 var world := preload("res://scripts/flight/world.gd").new()
+var previous_half_step := 0.0
 var residual: Vector3 = Vector3.ZERO
 var proper_g: float = 0.0
 
@@ -156,7 +157,12 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if _water(state):
 		return
 	# Compensated kick before Jolt drifts the local position.
-	var dv := world.gravity(state.transform.origin)*state.step+residual
+	# Jolt reports the previous step at a warp transition. Centre the
+	# gravity kick by advancing half a long step on entry and undoing it
+	# on exit. The two corrections cancel at constant warp.
+	var half_step := state.step*.5 if state.step > .1 and altitude() > 70000.0 else 0.0
+	var dv := world.gravity(state.transform.origin)*(state.step+half_step-previous_half_step)+residual
+	previous_half_step = half_step
 	var initial := state.linear_velocity
 	state.linear_velocity = initial+dv
 	residual = dv-(state.linear_velocity-initial)

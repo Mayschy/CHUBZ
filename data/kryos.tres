@@ -1,0 +1,8 @@
+[gd_resource type="Resource" format=3]
+
+[resource]
+resource_name = "Kryos"
+metadata/radius = 75000.0
+metadata/orbit_radius = 1800000.0
+metadata/inclination = 12.0
+metadata/phase = 48.0

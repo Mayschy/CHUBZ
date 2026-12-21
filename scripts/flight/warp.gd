@@ -1,5 +1,5 @@
 extends Node
-## v22: time warp in flight, x1 -> x2 -> x4 (FlightSession adds this node as "Warp").
+## v22: time warp in flight, x1 -> x2 -> x4 -> x10 -> x100 (FlightSession adds this node as "Warp").
 ##
 ## Keys (inside the rocket only):  .  propose the next step   ,  back to x1 now
 ##                                  Y / N  agree / decline a proposal (online)
@@ -8,17 +8,13 @@ extends Node
 ## crew portraits when agreeing; all yes -> warp, any N or the timeout -> off.
 ## Any player's , drops to x1 at once, no vote.
 ##
-## Warp = Engine.time_scale N AND N x the physics ticks: the physics step stays
-## 1/60 s of game time (Jolt, the autopilots, every test keep their step), the
-## world just runs N ticks per 1/60 s of real time. Every machine sets the same
-## (a guest's copy of the rocket and its timers follow the host's clock).
-##
+## Keep 60 Hz game physics through x4. Space warp caps cost at 240 real ticks/s.
 ## The host (or Solo) stops the warp for everybody, with the reason on the HUD:
 ## below STOP_AGL while descending, the parachute opening, staging, somebody
 ## outside, the vehicle lost, touchdown. Leaving the flight resets x1 (_exit_tree,
 ## Navigation.go).
 
-const STEPS := [1, 2, 4]
+const STEPS := [1, 2, 4, 10, 100]
 const VOTE_SECONDS := 10.0
 const STOP_AGL := 2000.0
 const NOTE_SECONDS := 4.0
@@ -46,8 +42,8 @@ var plate_text: Label
 ## Engine settings of warp `n` (1 = normal). Static: Navigation resets with it.
 static func engine(n: int) -> void:
 	Engine.time_scale = float(n)
-	Engine.physics_ticks_per_second = BASE_TICKS * n
-	Engine.max_physics_steps_per_frame = BASE_STEPS * n
+	Engine.physics_ticks_per_second = BASE_TICKS * mini(n,4)
+	Engine.max_physics_steps_per_frame = BASE_STEPS * mini(n,4)
 
 
 func _ready() -> void:
@@ -139,12 +135,12 @@ func _ask(peer: int, kind: String) -> void:
 				_say("Warp is at its top, ×%d" % factor)
 				_share()
 				return
-			var why := blocker()
+			var to: int = STEPS[STEPS.find(factor)+1]
+			var why := blocker(to)
 			if why != "":
 				_say("No warp: %s" % why)
 				_share()
 				return
-			var to: int = factor * 2
 			if not Session.online():
 				_switch(to, "")
 				return
@@ -170,6 +166,10 @@ func _tally() -> void:
 			return
 	var to: int = proposal.to
 	proposal = {}
+	var why := blocker(to)
+	if why != "":
+		_say("Warp vote cancelled: %s" % why)
+		return
 	_switch(to, "")
 
 
@@ -200,7 +200,7 @@ func _outside() -> bool:
 
 
 ## Why the warp may not go up now, or "".
-func blocker() -> String:
+func blocker(target: int = 1) -> String:
 	var b: RocketBody = flight.rocket
 	if b.broken:
 		return "the vehicle is lost"
@@ -214,6 +214,22 @@ func blocker() -> String:
 		return "parachute out"
 	if flight.ground.agl(b.position) < STOP_AGL and b.linear_velocity.dot(b.up()) < 0.0:
 		return "below 2 km"
+	return _space_limit(target)
+
+
+func _space_limit(target: int) -> String:
+	var b := flight.rocket
+	if target == 100:
+		if b.altitude() < 200000.0:
+			return "x100 requires 200 km altitude"
+		if flight.throttle_command > 0 or b.throttle > 0 or b.delivered_thrust > 0:
+			return "cut engines for x100 (X)"
+		for i in b.engines:
+			var row: Dictionary = b.stack.entries[i]
+			if b.stack.parts[i].solid and row.get("active",false) and row.remaining > 0:
+				return "booster burning"
+	elif target == 10 and b.altitude() < 70000.0:
+		return "x10 requires 70 km altitude"
 	return ""
 
 
@@ -232,14 +248,14 @@ func stop_reason() -> String:
 		return "parachute opening"
 	if flight.ground.agl(b.position) < STOP_AGL and b.linear_velocity.dot(b.up()) < 0.0:
 		return "below 2 km"
-	return ""
+	return _space_limit(factor)
 
 
 func _physics_process(_delta: float) -> void:
 	if not host() or not is_instance_valid(flight.rocket):
 		return
 	if not proposal.is_empty():
-		var why := blocker()
+		var why := blocker(proposal.to)
 		if why != "":
 			proposal = {}
 			_say("Warp vote cancelled: %s" % why)

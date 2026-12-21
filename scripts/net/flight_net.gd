@@ -687,14 +687,14 @@ func _physics_process(delta: float) -> void:
 			trace.append([clock, where])
 			if trace.size() > 4000:
 				trace.pop_front()
-		state_timer += delta
+		state_timer += delta / maxf(1.0, Engine.time_scale)
 		if state_timer >= 1.0 / STATE_HZ:
 			state_timer = fmod(state_timer, 1.0 / STATE_HZ)
 			_send_state()
 	else:
 		game_clock += delta
 		_client_tick(delta)
-		input_timer += delta
+		input_timer += delta / maxf(1.0, Engine.time_scale)
 		if input_timer >= 1.0 / INPUT_HZ:
 			input_timer = fmod(input_timer, 1.0 / INPUT_HZ)
 			if local_pilot():

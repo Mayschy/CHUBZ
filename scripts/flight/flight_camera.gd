@@ -1,6 +1,7 @@
 extends Node
 ## FlightCamera coordinates framing, mouse orbit and the camera-dependent sky.
 
+const System = preload("res://scripts/flight/celestial_system.gd")
 var flight: FlightSession
 var highlands := preload("res://scripts/flight/highlands.gd").new()
 var work_light: OmniLight3D
@@ -81,6 +82,9 @@ func update_sky() -> void:
 		work_light.visible = work_light.light_energy>.01 and not flight.rocket.broken
 		var horizon := -sqrt(maxf(0,1-1/maxf(1,observer.length_squared())))
 		var lit := smoothstep(horizon-.025,horizon+.025,light.dot(up))
+		var kryos := System.position(System.KRYOS, Navigation.world_seconds)
+		var radius := float(System.KRYOS.get_meta("radius"))
+		flight.site.sky_mat.set_shader_parameter("kryos",Vector4(kryos.x,kryos.y,kryos.z,radius)/flight.world.radius)
 		flight.site.sky_mat.set_shader_parameter("observer",observer)
 		flight.site.sky_mat.set_shader_parameter("solar",light)
 		flight.site.sky_mat.set_shader_parameter("space",blend)

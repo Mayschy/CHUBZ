@@ -72,7 +72,7 @@ var net: Node = null
 var cargo: Node = null
 ## v20 station: ground stations, fuel pump, contract progress (scripts/flight/station.gd).
 var station: Node = null
-## v22 warp: x2 / x4 time warp with a crew vote online (scripts/flight/warp.gd).
+## v28 warp: up to x100 time warp with a crew vote online (scripts/flight/warp.gd).
 var warp: Node = null
 var angles: Vector2 = Vector2(.51,.21)
 var aim: Vector2 = Vector2(.51,.21)
@@ -275,6 +275,9 @@ func _physics_process(delta: float) -> void:
 			rocket.throttle = 0
 			rocket.steering = Vector3.ZERO
 			return
+		if warp.factor == 100 and command.throttle > 0:
+			warp.ask("stop")
+			return
 		throttle_command = clampf(throttle_command + delta * command.throttle, 0.0, 1.0)
 		rocket.throttle = throttle_command
 		rocket.steering = command.steering
@@ -284,6 +287,9 @@ func _physics_process(delta: float) -> void:
 	if boarding.outside:
 		rocket.throttle = 0
 		rocket.steering = Vector3.ZERO
+		return
+	if warp.factor == 100 and _axis(KEY_SHIFT, KEY_CTRL) > 0:
+		warp.ask("stop")
 		return
 	throttle_command = clampf(throttle_command + delta * _axis(KEY_SHIFT, KEY_CTRL), 0.0, 1.0)
 	rocket.throttle = throttle_command
@@ -344,6 +350,8 @@ func _manual_stage() -> void:
 
 
 func _ignite() -> void:
+	if warp and warp.factor == 100:
+		warp.ask("stop")
 	staging.ignite()
 
 

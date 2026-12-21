@@ -72,6 +72,11 @@ func climb(n: int, ticks: int) -> float:
 
 
 func run() -> void:
+	var system = preload("res://scripts/flight/celestial_system.gd")
+	var body = system.KRYOS
+	var initial: Vector3 = system.position(body,0)
+	var period: float = system.period(body)
+	check(initial.distance_to(system.position(body,period))<1 and initial.distance_to(-system.position(body,period*.5))<1 and absf(initial.length()-1800000)<1,"Kryos orbital radius and period")
 	var w = root.get_node("Workshop")
 	check(w.decode(FileAccess.get_file_as_string("res://data/hopper.json")), "Hopper design loads")
 	await pad()
@@ -98,7 +103,7 @@ func run() -> void:
 	check(steps.all(func(s): return absf(s - 1.0 / 60.0) < 1e-6), "Physics step stays 1/60 s (%s)" % str(steps))
 	check(f.warp.badge.visible and f.warp.badge.text.contains("4"), "HUD shows %s" % f.warp.badge.text)
 	press(KEY_PERIOD)
-	check(warp.factor == 4, "No step past x4 (%s)" % warp.reason)
+	check(warp.factor == 4, "No step past x4 below 70 km (%s)" % warp.reason)
 	press(KEY_COMMA)
 	check(warp.factor == 1 and Engine.time_scale == 1.0 and Engine.physics_ticks_per_second == 60, ", : back to x1 at once")
 	# ---- automatic stops
@@ -163,6 +168,39 @@ func run() -> void:
 	await scene_changed
 	await frames(2)
 	check(before and Engine.time_scale == 1.0 and Engine.physics_ticks_per_second == 60, "Leaving the flight resets x1")
+	await pad()
+	f.launched = true
+	f.rocket.on_ground = false
+	f.rocket.freeze = false
+	f.rocket.position = Vector3.UP*205000.0
+	var speed := sqrt(9.81*300000.0*300000.0/505000.0)
+	f.rocket.linear_velocity = Vector3.RIGHT*speed
+	await frames(5)
+	for i in 3: press(KEY_PERIOD)
+	check(f.warp.factor == 10, "x10 in space")
+	f.throttle_command = 1
+	press(KEY_PERIOD)
+	check(f.warp.factor == 10, "x100 refused with throttle")
+	f.throttle_command = 0
+	press(KEY_PERIOD)
+	check(f.warp.factor == 100 and Engine.physics_ticks_per_second == 240, "x100 coast with capped ticks")
+	var elapsed: Array = await measure(180)
+	var drift := absf(f.rocket.altitude()-205000.0)
+	check(absf(elapsed[0]-300)<2 and drift<40 and absf(f.rocket.linear_velocity.length()-speed)<.5 and f.world.radial(f.rocket.position).x>300000, "300s coast, altitude drift %.1f m, time %.1f" % [drift,elapsed[0]])
+	var peak_error := drift
+	for i in 1260:
+		await process_frame
+		peak_error = maxf(peak_error,absf(f.rocket.altitude()-205000.0))
+	check(peak_error<50 and f.warp.factor==100, "Full x100 revolution, max sampled drift %.2f m" % peak_error)
+	f.throttle_command = .1
+	await frames(2)
+	check(f.warp.factor == 1, "Throttle cancels x100")
+	f.throttle_command = 0
+	await frames(3)
+	for i in 4: press(KEY_PERIOD)
+	f.rocket.position -= f.rocket.up()*10000
+	await frames(3)
+	check(f.warp.factor == 1 and f.warp.reason.contains("200 km"), "Descending through 200 km stops x100")
 	# ---- the hop autopilot: the same climb at x1 and x4 (same 1/60 s steps)
 	var plain: float = await climb(1, 1800)
 	var fast: float = await climb(4, 1800)

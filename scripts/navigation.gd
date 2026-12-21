@@ -85,7 +85,7 @@ func _physics_process(delta: float) -> void:
 	world_seconds += delta
 	sand.sample(weather_seed,world_seconds)
 	if Session.is_host() and Session.players.size()>1:
-		_broadcast_in -= delta
+		_broadcast_in -= delta / maxf(1.0, Engine.time_scale)
 		if _broadcast_in <= 0:
 			_broadcast_in = .5
 			for peer in Session.players:
