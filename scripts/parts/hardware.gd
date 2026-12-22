@@ -10,7 +10,7 @@ static func dress(model: Node3D, row: Dictionary, rows: Array) -> void:
 	if row.id=="ladder":
 		model.add_to_group("chubz_ladder")
 		_ladder_mount(model,row,rows)
-	if row.id in ["lamp","leg","solar","drogue"]:
+	if row.id in ["lamp","leg","solar","sunbook","drogue"]:
 		cabin_bracket(model,row,rows)
 	if row.id=="cargo":
 		# v18 cargo: doors, tractor beams and the crates in both cells.

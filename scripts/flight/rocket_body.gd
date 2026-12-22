@@ -99,6 +99,7 @@ func configure(design: RocketStack) -> void:
 		for panel in bus.panels:
 			if node.get_meta("part_uid",-1)==panel.uid:
 				var wing=preload("res://scripts/flight/solar_wing.gd").new()
+				wing.large=panel.id=="sunbook"
 				node.add_child(wing)
 				wings.append(wing)
 	for i in stack.parts.size():

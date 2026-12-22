@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="RocketPart" format=3]
+
+[ext_resource type="Script" path="res://scripts/parts/rocket_part.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/models/sunbook.glb" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = &"sunbook"
+title = "S-12 Sunfold"
+model = ExtResource("2")
+height = 1.74
+radius = 0.23
+dry_mass = 42.0

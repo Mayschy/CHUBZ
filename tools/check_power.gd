@@ -12,10 +12,21 @@ func run():
 	var w=root.get_node("Workshop")
 	w.decode(FileAccess.get_file_as_string("res://data/kryos_32.json"))
 	check(w.valid() and w.matches_file("res://data/kryos_express.json"),"Horizon design upgraded")
+	w.decode(FileAccess.get_file_as_string("res://data/kryos_33.json"))
+	check(w.valid() and w.matches_file("res://data/kryos_express.json"),"S-6 Express upgraded")
 	var b:=RocketBody.new()
 	b.configure(w.flight_stack())
 	root.add_child(b)
 	b.freeze=true
+	check(b.wings.size()==2 and b.wings[0].leaves.size()==5,"Five leaves per wing")
+	var mixed=preload("res://scripts/flight/power_bus.gd").new()
+	mixed.configure([{"id":"solar"},{"id":"sunbook"}])
+	check(mixed.rated_kw==1740,"Mixed solar arrays")
+	var wing=b.wings[0]
+	wing.fold(1.)
+	check(is_equal_approx(wing.leaves[4].position.x-wing.leaves[0].position.x,4*1.18),"Horizontal span")
+	wing.fold(0.)
+	check(wing.leaves[4].position.x<.23,"Fits folded cassette")
 	var engine:Dictionary
 	for row in b.stack.entries:
 		if row.id=="aurora":
@@ -36,7 +47,7 @@ func run():
 	b.bus.advance(b,1.)
 	check(b.bus.extension>0 and b.bus.extension<1 and b.bus.generation==0,"Deploying")
 	b.bus.advance(b,3.)
-	check(b.bus.generation==1080 and b.bus.charge>0,"Sunlight")
+	check(b.bus.generation==2400 and b.bus.charge>0,"Sunlight")
 	var stored:float=b.bus.charge
 	b.position=-sun*400000.-Vector3.UP*300000.
 	b.bus.advance(b,10.)

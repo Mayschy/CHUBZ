@@ -2,6 +2,8 @@ extends RefCounted
 ## Energy in kWh. At full command one Aurora draws 1 kWh/s.
 const CAPACITY := 410.0
 const ARRAY_KW := 540.0
+const SUNFOLD_KW := 1200.0
+var rated_kw:=0.0
 var batteries:Array[Dictionary]=[]
 var panels:Array[Dictionary]=[]
 var plasma := false
@@ -19,7 +21,9 @@ func configure(rows:Array):
 				batteries.append(row)
 				capacity+=CAPACITY
 				charge+=row.get("energy",CAPACITY)
-			"solar": panels.append(row)
+			"solar","sunbook":
+				panels.append(row)
+				rated_kw+=SUNFOLD_KW if row.id=="sunbook" else ARRAY_KW
 			"aurora": plasma=true
 
 func toggle():
@@ -34,7 +38,7 @@ func advance(body,dt:float):
 	var sun:Vector3=Engine.get_main_loop().root.get_node("Navigation").solar_dir()
 	var r:Vector3=body.world.radial(body.position)
 	if r.dot(sun)<0 and r.cross(sun).length()<body.world.radius: return
-	generation=ARRAY_KW*panels.size()
+	generation=rated_kw
 	charge=minf(capacity,charge+generation*dt/3600.)
 
 func supply(request:float,dt:float) -> void:

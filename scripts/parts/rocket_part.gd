@@ -52,7 +52,7 @@ static func align(fixed: Dictionary, moving: Dictionary, desired: Vector3) -> Ve
 
 func sockets(entry: Dictionary) -> Array:
 	var result := []
-	var radial := id in ["solar","drogue","lamp","fin","wing","brace","ejector","ladder","leg"]
+	var radial := id in ["solar","sunbook","drogue","lamp","fin","wing","brace","ejector","ladder","leg"]
 	if not radial:
 		# Plain cylindrical couplings are reversible. The adapter swaps diameters.
 		var reversed: bool = entry.get("flipped",false) and id in ["titan","taper","collar","wide","tank","adapter","shield","ring","wide_ring","titan_ring","capsule","passenger","lounge","horizon","shoulder","battery","cargo"]
@@ -72,7 +72,7 @@ func sockets(entry: Dictionary) -> Array:
 			result.back().span = height*.5-.045
 	if radial:
 		var fitting := "rung" if id=="ladder" else "foot"
-		if id in ["solar","drogue","lamp","leg"]: fitting = "utility"
+		if id in ["solar","sunbook","drogue","lamp","leg"]: fitting = "utility"
 		result.append(port(entry,"inner",Vector3.LEFT,radius,fitting,"Rail",["mount"]))
 		if id in ["brace","ejector"]:
 			result.append(port(entry,"outer",Vector3.RIGHT,radius,"clamp","Rail",["mount"]))

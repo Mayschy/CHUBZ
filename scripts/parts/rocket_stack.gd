@@ -110,7 +110,9 @@ func center_y(fuel: float) -> float:
 func assemble(parent: Node3D, collidable: bool) -> void:
 	for index in parts.size():
 		var part := parts[index]
-		var model := part.model.instantiate() as Node3D
+		# The flight body adds the five moving leaves to the empty cradle.
+		var scene:PackedScene=preload("res://assets/models/sunframe.glb") if collidable and part.id=="sunbook" else part.model
+		var model := scene.instantiate() as Node3D
 		model.position = positions[index]
 		if not entries.is_empty():
 			model.set_meta("part_uid",entries[index].uid)

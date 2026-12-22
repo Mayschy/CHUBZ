@@ -4,8 +4,8 @@ extends Node
 signal notice_requested(text: String, tint: Color)
 signal selection_requested(index: int)
 
-const RADIAL := ["solar","drogue","lamp","fin","wing","brace","ejector","ladder","leg"]
-const THICKNESS := {"solar":.45,"drogue":.4,"ladder":.38,"leg":.40,"lamp":.216,"fin":.184,"wing":.184,"brace":.246,"ejector":.246}
+const RADIAL := ["solar","sunbook","drogue","lamp","fin","wing","brace","ejector","ladder","leg"]
+const THICKNESS := {"sunbook":1.24,"solar":.45,"drogue":.4,"ladder":.38,"leg":.40,"lamp":.216,"fin":.184,"wing":.184,"brace":.246,"ejector":.246}
 var hall: HallSession
 
 var joint: PinJoint3D
