@@ -11,6 +11,12 @@ var last_seed := -1
 var active := -1
 var vents := Node3D.new()
 var sources: Array = []
+var fire: OmniLight3D            # lake light on rockets and rock, with the vents
+var halo: MeshInstance3D
+var embers: GPUParticles3D
+
+
+const LAKE := 14.0                # metres of lava over the crater's lowest point
 
 
 static func surface(d: Vector3) -> PackedFloat64Array:
@@ -91,7 +97,16 @@ func _plume(large: bool) -> GPUParticles3D:
 	motion.scale_curve = Kit.curve([[0,.19],[.6,.8],[1,1]])
 	motion.scale_max = 1.5
 	var tint := Color(.29,.24,.22,.52) if large else Color(.95,.93,.87,.53)
-	motion.color_ramp = Kit.ramp(PackedColorArray([tint,tint,Color(tint,0)]))
+	if large:
+		# Lit by the lake at the foot, then ash, thinning into the wind.
+		motion.color_ramp = Kit.ramp(PackedColorArray([Color(1.6,.42,.10,.75),Color(.42,.25,.19,.62),tint,Color(.36,.32,.31,0)]),PackedFloat32Array([0,.10,.42,1]))
+		motion.angle_max = 360
+		motion.angular_velocity_min = -9
+		motion.angular_velocity_max = 9
+		motion.damping_min = 5
+		motion.damping_max = 9
+	else:
+		motion.color_ramp = Kit.ramp(PackedColorArray([tint,tint,Color(tint,0)]))
 	smoke.process_material = motion
 	var puff := QuadMesh.new()
 	puff.size = Vector2.ONE*(325 if large else 22)
@@ -100,11 +115,49 @@ func _plume(large: bool) -> GPUParticles3D:
 	return smoke
 
 
+## Glow over the lake, its light, and sparks thrown up by it.
+func _fire() -> void:
+	fire = OmniLight3D.new()
+	fire.light_color = Color("#ff6a1f")
+	fire.omni_range = 1300
+	fire.omni_attenuation = .9
+	fire.light_specular = 0
+	vents.add_child(fire)
+	halo = MeshInstance3D.new()
+	halo.mesh = QuadMesh.new()
+	halo.mesh.size = Vector2(2000,1100)
+	var paint := Kit.sprite(Kit.soft(),true)
+	paint.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	paint.proximity_fade_enabled = true
+	paint.proximity_fade_distance = 350
+	halo.material_override = paint
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	vents.add_child(halo)
+	var motion := ParticleProcessMaterial.new()
+	motion.direction = Vector3.UP
+	motion.spread = 24
+	motion.gravity = Vector3(3,-9.8,0)
+	motion.initial_velocity_min = 45
+	motion.initial_velocity_max = 100
+	motion.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	motion.emission_box_extents = Vector3(90,1,90)
+	motion.scale_min = .4
+	motion.color_ramp = Kit.ramp(PackedColorArray([Color(4,2.2,.6),Color(3,.7,.08),Color(1,.08,0,0)]))
+	embers = Kit.emitter(110,9.0,motion,Kit.sprite(Kit.soft(),true),Vector2.ONE*7)
+	embers.local_coords = true
+	embers.visibility_aabb = AABB(Vector3(-500,-60,-500),Vector3(1000,700,1000))
+	embers.emitting = true
+	vents.add_child(embers)
+
+
 func _switch(index: int) -> void:
 	active = index
 	for child in vents.get_children():
 		child.queue_free()
 	sources.clear()
+	fire = null
+	halo = null
+	embers = null
 	if index<0:
 		flight.relief.ground.set_shader_parameter("vent",Vector3(0,-1000000,0))
 		return
@@ -117,6 +170,12 @@ func _switch(index: int) -> void:
 		var emitter := _plume(i==0)
 		vents.add_child(emitter)
 		sources.append([point,World.tangent(point),emitter])
+	_fire()
+	var mat: ShaderMaterial = flight.relief.ground
+	mat.set_shader_parameter("east",v[3])
+	mat.set_shader_parameter("north",v[4])
+	mat.set_shader_parameter("vent_reach",v[2])
+	mat.set_shader_parameter("vent_level",Terrain.main().elevation_v(v[0])+LAKE)
 
 
 func update(eye: Vector3, seconds: float, world_seed: int, fog: float) -> void:
@@ -138,7 +197,7 @@ func update(eye: Vector3, seconds: float, world_seed: int, fog: float) -> void:
 	lamp.light_energy = 12 if on else .15
 	var list := Terrain.main().volcanoes
 	var nearest := -1
-	var closest := 25000.0
+	var closest := 34000.0
 	for i in list.size():
 		var range_m := world.radial(eye).distance_to(list[i][0]*Terrain.RADIUS)
 		if range_m<closest:
@@ -153,10 +212,19 @@ func update(eye: Vector3, seconds: float, world_seed: int, fog: float) -> void:
 	var point: PackedFloat64Array = sources[0][0]
 	var mat: ShaderMaterial = flight.relief.ground
 	mat.set_shader_parameter("vent",Vector3(point[0]-origin[0],point[1]-origin[1],point[2]-origin[2]))
-	mat.set_shader_parameter("east",list[active][3])
-	mat.set_shader_parameter("north",list[active][4])
 	mat.set_shader_parameter("pulse",heat)
+	var lake := world.local(point)
+	var upward: Vector3 = sources[0][1].y
+	var dusk: float = lerpf(.16,1.0,flight.site.darkness)
+	var flicker := .92+.08*sin(seconds*2.3)*sin(seconds*1.1+2.0)
+	fire.position = lake+upward*170
+	fire.light_energy = (7.0+16.0*heat)*dusk*flicker
+	halo.position = lake+upward*200
+	# The veil belongs to the view from outside; inside it would be a white-out.
+	halo.material_override.albedo_color = Color(1,.27,.045,(.17+.30*heat)*dusk*flicker*smoothstep(350,1500,eye.distance_to(lake))*(1.0-fog*.8))
+	embers.transform = Transform3D(sources[0][1],lake+upward*LAKE)
+	embers.amount_ratio = .28+.72*heat
 	for i in sources.size():
 		var plume: GPUParticles3D = sources[i][2]
 		plume.transform = Transform3D(sources[i][1],world.local(sources[i][0]))
-		plume.amount_ratio = .035+.965*heat if i==0 else .22+.78*activity(seconds+i*24,active)
+		plume.amount_ratio = .16+.84*heat if i==0 else .22+.78*activity(seconds+i*24,active)

@@ -272,10 +272,16 @@ func _draw() -> void:
 			shader.set_shader_parameter("albedo",tex)
 			shader.set_shader_parameter("poles",GlobeBake.poles)
 			shader.set_shader_parameter("cap",GlobeBake.CAP)
+			var sheets := GlobeBake.extras()
+			if sheets.size()>2 and sheets[2]:
+				shader.set_shader_parameter("cloud_map",sheets[2])
+				shader.set_shader_parameter("has_clouds",true)
+				shader.set_shader_parameter("kryos_map",sheets[4])
+				shader.set_shader_parameter("has_kryos",sheets[4]!=null)
 		if is_instance_valid(sun_light):
 			sun = sun_light.global_basis.z.normalized()
 		shader.set_shader_parameter("sun",sun)
-		shader.set_shader_parameter("cloud_amount",.42*(1-smoothstep(1.4,3.5,scale_px/(size.y*.29))))
+		shader.set_shader_parameter("cloud_amount",.85*(1-smoothstep(1.4,3.5,scale_px/(size.y*.29))))
 
 
 func _paint() -> void:

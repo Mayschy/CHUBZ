@@ -50,38 +50,57 @@ func hand(at:Vector2,angle:float,k:float,thumb:=false):
 
 func head(at:Vector2,id:int,k:float):
 	draw_set_transform(at,0,Vector2.ONE*k)
-	dot(0,0,32,INK)
-	stroke(-31,5,31,5,12,INK)
-	stroke(-31,5,31,5,7,AMBER)
-	dot(0,0,29,WHITE)
-	dot(0,1,26,LENS)
-	dot(0,3,23,Color("f7ad32"))
-	dot(0,1,22,Color("ffda63"))
-	arc_at(0,1,25,3.8,4.76,3,Color("bdffff"))
-	stroke(-14,27,14,27,7,INK)
-	stroke(-14,27,14,27,3,TEAL)
+	# Dome, jelly, two aerials and the orange collar, as on the model.
 	for side in [-1,1]:
-		var x:int=side*9
-		dot(side*15,6,3,Color("f38555"))
-		if id in [1,9]:
-			arc_at(x,1,4,PI+.2,TAU-.2,3,INK)
-		else: dot(x,0,3,INK)
-		if id in [2,3,4,8,9]:
-			var tilt:=3 if id==4 else -3
-			stroke(x-side*4,-8+tilt,x+side*4,-8-tilt,2.4,INK)
+		stroke(side*31,8,side*34,-24,3,INK)
+		dot(side*34,-26,7,INK)
+		dot(side*34,-26,5,WHITE)
+		dot(side*34,-26,2.4,AMBER)
+	dot(0,0,32,INK)
+	dot(0,0,29.5,Color("cdeef5"))
+	dot(0,0,28,LENS)
+	dot(0,4,23,Color("f2891c"))
+	dot(0,2,22.5,Color("ffc02e"))
+	draw_rect(Rect2(-30,20,60,14),INK)
+	stroke(-28,24,28,24,12,INK)
+	stroke(-28,24,28,24,7,Color("ee6a2b"))
+	arc_at(0,0,25,3.7,4.5,3,Color("e9ffff"))
+	var tilted:=id in [2,4,8,9]
+	for side in [-1,1]:
+		var x:int=side*11
+		dot(side*16,8,3.6,Color("ff5fb8"))
+		if id==1:
+			stroke(x+side*4,-4,x-side*3,0,3,INK)
+			stroke(x-side*3,0,x+side*4,4,3,INK)
+		elif id in [3,5,7,11,Kit.DANCE]:
+			arc_at(x,3,5,PI+.15,TAU-.15,3,INK)
+		else:
+			dot(x,1,4,INK)
+			dot(x-1.2,-.6,1.3,WHITE)
+		if tilted:
+			var tilt:int=3 if id==4 else -3
+			stroke(x-side*4,-8+tilt,x+side*4,-8-tilt,2.6,INK)
 	if id in [2,8,9]:
-		arc_at(0,17,8,3.76,5.67,3,INK)
-		if id==2: dot(11,7,3,Color("54bfff"))
-	elif id==1:
-		dot(0,9,7,INK)
-		stroke(-3,6,3,6,3,WHITE)
-		stroke(-2,13,2,13,3,Color("ff8375"))
-	elif id==4: stroke(-5,11,5,11,3,INK)
-	else: arc_at(0,4,9,.54,PI-.54,3,INK)
-	if id==3:
+		arc_at(0,15,5,3.76,5.67,3,INK)
+		if id==2: dot(12,8,3.2,Color("54bfff"))
+	elif id in [1,3,Kit.DANCE]:
+		dot(0,9,6,INK)
+		dot(0,12,3,Color("ff6b76"))
+		stroke(-3.6,5.6,3.6,5.6,2.6,WHITE)
+	elif id in [4,10]:
+		stroke(-4,11,4,11,6,INK)
+		stroke(-3,11,3,11,3,WHITE)
+	else: arc_at(0,5,5,.5,PI-.5,2.6,INK)
+	if id in [3,Kit.DANCE]:
 		for x in [-1,1]:
-			stroke(32*x,-29,32*x,-17,3,AMBER)
-			stroke(26*x,-23,38*x,-23,3,AMBER)
+			stroke(43*x,-15,43*x,-3,3,AMBER)
+			stroke(37*x,-9,49*x,-9,3,AMBER)
+	if id==Kit.DANCE:
+		for x in [-1,1]:
+			var y:int=6*x
+			stroke(41*x,20+y,41*x,6+y,3,TEAL)
+			stroke(41*x,6+y,48*x,9+y,3,TEAL)
+			dot(39*x,20+y,4,TEAL)
 	draw_set_transform(Vector2.ZERO)
 	match id:
 		5,6,7,8,9:
@@ -142,12 +161,12 @@ func radial(mid:Vector2,hover:int,mouse:Vector2,seated:bool):
 		draw_colored_polygon(points,Color("0c777cc9") if lit else Color("071e2cac"))
 		draw_arc(mid,radius,theta-half,theta+half,24,accent if lit else Color("d5ffff6a"),5 if lit else 1.6,true)
 		var pos:Vector2=mid+d*(208+growth*5 if lit else 206)
-		head(pos-Vector2(0,9),i+1,1.05 if lit else .85)
+		head(pos-Vector2(0,9),Kit.move_id(i),1.05 if lit else .85)
 		text_at(pos+Vector2(0,34),Kit.MOVES[i] if i!=9 or not seated else "On foot",16,WHITE if lit else Color("ddedf4"))
 	draw_circle(mid,118,Color("041b29d5"))
 	draw_arc(mid,119,0,TAU,100,Color("9ceee488"),1.8,true)
 	if hover>=0:
-		head(mid-Vector2(0,42),hover+1,1.13)
+		head(mid-Vector2(0,42),Kit.move_id(hover),1.13)
 		text_at(mid+Vector2(0,22),Kit.MOVES[hover],24)
 		text_at(mid+Vector2(0,55),"RELEASE B" if active else "ON FOOT",14,TEAL if active else AMBER,true)
 	else:

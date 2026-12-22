@@ -687,6 +687,11 @@ func host_station() -> void:
 	var landed := await until(func(): return f.rocket.on_ground and f.boarding.can_exit(), 20)
 	check(landed and f.station.site_at(f.rocket.global_position) == 0, "Rocket landed on the Kettle Flats plateau")
 	await seconds(1.5)
+	# A contract starts with an empty bay (workshop.flight_stack): load the manifest here.
+	var loaded = bay_of(f.cargo)
+	Cargo.set_slot(loaded.row, 0, "L")
+	Cargo.set_slot(loaded.row, 1, "S")
+	f.cargo._mass_changed(loaded)
 	# Alfa refuels: hold E at the pump.
 	var b: RocketBody = f.rocket
 	b.fuel = b.liquid_capacity() * .2
@@ -702,7 +707,7 @@ func host_station() -> void:
 	await seconds(1.5)
 	r = await ask(a, "station")
 	check(r is Dictionary and r.pumping and r.fill > .25 and r.fill < 1.0 and r.bar, "Alfa sees the fuel flowing (%s)" % str(r.get("pump") if r is Dictionary else r))
-	check(f.station.pump_text.text.contains("Alfa is refuelling"), "Host sees who is refuelling (%s)" % f.station.pump_text.text)
+	check(f.station.pump_text.text.contains("REFUELLING"), "Host sees who is refuelling (%s)" % f.station.pump_text.text)
 	var full := await until(func(): return b.liquid_fuel() >= b.liquid_capacity() - .01, 9)
 	check(full, "Host rocket tanks full after Alfa's refuel (%.0f / %.0f kg)" % [b.liquid_fuel(), b.liquid_capacity()])
 	await seconds(3.0)
@@ -1322,7 +1327,7 @@ func host_warp() -> void:
 	host_warp_key(f, KEY_PERIOD)
 	await seconds(.5)
 	var v = await ask(a, "warp")
-	check(f.warp.factor == 1 and f.warp.proposal.is_empty() and f.warp.reason.contains("everybody inside") and v is Dictionary and v.factor == 1 and v.note.contains("everybody inside"),
+	check(f.warp.factor == 1 and f.warp.proposal.is_empty() and f.warp.reason.contains("everybody seated first") and v is Dictionary and v.factor == 1 and v.note.contains("everybody seated first"),
 		"Alfa left on the pad: no warp, both read why (%s / %s)" % [f.warp.reason, str(v.get("note") if v is Dictionary else v)])
 	# ---- a fresh pad, both seated, G
 	var old_id: int = f.get_instance_id()

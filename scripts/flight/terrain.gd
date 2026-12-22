@@ -59,6 +59,10 @@ var wind2: Vector3
 var volcanoes: Array = []  # [direction, height m, radius m, east, north]
 var legacy_dirs := PackedVector3Array()
 var station_dirs := PackedVector3Array()
+## Left behind by shade() for the soil shader: cover of snow, sand and basalt, and how much
+## of the ground is mesa rock (desert) or volcanic cone (highland).
+var cover := Vector3.ZERO
+var feature := 0.0
 
 
 ## Shared instance for the main thread. Worker threads build their own.
@@ -508,6 +512,8 @@ func elevation_v(p: Vector3) -> float:
 ## v0.0.22: richer palettes and one per biome; within Terrain.LOCK the v0.0.21
 ## colours are kept exactly (blended out over the next 6 km).
 func shade(e: float, steep: float, x: float, y: float, z: float) -> Color:
+	cover = Vector3.ZERO
+	feature = 0.0
 	var r := sqrt(x*x+y*y+z*z)
 	var dx := x/r
 	var dy := y/r
@@ -540,6 +546,7 @@ func shade(e: float, steep: float, x: float, y: float, z: float) -> Color:
 		c = c.lerp(_shade_desert(e,steep,g,p,dx*RADIUS,dy*RADIUS,dz*RADIUS),sand)
 	if high>0.0:
 		c = c.lerp(_shade_alpine(e,steep,g,p,dx*RADIUS,dy*RADIUS,dz*RADIUS),high)
+	cover = Vector3(snow*(1.0-sand)*(1.0-high),sand*(1.0-high),high)
 	if dx*CRATER_DIR.x+dy*CRATER_DIR.y+dz*CRATER_DIR.z > .999999:
 		var q := Vector3(dx,dy,dz).distance_to(CRATER_DIR)*RADIUS/CRATER_RADIUS
 		c = c.lerp(Color("#392827"),(1.0-smoothstep(.29,.92,q+.16*g))*.92)
@@ -658,7 +665,8 @@ func _shade_desert(e: float, steep: float, g: float, p: float, x: float, y: floa
 	var band := sin(e*.115+g*1.3)*.5+.5
 	var band2 := sin(e*.043+1.7)*.5+.5
 	var strata := Color("#b6603b").lerp(Color("#e2c193"),band*band).lerp(Color("#8e4a31"),band2*.45)
-	c = c.lerp(strata,smoothstep(.16,.36,steep)*smoothstep(.1,.16,m))
+	feature = smoothstep(.1,.16,m)
+	c = c.lerp(strata,smoothstep(.16,.36,steep)*feature)
 	# Wet sand on the few coasts.
 	return Color("#c9b384").lerp(c,smoothstep(SEA+1.0,SEA+6.0,e))
 
@@ -678,6 +686,7 @@ func _shade_alpine(e: float, steep: float, g: float, p: float, x: float, y: floa
 		var r := sqrt(x*x+y*y+z*z)
 		var near := (x*d.x+y*d.y+z*d.z)/r
 		burn = maxf(burn,smoothstep(cos(float(v[2])*1.3/RADIUS),cos(float(v[2])*.5/RADIUS),near))
+	feature = burn
 	var scoria := Color("#704838").lerp(Color("#857a70"),smoothstep(-.6,.8,p)*.7)
 	c = c.lerp(scoria,burn*smoothstep(700,1000,e)*.85)
 	var rock := Color("#45434a").lerp(Color("#5a5452"),.5+.5*g)

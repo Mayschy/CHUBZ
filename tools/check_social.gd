@@ -22,15 +22,23 @@ func run():
 	var s=h.social
 	await process_frame
 	check(s.props.size()==6,"Six tools")
-	for i in 11:
+	for i in 12:
 		key(KEY_B)
 		var mouse:=InputEventMouseMotion.new()
-		mouse.relative=Vector2.from_angle(-PI/2+i*TAU/11)*180.
+		mouse.relative=Vector2.from_angle(-PI/2+i*TAU/12)*180.
 		root.push_input(mouse)
 		check(s.hover==i,"Wheel sector "+str(i))
 		key(KEY_B,false)
-		if i<9: check(h.player.action==i+1,"Gesture "+str(i))
+		if i<9 or i==11: check(h.player.action==s.Kit.move_id(i),"Gesture "+str(i))
 		for j in 23: await process_frame
+	for j in 60: await process_frame
+	check(h.player.action==s.Kit.DANCE and h.player.buddy_cam==1. and h.player.camera.cull_mask==0xFFFFF,"Dance goes on, seen from the front")
+	check(h.player.camera.global_position.distance_to(h.player.global_position)>1.2,"Dance camera pulled back")
+	h.player.forced_move=Vector2(0,-1)
+	for j in 40: await process_frame
+	h.player.forced_move=Vector2.ZERO
+	for j in 40: await process_frame
+	check(h.player.action==0 and h.player.camera.position.length()<.05 and h.player.camera.cull_mask!=0xFFFFF,"A step ends the dance and restores the eyes")
 	h.player.position=s.TABLE+Vector3(-1,0,1)
 	key(KEY_6)
 	key(KEY_Y)
@@ -67,5 +75,8 @@ func run():
 		if i<9: check(f.portrait.action==i+1,"Seated action "+str(i))
 		else: check(f.portrait.action!=i+1,"No partner or standing")
 		for j in 25: await process_frame
+	f.social.request("move",f.social.Kit.DANCE)
+	for j in 200: await process_frame
+	check(f.portrait.action==f.social.Kit.DANCE,"Pilot dances in the seat")
 	print("Failures: ",failures)
 	quit(int(failures>0))

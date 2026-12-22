@@ -4,7 +4,11 @@ shader_type canvas_item;
 
 uniform sampler2D albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D poles : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D cloud_map : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool has_albedo = false;
+uniform bool has_clouds = false;
+uniform sampler2D kryos_map : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool has_kryos = false;
 uniform float cap = 0.56;             // colatitude radius of each polar cap sheet
 uniform mat3 inv_view = mat3(1.0);   // view space -> planet frame
 uniform vec3 sun = vec3(0.0, 0.8, 0.6);
@@ -85,16 +89,27 @@ void fragment() {
 		vec3 polar = textureGrad(poles, puv, pdx, pdy).rgb;
 		base = mix(base, polar, smoothstep(radians(60.0), radians(66.0), abs(lat)));
 	}
-	if(icy) base=mix(vec3(.07,.105,.15),vec3(.76,.86,.97),smoothstep(.37,.56,fbm(d*7.)+.12*abs(d.z)));
+	if (icy && has_kryos) {
+		vec4 s = textureGrad(kryos_map, uv, dx, dy);
+		base = mix(mix(vec3(.07, .10, .15), vec3(.36, .48, .60), smoothstep(.05, .5, s.b)), vec3(.80, .89, .96), smoothstep(.45, .92, s.b));
+		base = mix(base, vec3(.05, .28, .45), clamp((s.a - .25) / .75, 0.0, 1.0) * .8);
+		vec3 e = normalize(vec3(d.y + 1e-5, -d.x, 0.0));
+		base *= clamp(1.0 + dot(e * (s.r - .5) + cross(d, e) * (s.g - .5), sun) * -2.2, .45, 1.35);
+	} else if(icy) base=mix(vec3(.07,.105,.15),vec3(.76,.86,.97),smoothstep(.37,.56,fbm(d*7.)+.12*abs(d.z)));
 	float ndl = dot(d, sun);
 	float day = smoothstep(-0.10, 0.28, ndl);
 	vec3 surface = base * (0.86 + 0.22 * max(ndl, 0.0));
-	// Clouds: zonal bands that drift slowly eastward.
-	float spin = TIME * 0.004;
-	vec3 c = vec3(d.x * cos(spin) - d.y * sin(spin), d.x * sin(spin) + d.y * cos(spin), d.z * 2.0);
-	vec3 warp = vec3(fbm(c * 2.0 + 3.0), fbm(c * 2.0 + 11.0), fbm(c * 2.0 + 19.0));
-	float cloud = smoothstep(0.52, 0.74, fbm(c * 4.5 + warp * 2.6)) * cloud_amount;
-	surface = mix(surface, vec3(0.97, 0.98, 1.0), cloud);
+	// Clouds: the sheet of the flight view, drifting slowly eastward, over their own shadow.
+	float cloud = 0.0;
+	if (has_clouds && !icy && cloud_amount > 0.0) {
+		vec2 drift = vec2(TIME * 0.00064, 0.0);
+		vec2 toward = vec2(-0.006, -0.008);
+		float raw = textureGrad(cloud_map, uv - drift, dx, dy).r;
+		float under = textureGrad(cloud_map, uv - drift + toward, dx, dy).r;
+		cloud = smoothstep(0.05, 0.60, raw) * cloud_amount;
+		surface *= 1.0 - 0.42 * smoothstep(0.08, 0.6, under) * cloud_amount;
+		surface = mix(surface, mix(vec3(0.78, 0.84, 0.93), vec3(0.99), clamp(0.6 + (raw - under) * 1.5, 0.0, 1.0)), cloud);
+	}
 	// Night side stays readable: dim and cool, never black.
 	vec3 night = surface * vec3(0.26, 0.31, 0.45);
 	vec3 shade = mix(night, surface, day);

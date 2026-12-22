@@ -62,7 +62,7 @@ func run() -> void:
 	flight.throttle_command = .5
 	await ticks(5)
 	check(absf(body.delivered_thrust-42700)<1,"Throttle times limiter")
-	flight._return_to_hangar()
+	root.get_node("Navigation").open("res://scenes/hall.tscn")   # v0.0.31 refuses a ride home in flight
 	await scene_changed
 	workshop.decode(old)
 	workshop.stages = 2

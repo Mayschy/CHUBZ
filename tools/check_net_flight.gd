@@ -919,7 +919,7 @@ func host_run() -> void:
 			skip("Client pilot lift-off", "Alfa did not become pilot")
 
 	# ---- 6. no crew pod: spectators
-	nav.go(nav.HALL)
+	nav.open(nav.HALL)   # v0.0.31: go() refuses a ride home in flight
 	await until(func(): return hall() != null and hall().net != null, 10)
 	design(0)
 	if hall():

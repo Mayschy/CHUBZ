@@ -17,6 +17,13 @@ const LOGO := "res://assets/brand/logo.png"
 const LOGO_WIDTH := 420.0
 
 
+const Chubz := preload("res://scripts/chubz/chubz.gd")
+const SHOW := [["IDLE",5,3.5],["JOY",3,3.5],["IDLE",0,6.0],["EXCITED",0,3.0],["LAUGH",1,3.0],["IDLE",0,5.0],["AWE",0,3.0],["JOY",14,15.3]]
+var pip: Chubz
+var show_at := 0.8
+var show_index := -1
+
+
 func _ready() -> void:
 	if "--verify-return" in OS.get_cmdline_user_args():
 		Navigation.go.call_deferred(Navigation.HANGAR)
@@ -32,7 +39,7 @@ func _ready() -> void:
 	add_child(display)
 	stack.assemble(display,false)
 	# The player's Chubz waits beside the rocket with a name sign over its head.
-	var pip := preload("res://assets/models/pip.glb").instantiate() as Node3D
+	pip = Chubz.new()
 	pip.position = Vector3(2.1,0,.7)
 	add_child(pip)
 	tag = Label3D.new()
@@ -72,6 +79,16 @@ func _process(delta: float) -> void:
 	if not camera:
 		return
 	elapsed += delta
+	show_at -= delta
+	pip.played += delta
+	if show_at<0.0:
+		show_index = (show_index+1)%SHOW.size()
+		show_at = SHOW[show_index][2]
+		pip.mood = SHOW[show_index][0]
+		pip.perform(SHOW[show_index][1])
+	var eye := pip.to_local(camera.global_position)
+	pip.gaze = Vector2(clampf(atan2(eye.x,eye.z),-.9,.9),clampf(eye.y/maxf(1.,eye.length()),-.4,.6))
+	pip.animate(delta)
 	var angle := .36 + .26 * sin(elapsed*.11)
 	var direction := Vector3(sin(angle),0,cos(angle))
 	var distance := center.y*3.23 + .5*sin(elapsed*.18)

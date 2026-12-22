@@ -128,7 +128,7 @@ func _make(peer: int) -> Dictionary:
 	view.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	view.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(view)
-	view.time = randf()*7.0          # blink and bob out of step with the others
+	view.suit.clock = randf()*7.0          # blink and bob out of step with the others
 	var frame := PanelContainer.new()
 	frame.name = "CrewFrame_%d" % peer
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE

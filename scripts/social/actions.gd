@@ -1,6 +1,7 @@
 extends CanvasLayer
 ## One authoritative inventory per peer, retained across hangar / pad transitions.
 const Kit = preload("res://scripts/social/kit.gd")
+const Chubz = preload("res://scripts/chubz/chubz.gd")
 const TABLE := Vector3(3.3,0,14)
 var scene
 var hall := false
@@ -23,6 +24,7 @@ var flash := 0.
 var last_change:=0.
 var me := 1
 var clock := 0.
+var tune := AudioStreamPlayer.new()   # one player, so two dancers never double up
 
 func _ready():
 	name="FieldKit"
@@ -40,6 +42,9 @@ func _ready():
 		roster()
 	else:
 		request.call_deferred("sync",0)
+	tune.stream=preload("res://assets/music/buddy_bop.ogg")
+	tune.stream.loop=true
+	add_child(tune)
 	add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -69,14 +74,11 @@ func table():
 	box.shape.size=Vector3(3.6,.9,1.1)
 	box.position.y=.45
 	desk.add_child(box)
-	Kit.bit(desk,Vector3(3.6,.15,1.1),Vector3(0,.82,0),Kit.INK)
-	Kit.bit(desk,Vector3(3.55,.032,.03),Vector3(0,.82,.55),Kit.ICE)
-	for side in [-1,1]:
-		Kit.bit(desk,Vector3(.17,.8,1),Vector3(side*1.52,.4,0),Kit.STEEL)
+	desk.add_child(Kit.model("Bench"))
 	for i in 6:
 		var obj := Kit.prop(4 if i<3 else 5)
 		desk.add_child(obj)
-		obj.position=Vector3((i-2.5)*.56,1.005 if i<3 else 1.046,0)
+		obj.position=Vector3((i-2.5)*.56,1.045 if i<3 else 1.10,0)
 		obj.rotation.y=PI+.22
 		props.append(obj)
 	var label := sign_label
@@ -159,14 +161,15 @@ func receive(event:Array):
 			refresh()
 		"note": note(event[2])
 		"move":
-			moves[peer]=[event[2],clock]
+			var from:float=event[3] if event[2]==Kit.DANCE else 0.
+			moves[peer]=[event[2],clock-from]
 			var p=body(peer)
 			if is_instance_valid(p):
-				p.perform(event[2])
+				p.perform(event[2],from)
 				if event[2]==11: p.partner=body(event[3])
 			elif not hall:
 				var view=scene.flight_hud.crew_panel.portrait(peer)
-				if view: view.gesture(event[2])
+				if view: view.gesture(event[2],from)
 		"hit":
 			var p=body(peer)
 			if is_instance_valid(p) and (peer==me or hall and Session.is_host()):
@@ -211,7 +214,11 @@ func decide(peer:int,kind:String,n:int):
 		if cooldown.get(peer,0.)>clock or (not inside and not is_instance_valid(p)): return
 		cooldown[peer]=clock+.32
 		if kind=="move":
-			if n<1 or n>11 or (inside and n==10): return
+			if (n<1 or n>11) and n!=Kit.DANCE or (inside and n==10): return
+			if n==Kit.DANCE:
+				if not inside and (p.holding_rail or not p.cargo_hands.is_empty() or (hall and p.grip.pulling())): return
+				publish(["move",peer,n,dance_start(peer,p)])
+				return
 			if n in [10,11]:
 				var other:=partner(peer,p,inside)
 				if not other:
@@ -267,6 +274,17 @@ func decide(peer:int,kind:String,n:int):
 				publish(["move",peer,12])
 	else: return
 	publish(["state",peer,state])
+
+## Join a friend's dance on the same beat, or start from the top.
+func dance_start(peer:int,p) -> float:
+	for other in moves:
+		var move:Array=moves[other]
+		var t:float=clock-move[1]
+		if other==peer or move[0]!=Kit.DANCE or t>Kit.DANCE_TIME-1.: continue
+		var q=body(other)
+		if is_instance_valid(q) and q.action!=Kit.DANCE: continue
+		if not is_instance_valid(p) or not is_instance_valid(q) or p.global_position.distance_to(q.global_position)<14.: return t
+	return 0.
 
 func partner(peer,p,inside:bool) -> int:
 	if not scene.net: return 0
@@ -334,7 +352,7 @@ func _input(e):
 				hover=-1
 			elif wheel:
 				wheel=false
-				if hover>=0: request("move",hover+1)
+				if hover>=0: request("move",Kit.move_id(hover))
 		elif not e.pressed: return
 		elif code>=KEY_1 and code<=KEY_6:
 			zoom=false
@@ -381,19 +399,47 @@ func _process(dt):
 	for peer in state.crew:
 		var p=body(peer)
 		var id:=held(peer)
+		# Suit lights carry the colour of the name tag, so friends tell apart.
+		var glow:Color=Session.player_color(peer) if Session.online() else Chubz.SUIT_LIGHT
 		if is_instance_valid(p):
+			p.suit.accent=glow
 			p.equip(id)
-			if peer==me and p.prop: p.prop.visible=not zoom and not p.holding_rail and p.cargo_hands.is_empty() and (p.action==0 or p.action>=12) and (not hall or not p.grip.pulling())
+			if peer==me and p.prop: p.prop.visible=not zoom and not p.holding_rail and p.cargo_hands.is_empty() and (p.action==0 or p.action in [12,13]) and (not hall or not p.grip.pulling())
 		if not hall:
 			var view=scene.flight_hud.crew_panel.portrait(peer)
+			if view: view.suit.accent=glow
 			if view: view.gear=id if seated(peer) and id in [1,4,5] else 0
 	if not hall and markers.size():
 		refresh()
 		for flag in markers:
 			if flag.visible:
 				for i in range(2,14): flag.get_child(i).position.z=.055*sin(i*.62-clock*4.)
+	play_tune()
 	overlay.growth=move_toward(overlay.growth,1.,dt*7.)
 	overlay.queue_redraw()
+
+## Loudness of the dance tune here and the time inside it.
+func play_tune():
+	var gain:=0.
+	var at:=0.
+	for peer in moves:
+		var t:float=clock-moves[peer][1]
+		if moves[peer][0]!=Kit.DANCE or t>=Kit.DANCE_TIME or not state.crew.has(peer): continue
+		var q=body(peer)
+		var near:=1.
+		if is_instance_valid(q):
+			if q.action!=Kit.DANCE: continue
+			var ear=body(me)
+			if is_instance_valid(ear): near=1.-smoothstep(5.,24.,ear.global_position.distance_to(q.global_position))
+		if near>gain:
+			gain=near
+			at=t
+	gain*=smoothstep(0.,.1,at)*(1.-smoothstep(Kit.DANCE_TIME-.6,Kit.DANCE_TIME,at))
+	if gain<=.001:
+		if tune.playing: tune.stop()
+		return
+	tune.volume_linear=gain*.55*Navigation.sound.effects*.01
+	if not tune.playing and not Navigation.sound.muted_driver: tune.play(fmod(at,tune.stream.get_length()))
 
 func draw_ui():
 	if not state.crew.has(me): return

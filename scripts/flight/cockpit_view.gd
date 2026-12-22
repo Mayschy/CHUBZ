@@ -31,10 +31,10 @@ var body: RigidBody3D
 var exterior: Node3D
 var interior: Node3D
 const Kit = preload("res://scripts/social/kit.gd")
-var seat_hands: Array=[]
+const Chubz = preload("res://scripts/chubz/chubz.gd")
 var seat_prop:Node3D
 var seat_item:=0
-var opposite: Node3D
+var opposite: Chubz
 var saved: Dictionary = {}          # GeometryInstance3D -> [layers, cast_shadow]
 var look: Vector2 = Vector2.ZERO    # yaw, pitch (smoothed)
 var aim: Vector2 = Vector2.ZERO     # yaw, pitch (target)
@@ -59,6 +59,11 @@ func _ready() -> void:
 	# After launch.gd's floating-origin shift (priority 0), before FlightNet
 	# places a guest's rocket copy (100): records the pose of the last tick.
 	process_physics_priority = 10
+	# v0.0.30.6: place the camera before launch.gd's _process reads it for the
+	# sky (planet seen from orbit) and the terrain rings. They used last frame's
+	# eye: up to 520 m off right after a floating-origin shift, so the planet
+	# twitched in the window several times a second in orbit.
+	process_priority = -10
 	flight.boarding.disembarking.connect(disable)
 	flight.boarding.seat_changed.connect(_reseat)
 
@@ -109,25 +114,17 @@ func enable() -> bool:
 	interior.reset_physics_interpolation()
 	if kind in ["lounge","horizon"]:
 		if kind=="lounge": add_poster(interior)
-		opposite = preload("res://assets/models/pip.glb").instantiate()
+		opposite = Chubz.new()
 		opposite.name = "Seatmate"
-		Kit.patch(opposite)
-		seat_hands.clear()
+		opposite.seated = true
 		seat_item=0
 		seat_prop=null
-		for part in opposite.find_children("*","MeshInstance3D",true,false):
-			if String(part.name).get_slice(".",0).get_slice("_",0) in ["Glove","Thumb","Finger","Hand","Cuff","Sleeve"]:
-				seat_hands.append([part,part.transform])
 		interior.add_child(opposite)
-		opposite.scale = Vector3.ONE*.433
+		opposite.scale = Vector3.ONE*(.36 if kind=="lounge" else .42)
 		var second: bool = (flight.boarding.seat_uid & RocketStack.OPPOSITE)!=0
-		opposite.position = Vector3(0,-.362,-.533 if second else .533)
+		opposite.position = Vector3(0,-.335,-.533 if second else .533)
 		opposite.rotation.y = 0 if second else PI
 		if kind=="horizon": opposite.position=Vector3(0,-1.34,-1.025 if second else 1.025)
-		# Bring the boots forward over the seat pan, with the heels below the knees.
-		for mesh in opposite.find_children("*","MeshInstance3D",true,false):
-			if String(mesh.name).begins_with("Boot") or String(mesh.name).begins_with("Sole") or String(mesh.name).begins_with("Toe"):
-				mesh.position.z += .33
 	for mesh in interior.find_children("*","GeometryInstance3D",true,false):
 		mesh.layers = 1 | INTERIOR_LAYER
 	var lamp := OmniLight3D.new()
@@ -346,9 +343,9 @@ static func add_poster(cabin: Node3D) -> void:
 
 func _seat_pose(peer:int):
 	var social=flight.social
-	var move:Array=social.moves.get(peer,[0,-4.])
+	var move:Array=social.moves.get(peer,[0,-99.])
 	var elapsed:float=social.clock-move[1]
-	var id:int=move[0] if elapsed<2.35 else 0
+	var id:int=move[0] if elapsed<Kit.length(move[0]) else 0
 	var item:int=social.held(peer)
 	if item not in [1,4,5]: item=0
 	if item!=seat_item:
@@ -356,12 +353,16 @@ func _seat_pose(peer:int):
 		seat_item=item
 		seat_prop=Kit.prop(item) if item else null
 		if seat_prop:
-			opposite.add_child(seat_prop)
-			seat_prop.position=Vector3(.44,.8,.39)
-			seat_prop.scale=Vector3.ONE*.72
-	if seat_prop: seat_prop.visible=not id or id==12
-	for h in seat_hands:
-		Kit.seat_hand(h[0],h[1],id,elapsed,item!=0)
+			opposite.hands[1].add_child(seat_prop)
+			seat_prop.position=Vector3(0,-.135,-.03)
+	if seat_prop: seat_prop.visible=not id or id in [12,13]
+	opposite.action=id
+	opposite.played=elapsed
+	opposite.equipped=seat_prop!=null and seat_prop.visible
+	var view=flight.flight_hud.crew_panel.portrait(peer)
+	opposite.mood=view.mood if view else "IDLE"
+	opposite.animate(get_process_delta_time())
+	if seat_prop: seat_prop.basis=opposite.hands[1].basis.orthonormalized().inverse().scaled_local(Vector3.ONE*.72)
 
 func _horizon_pose():
 	var uid:int=flight.boarding.seat_uid ^ RocketStack.OPPOSITE
@@ -377,8 +378,5 @@ func _horizon_pose():
 	else:
 		opposite.position=Vector3(0,-1.34,side*1.025)
 		opposite.rotation.y=PI if side>0 else 0.
-	for foot in opposite.find_children("*","MeshInstance3D",true,false):
-		if String(foot.name).get_slice(".",0) in ["Boot","Sole","Toe","Tread"]:
-			if not foot.has_meta("seat_z"): foot.set_meta("seat_z",foot.position.z)
-			foot.position.z=foot.get_meta("seat_z")-(.33 if walking and not String(foot.name).begins_with("Tread") else 0.)
+	opposite.seated=not walking
 	_seat_pose(peer)

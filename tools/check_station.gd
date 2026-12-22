@@ -80,7 +80,7 @@ func point(station: Dictionary, metres: float, angle: float) -> Vector3:
 func terrain_checks() -> void:
 	var t := Terrain.main()
 	var view = preload("res://scripts/flight/terrain_view.gd").new()
-	var expected := {&"polar": Terrain.Biome.SNOW, &"dune": Terrain.Biome.DESERT, &"ridge": Terrain.Biome.ALPINE, &"kettle": Terrain.Biome.TEMPERATE}
+	var expected := {&"polar": Terrain.Biome.SNOW, &"dune": Terrain.Biome.DESERT, &"ridge": Terrain.Biome.ALPINE, &"kettle": Terrain.Biome.TEMPERATE, &"volcano": Terrain.Biome.ALPINE}
 	for station in Stations.LIST:
 		var pos := Stations.surface(station)
 		check(t.biome(pos.x,pos.y,pos.z) == expected[station.id] and t.elevation(pos.x,pos.y,pos.z) == station.level, "%s plateau in the correct biome" % station.title)

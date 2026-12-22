@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://di5ikiyuf6cbu"
-path="res://.godot/imported/lounge_interior_Brushed aluminium colour.png-f62990ca90976f825b3ee91a3e60d039.ctex"
+path.s3tc="res://.godot/imported/lounge_interior_Brushed aluminium colour.png-f62990ca90976f825b3ee91a3e60d039.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "723bc54f27b9d289d52f5244aae082e5"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/lounge_interior_Brushed aluminium colour.png"
-dest_files=["res://.godot/imported/lounge_interior_Brushed aluminium colour.png-f62990ca90976f825b3ee91a3e60d039.ctex"]
+dest_files=["res://.godot/imported/lounge_interior_Brushed aluminium colour.png-f62990ca90976f825b3ee91a3e60d039.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7

@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://d02itl6ulq866"
-path="res://.godot/imported/horizon_interior_Cabin liner ORM.png-6b9da4da05c08986df3336af321d4b05.ctex"
+path.s3tc="res://.godot/imported/horizon_interior_Cabin liner ORM.png-6b9da4da05c08986df3336af321d4b05.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "49eba4bf593396fbec51f95389120e8f"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/horizon_interior_Cabin liner ORM.png"
-dest_files=["res://.godot/imported/horizon_interior_Cabin liner ORM.png-6b9da4da05c08986df3336af321d4b05.ctex"]
+dest_files=["res://.godot/imported/horizon_interior_Cabin liner ORM.png-6b9da4da05c08986df3336af321d4b05.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7

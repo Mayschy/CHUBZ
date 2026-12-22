@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bhagm584hs844"
-path="res://.godot/imported/lounge_interior_Satin gunmetal colour.png-4342603960cc31a4a4a5c4f03a00595d.ctex"
+path.s3tc="res://.godot/imported/lounge_interior_Satin gunmetal colour.png-4342603960cc31a4a4a5c4f03a00595d.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "9139ef35250eeecd8bd96254458d2806"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/lounge_interior_Satin gunmetal colour.png"
-dest_files=["res://.godot/imported/lounge_interior_Satin gunmetal colour.png-4342603960cc31a4a4a5c4f03a00595d.ctex"]
+dest_files=["res://.godot/imported/lounge_interior_Satin gunmetal colour.png-4342603960cc31a4a4a5c4f03a00595d.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7

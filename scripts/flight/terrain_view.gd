@@ -52,6 +52,9 @@ var trace: bool = false       # tests: also return the pre-v22 rows
 var task: int = -1
 var job: Dictionary = {}
 var builds: int = 0               # completed swaps, for tests
+var faces: Dictionary = {}        # worker only: index lists by hole, the same few every time
+var shown_biome := Vector3(-1,0,0)
+var grass_level := -1.0
 var lowest: int = 0               # finest level drawn; finer ones add nothing from high up
 
 
@@ -137,7 +140,10 @@ func follow(eye: Vector3) -> void:
 		water.visible = not world.icy
 	var p := world.planet(eye)
 	var biome := Terrain.main().biome_weights(p[0],p[1],p[2])
-	ground.set_shader_parameter("biome",Vector3(1,0,0) if world.icy else biome)
+	if world.icy: biome = Vector3(1,0,0)
+	if not biome.is_equal_approx(shown_biome):
+		shown_biome = biome
+		ground.set_shader_parameter("biome",biome)
 	var height := world.altitude(eye)
 	# Blend the coarse outer rings into the baked globe during ascent.
 	visible = height<HIDE_ABOVE
@@ -211,7 +217,8 @@ func _grass_density() -> float:
 	var settings := get_node_or_null("/root/Navigation")
 	if settings and "options" in settings and settings.options.has("vegetation"):
 		level = float(settings.options.vegetation)
-	if grass_paint:
+	if grass_paint and level!=grass_level:
+		grass_level = level
 		# The window reaches at least GRASS_SPAN cells (54 m) past the camera.
 		grass_paint.set_shader_parameter("fade_near",16.0+8.0*level)
 		grass_paint.set_shader_parameter("fade_far",26.0+9.0*level)
@@ -272,37 +279,65 @@ func _level(a: PackedFloat64Array, f: Basis, level: int, wanted: Dictionary, fin
 	var size := BASE*pow(2.0,level)
 	var c: Vector2i = wanted[level]
 	var lo := c-Vector2i(N/2,N/2)
-	var side := N+3
+	var side := N+5
 	var raw := PackedVector3Array()
 	var elev := PackedFloat32Array()
 	raw.resize(side*side)
 	elev.resize(side*side)
+	# The finer ring covers this hole: skip its vertices, and heights no slope needs.
+	var hole := Rect2i()
+	if level>finest:
+		var inner: Vector2i = wanted[level-1]
+		hole = Rect2i(inner/2-Vector2i(N/4,N/4)-lo,Vector2i(N/2,N/2))
+	var hidden := Rect2i(hole.position+Vector2i.ONE,hole.size-Vector2i.ONE) if level>finest else hole
+	var unsampled := Rect2i(hole.position+Vector2i(4,4),hole.size-Vector2i(3,3)) if level>finest else hole
 	for j in side:
 		for i in side:
-			var s := _surface_point(a,f,(lo.x+i-1)*size,(lo.y+j-1)*size,0.0)
+			if unsampled.has_point(Vector2i(i,j)): continue
+			var s := _surface_point(a,f,(lo.x+i-2)*size,(lo.y+j-2)*size,0.0)
 			raw[j*side+i] = Vector3(s[0]-a[0],s[1]-a[1],s[2]-a[2])
 			elev[j*side+i] = s[3]
 	var count := (N+1)*(N+1)
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
+	var heights := PackedVector2Array()     # metres above the datum, Terrain.feature
+	var covers := PackedByteArray()         # snow, sand, basalt, hollow 0 .. crest 255
 	verts.resize(count)
 	normals.resize(count)
 	colors.resize(count)
+	heights.resize(count)
+	covers.resize(count*4)
+	var frozen := R<100000
 	var radial := Vector3(a[0],a[1],a[2])/R
 	for j in N+1:
 		for i in N+1:
-			var at := (j+1)*side+i+1
+			if hidden.has_point(Vector2i(i,j)): continue
+			var at := (j+2)*side+i+2
 			var p := raw[at]
 			var n := (raw[at+1]-raw[at-1]).cross(raw[at-side]-raw[at+side])
+			# Slopes ease into those of the next ring, twice as coarse, so no edge shows.
+			var ease := smoothstep(5.0,0.0,mini(mini(i,N-i),mini(j,N-j))) if level<LEVELS-1 else 0.0
+			if ease>0.0:
+				n = n.lerp((raw[at+2]-raw[at-2]).cross(raw[at-side*2]-raw[at+side*2])*.25,ease)
 			var up := (radial+p/R).normalized()
 			if n.dot(up)<0: n = -n
 			n = n.normalized()
 			var steep := clampf(1.0-n.dot(up),0,1)*3.0
 			var w := a[0]+p.x
-			colors[j*(N+1)+i] = Color("#d4e6f4").lerp(Color("#364454"),smoothstep(.06,.32,steep)) if R<100000 else shaper.shade(elev[at],steep,w,a[1]+p.y,a[2]+p.z)
-			normals[j*(N+1)+i] = n
-			verts[j*(N+1)+i] = p
+			var k := j*(N+1)+i
+			colors[k] = Color("#d4e6f4").lerp(Color("#364454"),smoothstep(.06,.32,steep)) if frozen else shaper.shade(elev[at],steep,w,a[1]+p.y,a[2]+p.z)
+			normals[k] = n
+			verts[k] = p
+			heights[k] = Vector2(elev[at],0.0 if frozen else shaper.feature)
+			var bulge := (elev[at]*4.0-elev[at-1]-elev[at+1]-elev[at-side]-elev[at+side])/size
+			if ease>0.0:
+				bulge = lerpf(bulge,(elev[at]*4.0-elev[at-2]-elev[at+2]-elev[at-side*2]-elev[at+side*2])/(size*2.0),ease)
+			var cover := Vector3(1,0,0) if frozen else shaper.cover
+			covers[k*4] = int(cover.x*255.0)
+			covers[k*4+1] = int(cover.y*255.0)
+			covers[k*4+2] = int(cover.z*255.0)
+			covers[k*4+3] = clampi(int(127.5+bulge*150.0),0,255)
 	# Stitch: odd vertices on the outer border sit on the parent's straight edge.
 	if level<LEVELS-1:
 		for t in range(1,N,2):
@@ -313,25 +348,24 @@ func _level(a: PackedFloat64Array, f: Basis, level: int, wanted: Dictionary, fin
 				var dj: int = edge[3]
 				var mid := j*(N+1)+i
 				verts[mid] = (verts[(j-dj)*(N+1)+i-di]+verts[(j+dj)*(N+1)+i+di])*.5
-	var hole := Rect2i()
-	if level>finest:
-		var inner: Vector2i = wanted[level-1]
-		hole = Rect2i(inner/2-Vector2i(N/4,N/4)-lo,Vector2i(N/2,N/2))
-	var indices := PackedInt32Array()
-	for j in N:
-		for i in N:
-			if level>finest and hole.has_point(Vector2i(i,j)):
-				continue
-			var p00 := j*(N+1)+i
-			var p10 := p00+1
-			var p01 := p00+N+1
-			var p11 := p01+1
-			indices.append_array([p00,p10,p01,p10,p11,p01])
+	if not faces.has(hole):
+		var list := PackedInt32Array()
+		for j in N:
+			for i in N:
+				if hole.has_point(Vector2i(i,j)):
+					continue
+				var p00 := j*(N+1)+i
+				var p01 := p00+N+1
+				list.append_array([p00,p00+1,p01,p00+1,p01+1,p01])
+		faces[hole] = list
+	var indices: PackedInt32Array = faces[hole]
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = heights
+	arrays[Mesh.ARRAY_CUSTOM0] = covers
 	arrays[Mesh.ARRAY_INDEX] = indices
 	return arrays
 
@@ -406,6 +440,13 @@ func _scatter(a: PackedFloat64Array, f: Basis, center: Vector2i) -> Dictionary:
 					var turn := f*Basis(Vector3.UP,rng.randf()*TAU)
 					var kind := "rock_snow" if i%3 else "ice"
 					_push(buffers[kind],turn.scaled_local(Vector3(1,.62,1.3)*scale_k),place,Color("#c4d6e8"))
+					if kind=="ice":
+						# Crystals: a few narrow shards leaning out of each block.
+						for k in 3:
+							var lean := Basis(Vector3(look.randf()-.5,0,look.randf()-.5).normalized(),look.randf_range(.15,.6))
+							var shard := f*Basis(Vector3.UP,look.randf()*TAU)*lean
+							var aside := f.x*look.randf_range(-.9,.9)*scale_k+f.z*look.randf_range(-.9,.9)*scale_k
+							_push(buffers.ice,shard.scaled_local(Vector3(.42,look.randf_range(1.0,2.1),.42)*scale_k),place+aside-f.y*.1*scale_k,Color("#a9d4ee"))
 			elif _locked_cell(a,f,(ci+.5)*CELL,(cj+.5)*CELL,CELL):
 				_settled_cell(a,f,ci,cj,rng,look,buffers,legacy)
 			else:
@@ -698,8 +739,10 @@ func _apply(order: Dictionary) -> void:
 	var out: Dictionary = order.result
 	anchor = order.anchor
 	# Texture coordinates follow the planet through floating-origin shifts.
-	var offset := Vector3(fposmod(anchor[0],256),fposmod(anchor[1],256),fposmod(anchor[2],256))
+	var offset := Vector3(fposmod(anchor[0],8192),fposmod(anchor[1],8192),fposmod(anchor[2],8192))
 	ground.set_shader_parameter("tile_offset",offset)
+	ground.set_shader_parameter("up",order.frame.y)
+	ground.set_shader_parameter("radius",R)
 	frame = order.frame
 	if order.full:
 		centers.clear()
@@ -708,7 +751,7 @@ func _apply(order: Dictionary) -> void:
 			levels[level].visible = level>=lowest
 	for level in order.levels:
 		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,out[level])
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,out[level],[],{},Mesh.ARRAY_CUSTOM_RGBA8_UNORM<<Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 		levels[level].mesh = mesh
 		centers[level] = order.centers[level]
 	if out.has("water"):

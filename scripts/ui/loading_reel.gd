@@ -25,12 +25,14 @@ const INK := Color("#14161d")
 const YELLOW := Color("#ffc935")
 const YELLOW_SH := Color("#ec9c1e")
 const YELLOW_HI := Color(1.0, 0.97, 0.78, 0.75)
-const SUIT := Color("#27b2ac")
-const SUIT_SH := Color("#0f7a78")
+const SUIT := Color("#3fb9a9")
+const SUIT_SH := Color("#1d7f7d")
 const SUIT_HI := Color(0.62, 0.95, 0.9, 0.55)
 const SUIT_FAR := Color("#16807d")
-const ORANGE := Color("#f7913a")
-const ORANGE_SH := Color("#cf5c1c")
+const ORANGE := Color("#f0692a")
+const ORANGE_SH := Color("#b9431a")
+const AMBER := Color("#ffa92a")
+const AMBER_SH := Color("#e07d14")
 const ORANGE_HI := Color(1.0, 0.85, 0.62, 0.7)
 const PETROL := Color("#103844")
 const GRAPHITE := Color("#2a3438")
@@ -38,7 +40,7 @@ const METAL := Color("#aebbbe")
 const METAL_SH := Color("#6b7c82")
 const METAL_HI := Color(1, 1, 1, 0.65)
 const IVORY := Color("#efe3c8")
-const BLUSH := Color(1.0, 0.45, 0.32, 0.55)
+const BLUSH := Color("#ff5fb8")
 const GLASS := Color(0.62, 0.88, 1.0, 0.09)
 const GLASS_RIM := Color(0.78, 0.96, 1.0, 0.6)
 const MOUTH_IN := Color("#4a1820")
@@ -285,13 +287,37 @@ func _hose(a: Vector2, b: Vector2, length: float, side: Vector2, width: float, c
 	return (b - c).normalized() if b.distance_to(c) > 0.01 else Vector2.DOWN
 
 
+## Telescopic arm: a straight steel boom in a coiled lead, cuff at the wrist.
+func _boom(a: Vector2, b: Vector2, u: float, dim: bool) -> Vector2:
+	var d := b - a
+	var dir := d.normalized() if d.length() > 0.01 else Vector2.DOWN
+	var n := dir.orthogonal()
+	var w := 0.085 * u
+	draw_line(a, b, OUTLINE, w + OW * 2.0, true)
+	draw_line(a, b, METAL_SH if dim else METAL, w, true)
+	draw_line(a - n * w * 0.2, b - n * w * 0.2, METAL_HI, w * 0.22, true)
+	var turns := 7
+	for i in turns:
+		var p := a.lerp(b, (i + 0.5) / turns)
+		draw_line(p - n * w * 0.8 - dir * w * 0.3, p + n * w * 0.8 + dir * w * 0.3, ORANGE_SH if dim else ORANGE, 0.028 * u, true)
+	var cuff := b - dir * 0.13 * u
+	_blob(Transform2D.IDENTITY, cuff, Vector2(0.105, 0.098) * u, SUIT_FAR if dim else SUIT, SUIT_SH, SUIT_HI, dir.angle())
+	draw_line(b - dir * 0.03 * u - n * 0.085 * u, b - dir * 0.03 * u + n * 0.085 * u, OUTLINE, 0.04 * u + OW, true)
+	draw_line(b - dir * 0.03 * u - n * 0.085 * u, b - dir * 0.03 * u + n * 0.085 * u, ORANGE_SH if dim else ORANGE, 0.04 * u, true)
+	return dir
+
+
 func _glove(h: Vector2, dir: Vector2, u: float, dim: bool) -> void:
-	var r := 0.105 * u
-	var ang := dir.angle()
-	var base := ORANGE.darkened(0.12) if dim else ORANGE
-	_blob(Transform2D.IDENTITY, h - dir * r * 0.95, Vector2(r * 0.42, r * 0.95), GRAPHITE, OUTLINE, Color(1, 1, 1, 0.15), ang)
-	_blob(Transform2D.IDENTITY, h + dir.orthogonal() * r * 0.78 - dir * r * 0.15, Vector2(r * 0.42, r * 0.36), base, ORANGE_SH, Color(0, 0, 0, 0), ang)
-	_blob(Transform2D.IDENTITY, h, Vector2(r * 1.05, r), base, ORANGE_SH, ORANGE_HI, ang)
+	var n := dir.orthogonal()
+	var tone := GRAPHITE if dim else GRAPHITE.lightened(0.12)
+	for k: float in [-1.0, 0.0, 1.0]:
+		var root := h + n * k * 0.042 * u
+		var tip := h + dir * 0.085 * u + n * k * 0.062 * u
+		draw_line(root, tip, OUTLINE, 0.040 * u + OW, true)
+		draw_circle(tip, 0.020 * u + OW * 0.5, OUTLINE, true, -1.0, true)
+		draw_line(root, tip, tone, 0.040 * u, true)
+		draw_circle(tip, 0.020 * u, tone, true, -1.0, true)
+	_blob(Transform2D.IDENTITY, h, Vector2(0.062, 0.075) * u, METAL_SH if dim else METAL, METAL_SH, METAL_HI, dir.angle())
 
 
 func _boot(f: Vector2, fd: float, rot: float, u: float, dim: bool) -> void:
@@ -340,12 +366,10 @@ func _chub(c: Chub) -> void:
 	var u := K * c.size
 	var body := _body_xf(c)
 	var fwd := Vector2(sg, 0.0).rotated(c.lean)
-	var down := Vector2(0.0, 1.0).rotated(c.lean)
 	var near_sh := body * Vector2(sg * lerpf(0.44, 0.1, af), -0.72)
 	var far_sh := body * Vector2(-sg * lerpf(0.44, 0.02, af), -0.72)
 	# far arm
-	var bc := body * Vector2(0.0, -0.6)
-	var dir := _hose(far_sh, c.hand_far, 0.58 * u, (far_sh - bc).normalized() + down * 0.6, 0.17 * u, SUIT_FAR)
+	var dir := _boom(far_sh, c.hand_far, u, true)
 	_glove(c.hand_far, dir, u, true)
 	# legs
 	for i in 2:
@@ -354,7 +378,7 @@ func _chub(c: Chub) -> void:
 		var frot := c.foot_near_rot if near else c.foot_far_rot
 		var hip := body * Vector2((sg if near else -sg) * lerpf(0.2, 0.05, af), -0.3)
 		var ankle := foot + Vector2(0.0, -0.17 * u).rotated(frot)
-		_hose(hip, ankle, 0.22 * u, fwd, 0.2 * u, SUIT if near else SUIT_FAR)
+		_hose(hip, ankle, 0.22 * u, fwd, 0.17 * u, GRAPHITE if near else OUTLINE)
 		_boot(foot, f, frot, u, not near)
 	# life pack peeking out behind
 	if af > 0.12:
@@ -368,17 +392,20 @@ func _chub(c: Chub) -> void:
 		belt.append(body * Vector2(x, -0.34 + 0.05 * (1.0 - pow(x / 0.42, 2.0)) - 0.03 * f * x))
 	draw_polyline(belt, OUTLINE, 0.075 * u + OW, true)
 	draw_polyline(belt, PETROL, 0.075 * u, true)
-	_blob(body, Vector2(f * 0.3, -0.31), Vector2(0.065 * (1.0 - 0.3 * af), 0.045), METAL, METAL_SH, METAL_HI)
-	var pc := Vector2(f * 0.27, -0.6)
 	var sq := 1.0 - 0.42 * af
-	_blob(body, pc, Vector2(0.15 * sq, 0.13), METAL, METAL_SH, METAL_HI)
-	_ell(body * Transform2D(0.0, Vector2(0.1 * sq, 0.085), 0.0, pc), ORANGE_SH)
+	var pc := Vector2(f * 0.27, -0.55)
+	_blob(body, pc, Vector2(0.175 * sq, 0.175), ORANGE, ORANGE_SH, ORANGE_HI)
+	_ell(body * Transform2D(0.0, Vector2(0.135 * sq, 0.135), 0.0, pc), Color("#c8ff6a"))
+	_ell(body * Transform2D(0.0, Vector2(0.108 * sq, 0.108), 0.0, pc), METAL_SH, false)
+	_ell(body * Transform2D(0.0, Vector2(0.045 * sq, 0.045), 0.0, pc), METAL, false)
+	var na := _t * 1.7
+	draw_line(body * pc, body * (pc + Vector2(cos(na) * sq, sin(na)) * 0.09), ORANGE, 0.022 * u, true)
 	for k in 3:
-		var y := pc.y - 0.045 + k * 0.045
-		draw_line(body * Vector2(pc.x - 0.07 * sq, y), body * Vector2(pc.x + 0.07 * sq, y), ORANGE.lightened(0.15), 0.022 * u, true)
+		var lx := pc.x + (k - 1) * 0.06 * sq
+		_ell(body * Transform2D(0.0, Vector2(0.022 * sq, 0.013), 0.0, Vector2(lx, -0.79)), [AMBER, Color("#c8ff6a"), ORANGE][k], false)
 	# shoulder caps
 	if af < 0.55:
-		_blob(Transform2D.IDENTITY, far_sh, Vector2(0.13, 0.12) * u, ORANGE, ORANGE_SH, ORANGE_HI, c.lean)
+		_blob(Transform2D.IDENTITY, far_sh, Vector2(0.13, 0.12) * u, AMBER, AMBER_SH, ORANGE_HI, c.lean)
 	# collar
 	_blob(body, Vector2(0, -0.895), Vector2(0.43, 0.075), PETROL, OUTLINE, Color(1, 1, 1, 0.1))
 	_blob(body, Vector2(0, -0.94), Vector2(0.455, 0.07), ORANGE, ORANGE_SH, ORANGE_HI)
@@ -402,20 +429,22 @@ func _chub(c: Chub) -> void:
 		var a := deg_to_rad(lerpf(20.0, 70.0, i / 7.0))
 		arc.append(hx * (Vector2(cos(a), sin(a)) * 0.86))
 	draw_polyline(arc, Color(1, 1, 1, 0.18), 0.03 * u, true)
-	# aerial with lag
-	var hs := -sg * lerpf(0.45, 0.3, af)
-	var base := head * Vector2(hs * 0.98, -0.2)
-	var tip := head * Vector2(hs * 1.08 - sg * 0.04, -0.62)
-	tip += (-c.vel * 0.035).limit_length(0.22 * u)
-	var mid := base.lerp(tip, 0.5) + (-c.vel * 0.012).limit_length(0.08 * u)
-	var aer := PackedVector2Array([base, mid.lerp(base, 0.3), mid, tip])
-	draw_polyline(aer, OUTLINE, 0.025 * u + OW * 2.0, true)
-	draw_polyline(aer, METAL, 0.025 * u, true)
-	_blob(Transform2D.IDENTITY, tip, Vector2(0.05, 0.05) * u, ORANGE, ORANGE_SH, Color(1, 1, 1, 0.8))
+	# two aerials with lag
+	for k: float in [-1.0, 1.0]:
+		var hs := k * lerpf(0.47, 0.2, af) - sg * 0.12 * af
+		var base := head * Vector2(hs, -0.12)
+		var tip := head * Vector2(hs * 1.1, -0.60)
+		tip += (-c.vel * 0.035).limit_length(0.22 * u)
+		var mid := base.lerp(tip, 0.5) + (-c.vel * 0.012).limit_length(0.08 * u)
+		var aer := PackedVector2Array([base, mid.lerp(base, 0.3), mid, tip])
+		draw_polyline(aer, OUTLINE, 0.02 * u + OW * 2.0, true)
+		draw_polyline(aer, METAL, 0.02 * u, true)
+		_blob(Transform2D.IDENTITY, tip, Vector2(0.058, 0.058) * u, IVORY, METAL, Color(1, 1, 1, 0.8))
+		draw_circle(tip, 0.024 * u, AMBER, true, -1.0, true)
 	# near arm on top of everything
 	var near_hand := c.hand_near
-	dir = _hose(near_sh, near_hand, 0.58 * u, (near_sh - bc).normalized() + down * 0.6, 0.17 * u, SUIT)
-	_blob(Transform2D.IDENTITY, near_sh, Vector2(0.13, 0.12) * u, ORANGE, ORANGE_SH, ORANGE_HI, c.lean)
+	dir = _boom(near_sh, near_hand, u, false)
+	_blob(Transform2D.IDENTITY, near_sh, Vector2(0.13, 0.12) * u, AMBER, AMBER_SH, ORANGE_HI, c.lean)
 	_glove(near_hand, dir, u, false)
 
 
@@ -428,11 +457,11 @@ func _face(c: Chub, head: Transform2D, u: float) -> void:
 		_headset(head, sg * 0.46, 0.45, u)
 	_blob(head, Vector2.ZERO, Vector2(0.4, 0.37), YELLOW, YELLOW_SH, YELLOW_HI)
 	var fc := Vector2(lf * 0.17, 0.02)
-	var e := 0.125 * (1.0 - 0.32 * alf)
+	var e := 0.175 * (1.0 - 0.34 * alf)
 	# cheeks
 	for side: float in [-1.0, 1.0]:
 		var near_k := 1.0 + 0.12 * side * lf
-		_ell(head * Transform2D(0.0, Vector2(0.06 * near_k * (1.0 - 0.3 * alf), 0.033), 0.0, fc + Vector2(side * (e + 0.075), 0.075)), BLUSH, false)
+		_ell(head * Transform2D(0.0, Vector2(0.044 * near_k * (1.0 - 0.3 * alf), 0.042), 0.0, fc + Vector2(side * (e + 0.062), 0.078)), BLUSH, false)
 	for side: float in [-1.0, 1.0]:
 		var ec := fc + Vector2(side * e, -0.02) + c.gaze
 		var nk := 1.0 + 0.1 * side * lf
@@ -446,7 +475,7 @@ func _face(c: Chub, head: Transform2D, u: float) -> void:
 		draw_line(b0, b1, INK, 0.028 * u, true)
 		draw_circle(b0, 0.014 * u, INK, true, -1.0, true)
 		draw_circle(b1, 0.014 * u, INK, true, -1.0, true)
-	_mouth(c, head, fc + Vector2(0.0, 0.115), u)
+	_mouth(c, head, fc + Vector2(0.0, 0.075), u)
 	if c.sweat > 0.01:
 		var k := fposmod(_t * 1.6, 1.0)
 		var sp := Vector2(-sg * 0.33, -0.2) + Vector2(-sg * 0.06, 0.16) * k

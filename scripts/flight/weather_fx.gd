@@ -68,6 +68,10 @@ func _ready() -> void:
 	snow_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	snow_material.disable_fog = false
 	snow_material.albedo_color = Color(1,1,1,.5)
+	# A flake right at the lens used to cross half the screen.
+	snow_material.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	snow_material.distance_fade_min_distance = .8
+	snow_material.distance_fade_max_distance = 3.5
 	streak.material = snow_material
 	snow.draw_pass_1 = streak
 	add_child(snow)
@@ -157,9 +161,11 @@ func apply(eye: Vector3, dir: Vector3, altitude: float, fresh_light: bool, delta
 		flight.camera.v_offset = 0
 		return
 	var gust := .78+.22*gusts.get_noise_1d(clock)+.12*gusts.get_noise_1d(clock*3.1+40)
-	env.fog_density += (storm*STORM_FOG+blizzard*BLIZZARD_FOG+sand*.018)*gust
-	env.volumetric_fog_density += (storm*.003+blizzard*.016+sand*.018)*gust
-	env.fog_sky_affect = lerpf(env.fog_sky_affect,1.0,clampf(storm*.6+blizzard+sand,0,1))
+	# Kryos has almost no air: snow flies, but hills and stars stay sharp.
+	var thick := .18 if flight.world.icy else 1.0
+	env.fog_density += (storm*STORM_FOG+blizzard*BLIZZARD_FOG*thick+sand*.018)*gust
+	env.volumetric_fog_density += (storm*.003+blizzard*.016*thick+sand*.018)*gust
+	env.fog_sky_affect = lerpf(env.fog_sky_affect,1.0,clampf(storm*.6+blizzard*thick+sand,0,1))
 	var bright := clampf(clear_fog.get_luminance()*1.6,.12,1.0)
 	env.fog_light_color = clear_fog.lerp(SNOW_COLOR*bright,clampf(storm*.6+blizzard*.9,0,1))
 	if sand>0:

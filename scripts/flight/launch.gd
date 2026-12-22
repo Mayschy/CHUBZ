@@ -58,6 +58,8 @@ var splash_fx := preload("res://scripts/flight/splash_fx.gd").new()
 var flight_hud := preload("res://scripts/flight/flight_hud.gd").new()
 ## First-person view from the local seat (I): scripts/flight/cockpit_view.gd.
 var cockpit := preload("res://scripts/flight/cockpit_view.gd").new()
+## Node3D -> transform at the end of the last physics tick (see _rebase()).
+var tick_poses := {}
 
 var chart := preload("res://scripts/flight/map.gd").new()
 var guided_design: bool = false
@@ -143,6 +145,10 @@ func _ready() -> void:
 	add_child(boarding)
 	cockpit.flight = self
 	add_child(cockpit)
+	var tick_end := TickEnd.new()
+	tick_end.name = "TickEnd"
+	tick_end.flight = self
+	add_child(tick_end)
 	mission.telemetry = telemetry
 	mission.relaunch_requested.connect(relaunch)
 	add_child(mission)
@@ -243,12 +249,10 @@ func _physics_process(delta: float) -> void:
 	if not step.is_zero_approx():
 		for node in get_children():
 			if node is Node3D:
-				node.position -= step
-				node.reset_physics_interpolation()
+				_rebase(node,step)
 		for node in site.get_children():
 			if node is Node3D:
-				node.position -= step
-				node.reset_physics_interpolation()
+				_rebase(node,step)
 		camera_target -= step
 	var bodies := [rocket]+detached
 	crash_fx.track(bodies)
@@ -313,6 +317,47 @@ func _physics_process(delta: float) -> void:
 	rocket.steering = Vector3(_axis(KEY_W, KEY_S), _axis(KEY_Q, KEY_E), _axis(KEY_A, KEY_D))
 	if rocket.steering or _axis(KEY_SHIFT,KEY_CTRL): pilot.mode = ""
 	if pilot.mode: pilot.step(self)
+
+
+## v0.0.30.6 (owner: "the view from the window shakes in space"). Moves a node
+## by -step without breaking its physics interpolation. A plain reset made a
+## moving body draw its new pose for the whole tick and then go on: one tick of
+## motion lost, 24 m at orbital speed, 3-4 times a second at every 512 m shift.
+## The cabin view (cockpit_view.gd) glides in planet coordinates, so the hull,
+## ladders and plume outside the window jumped against it. Resetting at last
+## tick's pose moved by the same step and only then setting the current pose
+## keeps the drawn motion continuous (tools/check_space_window.gd).
+func _rebase(node: Node3D, step: Vector3) -> void:
+	var now := node.transform.translated(-step)
+	var before: Variant = tick_poses.get(node)
+	if before is Transform3D and not (before as Transform3D).is_equal_approx(node.transform):
+		node.transform = (before as Transform3D).translated(-step)
+		node.reset_physics_interpolation()
+		node.transform = now
+	else:
+		node.transform = now
+		node.reset_physics_interpolation()
+
+
+## Called by TickEnd after every other physics callback of the tick: the poses
+## the engine interpolates from during the next tick.
+func record_tick_poses() -> void:
+	tick_poses.clear()
+	for node in get_children():
+		if node is Node3D:
+			tick_poses[node] = node.transform
+	if site:
+		for node in site.get_children():
+			if node is Node3D:
+				tick_poses[node] = node.transform
+
+
+class TickEnd extends Node:
+	var flight: Node
+	func _ready() -> void:
+		process_physics_priority = 1 << 20
+	func _physics_process(_delta: float) -> void:
+		flight.record_tick_poses()
 
 
 func _process(delta: float) -> void:

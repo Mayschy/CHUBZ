@@ -39,7 +39,7 @@ const SNEEZE_KICK := 1.4      # m/s upward hiccup of the empty pack's backfire
 const SNEEZE_TIME := .6       # s of sneeze wobble (also how long the flag is sent)
 const SPUTTER_EVERY := .45    # s between dry coughs while an empty pack is held
 # --- look
-const MOUNT := Vector3(0,.62,-.47)    # back of the life-support pack, suit-local (build_jetpack.py)
+const MOUNT := Vector3(0,.60,-.585)   # service hatch on the back, suit-local (build_jetpack.py)
 const NOZZLES := [Vector3(-.115,-.392,-.152),Vector3(.115,-.392,-.152)]   # fallback, model-local
 const FLAME_SCALE := .2       # engine flame shader is sized for rocket nozzles
 const ORANGE := Color("#f39230")
@@ -95,7 +95,7 @@ func _ready() -> void:
 	model = MODEL.instantiate()
 	model.name = "JetpackModel"
 	model.position = MOUNT
-	player.suit.add_child(model)       # rides the walk bounce and the wobble
+	player.suit.torso.add_child(model)       # rides the walk bounce and the wobble
 	for mesh in model.find_children("*","MeshInstance3D",true,false):
 		# Own Chubz: hidden from the first-person camera like the body, shadow stays.
 		mesh.layers = player.BODY_LAYER if local else 1

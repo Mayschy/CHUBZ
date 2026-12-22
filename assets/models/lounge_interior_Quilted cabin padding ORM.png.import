@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cj7ho066s5scr"
-path="res://.godot/imported/lounge_interior_Quilted cabin padding ORM.png-5160e9e42d63fb9c9d9237f860040970.ctex"
+path.s3tc="res://.godot/imported/lounge_interior_Quilted cabin padding ORM.png-5160e9e42d63fb9c9d9237f860040970.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "036aed482d3cf1e97be2e6cafd2788b5"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/lounge_interior_Quilted cabin padding ORM.png"
-dest_files=["res://.godot/imported/lounge_interior_Quilted cabin padding ORM.png-5160e9e42d63fb9c9d9237f860040970.ctex"]
+dest_files=["res://.godot/imported/lounge_interior_Quilted cabin padding ORM.png-5160e9e42d63fb9c9d9237f860040970.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7

@@ -20,11 +20,24 @@ const S := 1024          # one polar cap is S x S
 const CAP := 0.56        # radians of colatitude covered by a cap (32 degrees)
 const VERSION := 6         # v0.0.22: biomes
 
+## Relief sheets for the sky shader, same layouts as globe and poles. R, G: slope along
+## east and north (planet X and Y on the caps), .5 + slope*SLOPE_GAIN/2. B: height, see
+## _relief_row. Shipped only; without them the planet is drawn smooth.
+const RELIEF := ["relief","relief_poles"]
+const SLOPE_GAIN := 1.6
+const CLOUDS := "res://assets/map/chubterra_clouds.webp"
+## Independent of Chubterra's terrain (bake_globe.gd): deep sky around the galactic plane, and
+## Kryos (R, G slopes as above, B dark rock 0 .. snow 1, A blue ice cracks).
+const DEEP_SKY := "res://assets/map/deep_sky.webp"
+const KRYOS := "res://assets/map/kryos.webp"
+
 static var texture: Texture2D
 static var poles: Texture2D
+static var relief: Dictionary = {}
 static var _baker: RefCounted
 
 var sheet := ""
+var round_sheet := true
 var width := 0
 var height := 0
 var rows: Array = []
@@ -54,10 +67,26 @@ static func cache_path(id: String) -> String:
 static func warm() -> void:
 	if DisplayServer.get_name()=="headless" or (texture and poles):
 		return
-	for id in ["globe","poles"]:
-		var path := shipped_path(id)
+	for path in [shipped_path("globe"),shipped_path("poles"),shipped_path("relief"),shipped_path("relief_poles"),CLOUDS,DEEP_SKY,KRYOS]:
 		if ResourceLoader.exists(path) and ResourceLoader.load_threaded_get_status(path)==ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
 			ResourceLoader.load_threaded_request(path)
+
+
+## Relief, polar relief, cloud, deep sky and Kryos sheets, in this order. Empty while they
+## load in the background, null entries for missing files.
+static func extras() -> Array:
+	if relief.is_empty():
+		var paths := [shipped_path("relief"),shipped_path("relief_poles"),CLOUDS,DEEP_SKY,KRYOS]
+		for path in paths:
+			if ResourceLoader.load_threaded_get_status(path)==ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+				return []
+		for path in paths:
+			relief[path] = null
+			if ResourceLoader.load_threaded_get_status(path)==ResourceLoader.THREAD_LOAD_LOADED:
+				relief[path] = ResourceLoader.load_threaded_get(path)
+			elif ResourceLoader.exists(path):
+				relief[path] = load(path)
+	return relief.values()
 
 
 static func _loading() -> bool:
@@ -110,14 +139,15 @@ static func bake_image(id: String) -> Image:
 	var b = new()
 	b._setup(id)
 	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(b._elevation_row,b.height,-1,true,"globe elevations"))
-	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(b._colour_row,b.height,-1,true,"globe colours"))
+	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(b._relief_row if id in RELIEF else b._colour_row,b.height,-1,true,"globe colours"))
 	return b._image()
 
 
 func _setup(id: String) -> void:
 	sheet = id
-	width = W if id=="globe" else S*2
-	height = H if id=="globe" else S
+	round_sheet = id in ["globe","relief"]
+	width = W if round_sheet else S*2
+	height = H if round_sheet else S
 	rows.resize(height)
 	colours.resize(height)
 	stage = 0
@@ -178,7 +208,7 @@ static func cap_direction(i: float, j: float) -> Vector3:
 
 
 func _dir(i: int, j: int) -> Vector3:
-	if sheet=="globe":
+	if round_sheet:
 		return direction((posmod(i,W)+.5)/W,(clampi(j,0,H-1)+.5)/H)
 	return cap_direction(i,clampi(j,0,S-1))
 
@@ -298,4 +328,36 @@ func _colour_row(j: int) -> void:
 		out[i*3] = clampi(int(c.r*255),0,255)
 		out[i*3+1] = clampi(int(c.g*255),0,255)
 		out[i*3+2] = clampi(int(c.b*255),0,255)
+	colours[j] = out
+
+
+## Slopes and height of one row. Height: sea floor 0 .. waterline .25, then a square root
+## up to TOP, so the coast crosses .25 steeply and stays crisp under bilinear filtering.
+func _relief_row(j: int) -> void:
+	var here: PackedFloat32Array = rows[j]
+	var above: PackedFloat32Array = rows[maxi(j-1,0)]
+	var below: PackedFloat32Array = rows[mini(j+1,height-1)]
+	var sea := Terrain.SEA
+	var out := PackedByteArray()
+	out.resize(width*3)
+	for i in width:
+		var e := here[i]
+		var d := _dir(i,j)
+		var lo := posmod(i-1,W) if round_sheet else maxi(i-1,S if i>=S else 0)
+		var hi := posmod(i+1,W) if round_sheet else mini(i+1,S*2-1 if i>=S else S-1)
+		var px := _dir(hi,j)-_dir(lo,j)
+		var py := _dir(i,j+1)-_dir(i,j-1)
+		var gx := (maxf(here[hi],sea)-maxf(here[lo],sea))/maxf(px.length()*Terrain.RADIUS,20.0)
+		var gy := (maxf(below[i],sea)-maxf(above[i],sea))/maxf(py.length()*Terrain.RADIUS,20.0)
+		var grad := px.normalized()*gx+py.normalized()*gy
+		var a := grad.x
+		var b := grad.y
+		if round_sheet:
+			var east := Vector3(d.y,-d.x,0).normalized()
+			a = grad.dot(east)
+			b = grad.dot(d.cross(east))
+		var h := .25*clampf((e-sea)/34.0+1.0,0.0,1.0) if e<sea else .25+.75*sqrt(clampf((e-sea)/(Terrain.TOP-sea),0.0,1.0))
+		out[i*3] = clampi(roundi((.5+a*SLOPE_GAIN*.5)*255),0,255)
+		out[i*3+1] = clampi(roundi((.5+b*SLOPE_GAIN*.5)*255),0,255)
+		out[i*3+2] = clampi(roundi(h*255),0,255)
 	colours[j] = out

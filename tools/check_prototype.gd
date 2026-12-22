@@ -106,9 +106,13 @@ func _run() -> void:
 		await physics_frame
 	check(flight.debris.size() == 3 and absf(flight.debris[1].position.x - flight.debris[2].position.x) > .5,
 		"Debris separates on ground without duplicate spawning")
+	# v0.0.31: no free ride home from a wreck, so leave as the pause menu does.
 	flight._return_to_hangar()
+	check(current_scene==flight,"Wreck stays at the pad")
+	root.get_node("Navigation").open("res://scenes/hall.tscn")
 	await scene_changed
 	check(current_scene.name == &"Hall", "Return to hall")
+	for frame in 90: await physics_frame
 	current_scene._launch()
 	await scene_changed
 	flight = current_scene

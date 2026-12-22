@@ -1,0 +1,360 @@
+"""Repaint the rocket parts: one baked atlas per part instead of 5-18 tiled
+materials, hidden faces removed. Geometry, node names and pivots stay.
+
+    python3 tools/bake_parts.py [part ...]     (pip install bpy; all parts by default)
+Reads assets/source/parts/<part>.glb (the model as built, copied there on the
+first run), writes assets/models/<part>.glb, assets/textures/parts/<part>_*.webp
+and <part>.tres. Rebuilt a part with another script? Delete its copy in
+assets/source/parts first, then run this for that part.
+"""
+import json
+import math
+import re
+import shutil
+import sys
+import time
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bpy
+import bmesh
+import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+from PIL import Image, ImageDraw, ImageFont
+import bake_kit as kit
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT/"assets/source/parts"
+MODELS = ROOT/"assets/models"
+TEXTURES = ROOT/"assets/textures/parts"
+
+BIG = "tank wide titan capsule passenger lounge horizon booster heavy quad cargo_bay engine".split()
+SMALL = ("adapter aurora battery brace chute collar crate_large crate_small dispatch drogue ejector engine_cover fairing fin "
+         "heavy_cover hoist jetpack ladder lamp leaf leg ring shield shoulder solar sunbook sunframe sunleaf taper titan_ring wide_ring wing").split()
+# Lights, glass, solar cells and printed labels keep their own materials: code
+# switches some of them by name (worklight.gd, daylight.gd).
+KEEP = re.compile(r"LED|Nav(Port|Starboard)|LampLens|lamp$|screen$|[Gg]lazing|silicon|indicator|Discharge|Dial face|beacon|Crate code|Hazard|Ready|Standby|status|Tractor|Stencil")
+WHITE, TEAL, ORANGE = "#ece8db", "#2ba39a", "#f0692a"
+RECIPES = {
+    "Painted aluminium": dict(color=WHITE, rough=.40, chips=.55, grime=.62, tone=.12),
+    "Service enamel": dict(color="#c3d2cd", rough=.42, chips=.5, grime=.65, tone=.14),
+    "Lagoon enamel": dict(color=TEAL, rough=.38, chips=.72, grime=.6, tone=.2),
+    "Deep lagoon": dict(color="#155e63", rough=.40, chips=.6, grime=.6),
+    "Signal orange": dict(color=ORANGE, rough=.38, chips=.75, grime=.6, tone=.18),
+    "Corner orange": dict(color=ORANGE, rough=.40, chips=.9, grime=.75, tone=.18),
+    "Brushed aluminium": dict(color="#b9c3c8", rough=.33, metal=.88, kind="metal", grime=.7),
+    "Satin gunmetal": dict(color="#424d57", rough=.42, metal=.62, kind="metal", chips=.5, grime=.5),
+    "Polished contact wear": dict(color="#d9ceb0", rough=.24, metal=.9, kind="metal", grime=.45),
+    "Copper": dict(color="#dc8850", rough=.30, metal=.85, kind="metal", grime=.6, tone=.3),
+    "Heat patina": dict(color="#8a7f86", rough=.38, metal=.8, kind="metal", grime=.55, tone=.2, patina=1),
+    "Sintered ceramic": dict(color="#5b4a3d", rough=.86, kind="rubber", grime=.7, tone=.3),
+    "Boot tread": dict(color="#2a2f36", rough=.8, kind="rubber", grime=.35),
+    "Polymer grip": dict(color="#303a45", rough=.6, kind="rubber", grime=.35),
+    "Titanium": dict(color="#aebbc7", rough=.30, metal=.88, kind="metal", grime=.6, patina=.35),
+    "Ceramic": dict(color="#eef2ee", rough=.34, chips=.35, grime=.5),
+    "Carbon": dict(color="#2b333c", rough=.42, metal=.4, kind="metal", grime=.3),
+    "Coil": dict(color="#e08a45", rough=.28, metal=.85, kind="metal", grime=.5),
+    "Enamel": dict(color=TEAL, rough=.34, chips=.6, grime=.45),
+    "Porcelain": dict(color="#f1e8d2", rough=.36, chips=.5, grime=.55),
+    "Petrol": dict(color="#1d5560", rough=.40, chips=.55, grime=.5),
+    "Gold foil": dict(color="#f2b445", rough=.26, metal=.85, kind="metal", grime=.25, tone=.3),
+    "Cargo strap": dict(color="#3a4650", rough=.85, kind="rubber", grime=.5),
+    "Pip yellow": dict(color="#ffb02a", rough=.42, chips=.75, grime=.6),
+    "Ceramic trim": dict(color="#e6dcc0", rough=.40, chips=.5, grime=.6),
+}
+# Enamel shells that get panel lines: vertical seams, height step of the rings.
+PANELS = {"tank": (8, .45), "wide": (10, .57), "titan": (12, .7), "capsule": (8, .5), "passenger": (8, .5), "lounge": (10, .5), "horizon": (10, .5),
+          "booster": (6, .6), "battery": (8, .3), "adapter": (8, .4), "taper": (10, .4), "shoulder": (10, .4), "collar": (8, .3), "fairing": (6, .4), "cargo_bay": (8, .6)}
+# Stencils: text, letter height (m), angle (0 faces -Y), height, colour, quarter turns.
+MARKS = {
+    "tank": [("CHUBZ", .20, 1.57, .0, TEAL, 1), ("T-10", .11, -1.57, .32, "#33404a", 0), ("FUEL", .075, -1.57, .16, ORANGE, 0), ("CHUBZ", .20, -2.75, .0, TEAL, 1)],
+    "wide": [("CHUBZ", .30, 1.57, .0, TEAL, 1), ("T-24", .16, -1.57, .40, "#33404a", 0), ("FUEL", .10, -1.57, .18, ORANGE, 0), ("CHUBZ", .30, 3.14, .0, TEAL, 1)],
+    "titan": [("CHUBZ", .46, 1.25, .0, TEAL, 1), ("T-96", .24, -1.25, .55, "#33404a", 0), ("NO SMOKING", .10, -1.25, .28, ORANGE, 0), ("CHUBZ", .46, -2.4, .0, TEAL, 1)],
+    "booster": [("S-04", .13, 1.57, .45, "#33404a", 1), ("KEEP AWAY", .085, -1.57, .10, ORANGE, 1)],
+    "passenger": [("CREW", .13, 1.57, .30, TEAL, 0), ("C-02", .085, -1.57, .30, "#33404a", 0)],
+    "capsule": [("C-01", .085, 1.9, -.12, "#33404a", 0)],
+    "battery": [("40 kWh+", .10, 1.57, .0, "#33404a", 0)],
+    "taper": [("T-62", .12, 1.57, .0, "#33404a", 0)],
+    "shoulder": [("T-80", .12, 1.57, .0, "#33404a", 0)],
+    "fairing": [("N-01", .08, .7, -.05, "#33404a", 0)],
+}
+FONT = next((f for f in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "C:/Windows/Fonts/arialbd.ttf") if Path(f).exists()), None)
+
+
+def strip_hidden(objects):
+    """Drop faces nobody can see from outside the part. Each object is tested
+    alone: a gimbal or a door may move away from its neighbour."""
+    rng = np.random.default_rng(5)
+    dirs = rng.normal(size=(56, 3))
+    dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
+    total = gone = 0
+    for o in objects:
+        me = o.data
+        tree = BVHTree.FromPolygons([v.co for v in me.vertices], [p.vertices for p in me.polygons], epsilon=0)
+        size = max(o.dimensions)
+        dead = []
+        # Long slivers of a hull peek out between pipes: sample them densely.
+        for p in me.polygons:
+            n = p.normal
+            c = [me.vertices[i].co for i in p.vertices]
+            edge = max((c[0]-c[1]).length, (c[1]-c[2]).length, (c[2]-c[0]).length)
+            count = max(6, min(260, int(edge/.012)))
+            w = rng.random((count, 2))
+            w[:, 0] = (np.arange(count)+w[:, 0])/count
+            flip = rng.permutation(3)
+            hidden = True
+            for k in range(count):
+                u, v = w[k]
+                q = (1-u, u*(1-v), u*v)
+                pt = c[flip[0]]*q[0]+c[flip[1]]*q[1]+c[flip[2]]*q[2]+n*.0006
+                for j in range(12 if count > 12 else 24):
+                    d = Vector(dirs[(k*7+j) % len(dirs)])
+                    if d.dot(n) < 0:
+                        d = -d
+                    if tree.ray_cast(pt, d, size*4)[0] is None:
+                        hidden = False
+                        break
+                if not hidden:
+                    break
+            if hidden:
+                dead.append(p.index)
+        total += len(me.polygons)
+        gone += len(dead)
+        if dead and len(dead) < len(me.polygons):
+            b = bmesh.new()
+            b.from_mesh(me)
+            b.faces.ensure_lookup_table()
+            bmesh.ops.delete(b, geom=[b.faces[i] for i in dead], context="FACES")
+            b.to_mesh(me)
+            b.free()
+    return total, gone
+
+
+def kept_loops(o):
+    keep = [bool(KEEP.search(m.name)) for m in o.data.materials]
+    return np.array([i for p in o.data.polygons if keep[p.material_index] for i in p.loop_indices], dtype=int)
+
+
+def read_uv(o):
+    layer = o.data.uv_layers[0].data
+    uv = np.empty(len(layer)*2, np.float32)
+    layer.foreach_get("uv", uv)
+    return uv.reshape(-1, 2)
+
+
+def write_uv(o, loops, value):
+    if len(loops):
+        uv = read_uv(o)
+        uv[loops] = value
+        o.data.uv_layers[0].data.foreach_set("uv", uv.ravel())
+
+
+def unwrap(objects, margin):
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objects:
+        if not o.data.uv_layers:
+            o.data.uv_layers.new(name="UVMap")
+        keep = [bool(KEEP.search(m.name)) for m in o.data.materials]
+        for p in o.data.polygons:
+            p.select = not keep[p.material_index]
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objects[0]
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_mode(type="FACE")
+    bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=margin, area_weight=0, correct_aspect=True, scale_to_bounds=False)
+    bpy.ops.uv.average_islands_scale()
+    bpy.ops.uv.pack_islands(rotate=True, margin=margin, shape_method="AABB")
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def stencil(text, px=160):
+    font = ImageFont.truetype(FONT, px)
+    box = font.getbbox(text)
+    img = Image.new("L", (box[2]-box[0]+20, box[3]-box[1]+20), 0)
+    ImageDraw.Draw(img).text((10-box[0], 10-box[1]), text, 255, font=font)
+    a = np.asarray(img, np.float32)/255
+    # Stencil bridges.
+    for y in (.36, .70):
+        k = int(a.shape[0]*y)
+        a = a.copy()
+        a[k:k+max(2, a.shape[0]//34)] = 0
+    return a
+
+
+def details(part):
+    def extra(ctx):
+        P, N = ctx["P"], ctx["N"]
+        names = ctx["names"]
+        r = np.hypot(P[:, 0], P[:, 1])
+        a = np.arctan2(P[:, 0], -P[:, 1])
+        z = P[:, 2]
+        out = (N[:, 0]*P[:, 0]+N[:, 1]*P[:, 1])/np.maximum(r, 1e-6)
+        enamel = np.isin(ctx["ids"], [i for i, n in enumerate(names) if n in ("Painted aluminium", "Service enamel", "Lagoon enamel", "Ceramic", "Deep lagoon")])
+        skin = enamel & (out > .86) & (r > .30)
+        if part in PANELS and skin.any():
+            count, step = PANELS[part]
+            pitch = math.tau/count
+            d = np.abs((a/pitch-np.floor(a/pitch)-.5)*pitch)*r
+            lo, hi = np.percentile(z[skin], [1, 99])
+            rows = max(1, int(round((hi-lo)/step)))
+            levels = [lo+(hi-lo)*k/rows for k in range(1, rows)]
+            for v in levels:
+                d = np.minimum(d, np.abs(z-v))
+            groove = (1-kit.smooth(.0035, .0085, d))*skin
+            near = [v+s*.030 for v in levels for s in (-1, 1)] or [lo+.05, hi-.05]
+            dome = kit.rivets(a, z, r, max(24, int(56*np.median(r[skin])/.7)), near, .0085)*skin
+            ctx["height"] += dome*.0040-groove*.0050
+            ctx["color"] *= (1-.58*groove)[:, None]
+            ctx["edge"][:] = np.maximum(ctx["edge"], dome*.55)
+            # Plates were never painted from one can.
+            cell = np.floor(a/pitch-.5)*7+sum((z > v) for v in levels)*13
+            tint = (kit._hash(cell.astype(np.int64), np.int64(3)*np.ones(len(cell), np.int64), np.ones(len(cell), np.int64), 11)-.5)*.10
+            ctx["color"] *= (1+tint*skin)[:, None]
+        for text, height, theta, level, colour, turn in MARKS.get(part, []):
+            mask = stencil(text)
+            u = np.angle(np.exp(1j*(a-theta)))*r
+            v = z-level
+            if turn:
+                u, v = v, -u
+            k = mask.shape[0]/(height*1.13)
+            x = (u*k+mask.shape[1]/2).astype(int)
+            y = (mask.shape[0]/2-v*k).astype(int)
+            hit = skin & (np.abs(np.angle(np.exp(1j*(a-theta)))) < 1.3) & (x >= 0) & (x < mask.shape[1]) & (y >= 0) & (y < mask.shape[0])
+            w = np.zeros(len(P))
+            w[hit] = mask[y[hit], x[hit]]
+            w *= kit.smooth(.26, .36, ctx["mid"])
+            ctx["color"] += (kit.lin(colour)-ctx["color"])*w[:, None]*.92
+        for i, n in enumerate(names):
+            p = RECIPES.get(n, {}).get("patina", 0)
+            s = ctx["ids"] == i
+            if p and s.any():
+                # Straw, purple and blue bands of heated steel.
+                t = kit.fbm(P[s]*[1, 1, 2.2], 3.1, 77, 3)*1.7-.35+(z[s]-z[s].min())/max(.05, np.ptp(z[s]))*.35
+                ramp = np.array([kit.lin(c) for c in ("#9aa0a6", "#c09a62", "#8f5f7c", "#56709e", "#8d99a3")])
+                q = np.clip(t, 0, .999)*4
+                j = q.astype(int)
+                f = (q-j)[:, None]
+                ctx["color"][s] += ((ramp[j]*(1-f)+ramp[j+1]*f)*(.75+.5*ctx["mid"][s])[:, None]-ctx["color"][s])*p*.8
+    return extra
+
+
+def mean_colour(m):
+    """Average base colour of a tiled material without a recipe."""
+    node = m.node_tree.nodes.get("Principled BSDF")
+    link = node.inputs["Base Color"].links
+    if link:
+        for n in m.node_tree.nodes:
+            if n.type == "TEX_IMAGE" and n.image and n.image.colorspace_settings.name == "sRGB":
+                a = np.empty(len(n.image.pixels), np.float32)
+                n.image.pixels.foreach_get(a)
+                c = a.reshape(-1, 4)[:, :3].mean(0)
+                return np.where(c <= .04045, c/12.92, ((c+.055)/1.055)**2.4)
+    return np.array(node.inputs["Base Color"].default_value[:3])
+
+
+def save(a, path, quality, scale=1):
+    img = Image.fromarray((np.clip(a[::-1], 0, 1)*255+.5).astype(np.uint8))
+    if scale != 1:
+        img = img.resize((img.width//scale, img.height//scale), Image.LANCZOS)
+    img.save(path, quality=quality, method=5)
+
+
+def write_import(path, normal=False):
+    """VRAM compression from the first import; Godot fills in the rest."""
+    f = Path(str(path)+".import")
+    if f.exists():
+        return
+    f.write_text("[remap]\n\nimporter=\"texture\"\ntype=\"CompressedTexture2D\"\n\n[deps]\n\nsource_file=\"res://%s\"\n\n[params]\n\ncompress/mode=2\ncompress/high_quality=false\ncompress/normal_map=%d\nmipmaps/generate=true\nprocess/size_limit=%d\n" % (path.relative_to(ROOT).as_posix(), 1 if normal else 0, 1024 if normal else 0), newline="\n")
+
+
+def write_material(name, folder):
+    res = "res://"+folder.relative_to(ROOT).as_posix()+"/"
+    (folder/(name+".tres")).write_text("""[gd_resource type="ORMMaterial3D" load_steps=4 format=3]
+
+[ext_resource type="Texture2D" path="%(r)s%(n)s_color.webp" id="1"]
+[ext_resource type="Texture2D" path="%(r)s%(n)s_orm.webp" id="2"]
+[ext_resource type="Texture2D" path="%(r)s%(n)s_normal.webp" id="3"]
+
+[resource]
+resource_name = "%(n)s baked"
+albedo_texture = ExtResource("1")
+orm_texture = ExtResource("2")
+normal_enabled = true
+normal_texture = ExtResource("3")
+ao_light_affect = 0.35
+""" % dict(r=res, n=name), newline="\r\n")
+
+
+def link_material(glb, name, folder):
+    """Point the model's import at the external material."""
+    f = Path(str(glb)+".import")
+    sub = '_subresources={\n"materials": {\n"%s baked": {\n"use_external/enabled": true,\n"use_external/path": "res://%s/%s.tres"\n}\n}\n}' % (name, folder.relative_to(ROOT).as_posix(), name)
+    if f.exists():
+        s = f.read_text()
+        s = re.sub(r"_subresources=\{.*?\n?\}(?=\n(gltf|fbx|\Z|\n))", lambda m: sub, s, count=1, flags=re.S)
+        s = s.replace("gltf/embedded_image_handling=1", "gltf/embedded_image_handling=2")
+    else:
+        s = '[remap]\n\nimporter="scene"\nimporter_version=1\ntype="PackedScene"\n\n[deps]\n\nsource_file="res://%s"\n\n[params]\n\n%s\n' % (glb.relative_to(ROOT).as_posix(), sub)
+    f.write_text(s, newline="\n")
+
+
+def bake(name, size):
+    start = time.time()
+    SOURCE.mkdir(parents=True, exist_ok=True)
+    TEXTURES.mkdir(parents=True, exist_ok=True)
+    source = SOURCE/(name+".glb")
+    if not source.exists():
+        shutil.copy(MODELS/(name+".glb"), source)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=str(source))
+    objects = [o for o in bpy.data.objects if o.type == "MESH"]
+    poses = {o: o.matrix_world.copy() for o in objects}
+    for o in objects:
+        if o.data.users > 1:
+            o.data = o.data.copy()
+        b = bmesh.new()
+        b.from_mesh(o.data)
+        bmesh.ops.triangulate(b, faces=b.faces)
+        b.to_mesh(o.data)
+        b.free()
+    total, gone = strip_hidden(objects)
+    kept = {o: kept_loops(o) for o in objects}
+    labels = {o: read_uv(o)[kept[o]] for o in objects if o.data.uv_layers}
+    unwrap(objects, .003 if size > 1024 else .005)
+    for o in objects:
+        write_uv(o, kept[o], 20.0)      # out of the way of the atlas
+    recipes = dict(RECIPES)
+    for o in objects:
+        for m in o.data.materials:
+            if m.name not in recipes and not KEEP.search(m.name):
+                recipes[m.name] = dict(color=mean_colour(m), rough=.45, chips=.55, grime=.6, metal=.05)
+                print("  no recipe:", m.name)
+    f = kit.facts(objects, size, .45, .014, 32)
+    maps = kit.paint(f, recipes, 34+len(name), details(name))
+    for o in labels:
+        write_uv(o, kept[o], labels[o])
+    save(maps["color"], TEXTURES/(name+"_color.webp"), 90)
+    save(maps["orm"], TEXTURES/(name+"_orm.webp"), 86, 2)
+    save(maps["normal"], TEXTURES/(name+"_normal.webp"), 92)
+    for key in ("color", "orm", "normal"):
+        write_import(TEXTURES/("%s_%s.webp" % (name, key)), key == "normal")
+    write_material(name, TEXTURES)
+    mat = bpy.data.materials.new(name+" baked")
+    mat.use_nodes = True
+    kit.assign(objects, mat, [m.name for o in objects for m in o.data.materials if KEEP.search(m.name)])
+    for o in objects:
+        me = o.data
+        used = {p.material_index for p in me.polygons}
+        for i in reversed(range(len(me.materials))):
+            if i not in used:
+                me.materials.pop(index=i)
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.export_scene.gltf(filepath=str(MODELS/(name+".glb")), use_selection=True, export_tangents=False)
+    link_material(MODELS/(name+".glb"), name, TEXTURES)
+    print("BAKED %s %d faces -%d hidden, %d s" % (name, total, gone, time.time()-start), flush=True)
+
+
+if __name__ == "__main__":
+    wanted = [a for a in sys.argv[1:] if not a.startswith("-")] or BIG+SMALL
+    for part in wanted:
+        bake(part, 2048 if part in BIG else 1024)

@@ -92,7 +92,7 @@ func run():
 	await ticks(8)
 	access.disembark()
 	var p = access.player
-	check(p.jetpack!=null and p.jetpack.model!=null and p.jetpack.model.get_parent()==p.suit,"Pack on Chubz's back outside")
+	check(p.jetpack!=null and p.jetpack.model!=null and p.jetpack.model.get_parent()==p.suit.torso,"Pack on Chubz's back outside")
 	check(p.jetpack.needle!=null and p.jetpack.nozzles.size()==2 and p.jetpack.model.find_child("NozzleL",true,false)!=null,"Model has gauge needle and nozzles")
 	# Walk-free spot on the pad floor, away from the lift and the rocket.
 	var away: Vector3 = Vector3(access.capsule.x,0,access.capsule.z)-Vector3(access.rig.position.x,0,access.rig.position.z)

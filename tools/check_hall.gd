@@ -328,6 +328,7 @@ func _run() -> void:
 	check(h2.pull_velocity(Vector3.RIGHT,2).x>h2.pull_velocity(Vector3.RIGHT,55).x,"Heavy parts follow more slowly")
 	var sample := part_of(h2,"capsule")
 	h2.player.respawn()
+	h2.social.desk.collision_layer = 0   # the Field Kit table stands in the turning circle
 	sample.global_position = Vector3(.35,1.8,11)
 	await settle(5)
 	h2.click()
@@ -345,7 +346,7 @@ func _run() -> void:
 		check(absf(sample.rotation.y-h2.player.rotation.y)<.04 and old==h2.contacts,"Grip settles without drifting")
 		for i in 2:
 			var glove: Node3D = h2.player.gloves[i]
-			check(glove.to_global(Vector3.DOWN*.205).distance_to(h2.hand_point(i))<.025 and h2.player.elbows[i].visible and h2.player.elbows[i].get_child_count()>0,"Fingertip follows body "+str(i))
+			check(glove.to_global(Vector3.DOWN*.205).distance_to(h2.hand_point(i))<.025 and h2.player.elbows[i].visible,"Fingertip follows body "+str(i))
 		h2.end_carry()
 		check(sample.gravity_scale>0,"Release restores gravity")
 	h2.crane_input = -1

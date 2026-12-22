@@ -4,7 +4,7 @@ extends CharacterBody3D
 
 const Grip = preload("res://scripts/hall_grip.gd")
 const World = preload("res://scripts/flight/world.gd")
-const PIP = preload("res://assets/models/pip.glb")
+const Chubz = preload("res://scripts/chubz/chubz.gd")
 const CLIMB_SPEED := 3.4
 const SWIM_SPEED := 1.85
 const FLOAT_DEPTH := .48
@@ -15,13 +15,10 @@ const GRAVITY := 22.0
 const EYE := 1.45
 const BODY_LAYER := 1 << 19
 
-var suit: Node3D
-var arms: Array = []
-var gloves: Array = []
-var elbows: Array = []
-var feet: Array = []
-var features: Array = []
-var lips: Array = []
+var suit: Chubz
+var arms: Array = []       # shoulders
+var gloves: Array = []     # wrists; fingertips at local (0,-.205,0)
+var elbows: Array = []     # telescopes, visible while an arm is out
 var emotion: int = 0
 var mood_time: float = 0.0
 var phase: float = 0.0
@@ -73,66 +70,13 @@ func _ready() -> void:
 	camera.cull_mask = 0xFFFFF & ~BODY_LAYER
 	head.add_child(camera)
 	camera.current = true
-	suit = PIP.instantiate()
+	suit = Chubz.new()
 	suit.rotation.y = PI
 	add_child(suit)
-	for side in [-1,1]:
-		var arm := Node3D.new()
-		arm.position = Vector3(side*.50,.77,0)
-		suit.add_child(arm)
-		arms.append(arm)
-		var glove := Node3D.new()
-		glove.position.y = -.24
-		suit.add_child(glove)
-		var elbow := Node3D.new()
-		suit.add_child(elbow)
-		elbows.append(elbow)
-		glove.position += arm.position
-		gloves.append(glove)
-		var foot := Node3D.new()
-		foot.position = Vector3(side*.23,.26,0)
-		suit.add_child(foot)
-		feet.append(foot)
-	for mesh in suit.find_children("*","MeshInstance3D",true,false):
-		var id := String(mesh.name).split(".")[0].split("_")[0].split(" ")[0]
-		var side := int(mesh.position.x>0)
-		if id in ["Glove","Hand","Cuff","Finger","Thumb"]:
-			mesh.reparent(gloves[side])
-		elif id in ["Shoulder","Sleeve"]:
-			# Reuse the tailored fabric and its folds for the extension.
-			if id=="Sleeve" and mesh.get_aabb().size.y>.15:
-				var extension := MeshInstance3D.new()
-				extension.mesh = mesh.mesh
-				var bounds := extension.get_aabb()
-				extension.scale = Vector3(.84,1.04/bounds.size.y,.84)
-				extension.position.y = .02-bounds.end.y*extension.scale.y
-				elbows[side].add_child(extension)
-			mesh.reparent(arms[side])
-		elif id in ["Toe","Boot","Tread","Sole"]:
-			mesh.reparent(feet[side])
-		else:
-			mesh.layers = BODY_LAYER
-		if id in ["Eye","Brow","Cheek","Mouth","Catchlight"]:
-			features.append([mesh,id,mesh.scale,mesh.position,mesh.rotation.z])
-
-	# A segmented lip follows the curve of the face under the visor.
-	Kit.patch(suit,BODY_LAYER)
-	thumb_tip=Kit.bit(suit,Vector3(.1,.253,.107),Vector3.ZERO,Color("263344"),1)
-	thumb_tip.hide()
-	var ink := StandardMaterial3D.new()
-	ink.albedo_color = Color("#171a27")
-	var lip := SphereMesh.new()
-	lip.radius = .013
-	lip.height = .026
-	lip.radial_segments = 10
-	lip.rings = 5
-	lip.material = ink
-	for i in 19:
-		var bead := MeshInstance3D.new()
-		bead.mesh = lip
-		bead.layers = BODY_LAYER
-		suit.add_child(bead)
-		lips.append(bead)
+	suit.set_layers(BODY_LAYER,1)
+	arms = suit.arms
+	gloves = suit.hands
+	elbows = suit.booms
 
 
 const Kit = preload("res://scripts/social/kit.gd")
@@ -142,7 +86,7 @@ var equipped := 0
 var prop: Node3D
 var shove := Vector3.ZERO
 var partner:Node3D
-var thumb_tip: MeshInstance3D
+var buddy_cam := 0.0       # 0 own eyes .. 1 in front, watching the dance
 
 func equip(id: int) -> void:
 	if equipped==id: return
@@ -152,12 +96,12 @@ func equip(id: int) -> void:
 	if id:
 		prop=Kit.prop(id)
 		gloves[1].add_child(prop)
-		prop.position=Vector3(0,-.14,.056)
+		prop.position=Vector3(0,-.135,-.03)
 		prop.scale=Vector3.ONE*(.61 if id==1 else .76)
 
-func perform(id: int) -> void:
+func perform(id: int, from := 0.0) -> void:
 	action=id
-	played=0
+	played=from
 	if id<Kit.FACE.size(): emote(Kit.FACE[id])
 
 
@@ -168,127 +112,71 @@ func emote(index: int) -> void:
 
 func _process(dt: float) -> void:
 	played += dt/maxf(1.,Engine.time_scale)
-	var blend := Kit.weight(played)
-	thumb_tip.hide()
-	if played>=2.35: action=0
 	mood_time = maxf(0,mood_time-dt)
 	if mood_time<=0: emotion = 0
 	var level := level_basis().transposed()*velocity
 	var speed := Vector2(level.x,level.z).length()
-	var step := minf(1,speed/WALK) if is_on_floor() or puppet else minf(1,absf(level.y)*.5) if climbing else 0.0
+	var grounded := is_on_floor() or puppet
+	var step := minf(1,speed/WALK) if grounded else minf(1,absf(level.y)*.5) if climbing else 0.0
 	if swimming:
 		step = clampf(speed*.35,.25,1.0)
 	phase = fmod(phase+dt*(6+speed*1.12),TAU)
 	var pulling: bool = hall_mode and grip.pulling()
 	var hugging := holding_rail or cargo_hands.size()==2   # v18 cargo
-	if is_instance_valid(prop): prop.visible=not hugging and not pulling and (action==0 or action>=12)
-	var weight := 1-exp(-14*dt)
-	var bounce := absf(sin(phase))*step*.065
-	var joy := float(emotion==3)*absf(sin(mood_time*6))
-	var giggle := float(emotion==1)*sin(mood_time*21)
-	suit.position.y = bounce+.105*joy+.016*giggle
-	suit.rotation.z = .085*sin(phase)*step+.05*giggle+.085*float(emotion==2)
-	head.position.y = EYE+bounce*.32
+	if action and (played>=Kit.length(action) or action==Kit.DANCE and (speed>1.2 or pulling or hugging or climbing or swimming)): action=0
+	if is_instance_valid(prop): prop.visible=not hugging and not pulling and (action==0 or action in [12,13])
+	suit.phase = phase
+	suit.stride = lerpf(suit.stride,step,1-exp(-14*dt))
+	suit.swimming = swimming
+	suit.airborne = not grounded and not climbing and not swimming and not hugging and absf(level.y)>.6
+	suit.mood = Chubz.WALK_MOODS[emotion]
+	suit.action = action
+	suit.played = played
+	suit.equipped = equipped!=0 and is_instance_valid(prop) and prop.visible
+	suit.gaze = Vector2(0,look_x*.5)
+	var into := (transform*suit.transform).affine_inverse()
+	for i in 2:
+		if holding_rail:
+			# The handhold and suit share a moving parent. Never cache a
+			# world-space grip across network updates or origin shifts.
+			suit.targets[i] = into*(Vector3.RIGHT*(.154 if i==0 else -.154))
+		elif hugging or pulling:
+			suit.targets[i] = suit.to_local(cargo_hands[i] if hugging else grip.hand_point(i))
+		else:
+			suit.targets[i] = null
+	suit.partner_hand = null
+	if action==11 and is_instance_valid(partner):
+		suit.partner_hand = suit.to_local((global_position+partner.global_position)*.5)+Vector3.UP*1.42
+	suit.animate(dt)
+	if is_instance_valid(prop): prop.basis = gloves[1].basis.orthonormalized().inverse()
+	head.position.y = EYE+suit._bounce*.32*float(action!=Kit.DANCE)
 	# The hall disables engine interpolation. Blend only local translation,
 	# leaving the mouse, animation and already smoothed network puppets alone.
 	if hall_mode and not puppet and not remote and get_tree().physics_interpolation:
 		camera.position = head.global_basis.inverse() * last_step * (Engine.get_physics_interpolation_fraction() - 1.0)
-	for i in 2:
-		var side := i*2-1
-		var stride := side*sin(phase)*step
-		var foot: Node3D = feet[i]
-		foot.position.z = .13*stride+.075
-		foot.position.y = .26+.11*maxf(0,side*cos(phase))*step
-		foot.rotation.x = -.32*stride
-		var arm: Node3D = arms[i]
-		var swing := .72*stride-.25-.45*joy-.25*giggle
-		if swimming:
-			swing = 1.0+.85*stride
-		var glove: Node3D = gloves[i]
-		var elbow: Node3D = elbows[i]
-		var pose := Basis.from_euler(Vector3(swing,0,side*(.18+joy*1.35)))
-		elbow.visible = false
-		if pulling or hugging:
-			var tip: Vector3
-			if holding_rail:
-				# The handhold and suit share a moving parent. Never cache a
-				# world-space grip across network updates or origin shifts.
-				var bar := Vector3.RIGHT*(.154 if i==0 else -.154)
-				tip = (transform*suit.transform).affine_inverse()*bar
-			else:
-				tip = suit.to_local(cargo_hands[i] if hugging else grip.hand_point(i))
-			var reach := tip-arm.position
-			if reach.length()>.55:
-				var joint := arm.position+reach*.37+Vector3(side*.22,-.29,0)
-				var axis := (joint-tip).normalized()
-				var front := Vector3.RIGHT.cross(axis).normalized()
-				if front.is_zero_approx(): front = Vector3.FORWARD
-				glove.basis = Basis(axis.cross(front),axis,front)
-				glove.position = tip+axis*.205
-				elbow.visible = true
-				elbow.position = joint
-				elbow.basis = glove.basis.scaled_local(Vector3(1,joint.distance_to(glove.position),1))
-				var upper := joint-arm.position
-				arm.basis = Basis(Quaternion(Vector3.DOWN,upper.normalized())).scaled_local(Vector3(1,upper.length()/.228,1))
-				continue
-			# A very close contact (e.g. the tow handle beside the player).
-			glove.basis = pose
-			glove.position = tip+pose.y*.205
-			arm.basis = pose
-			continue
-		if i==1 and equipped:
-			pose=Basis.from_euler(Vector3(-1.32,0,-.19))
-		if action and (i==1 or action<=4 or action==10):
-			pose=pose.slerp(Kit.pose(action,played,side),blend)
-		arm.basis=pose
-		glove.basis=pose
-		glove.position=arm.position-pose.y*.24
-		if i==1:
-			if prop: prop.basis=pose.inverse()
-			if action in [6,9,11]:
-				var goal := Vector3(.32,1.31,.38) if action==6 else (Vector3(.095,1.19,.47) if action==9 else Vector3(.38,1.18,.57))
-				if action==11 and is_instance_valid(partner):
-					var middle:Vector3=(global_position+partner.global_position)*.5
-					goal=suit.to_local(middle)+Vector3.UP*1.23
-					goal=arm.position+(goal-arm.position).limit_length(.94)
-				glove.position=glove.position.lerp(goal,blend)
-				var link := arm.position-glove.position
-				arm.basis=Basis(Quaternion(Vector3.UP,link.normalized())).scaled_local(Vector3(1,minf(1.48,link.length()/.24),1))
-				elbow.visible=true
-				elbow.position=arm.position
-				elbow.basis=Basis(Quaternion(Vector3.UP,link.normalized())).scaled_local(Vector3(1,link.length(),1))
-			if action in [7,8]:
-				glove.rotate_object_local(Vector3.UP,blend*(1.55 if action==7 else -1.55))
-				var sign_y:=1 if action==7 else -1
-				thumb_tip.visible=blend>.35
-				thumb_tip.position=glove.position+Vector3(-.065,.164*sign_y*blend,.126)
-				thumb_tip.rotation.z=.21*sign_y
+	_watch_dance(dt)
 
-	for i in lips.size():
-		var x := (i-9)/9.0
-		var curve: float = [.006,.034,-.033,.046,-.012][emotion]
-		lips[i].position = Vector3(.076*x,1.065+curve*x*x,.349-.006*x*x)
-	for item in features:
-		var mesh: MeshInstance3D = item[0]
-		var side := signf(mesh.position.x)
-		var target: Vector3 = item[2]
-		var pos: Vector3 = item[3]
-		var roll: float = item[4]
-		match item[1]:
-			"Eye","Catchlight":
-				target.y *= [1.,.28,1.14,.72,.68][emotion]
-				if emotion==2: pos.y -= .019
-			"Brow":
-				roll += side*[0.,.2,-.55,.13,.61][emotion]
-				pos.y += [0.,.013,0.,.03,-.023][emotion]
-			"Mouth":
-				mesh.visible = emotion==1
-				target.x *= 1.62
-				target.y *= [0.31,1.18,.55,.72,.34][emotion]
-			"Cheek": target *= 1.24 if emotion in [1,3,4] else 1.
-		mesh.scale = mesh.scale.lerp(target,weight)
-		mesh.position = mesh.position.lerp(pos,weight)
-		mesh.rotation.z = lerpf(mesh.rotation.z,roll,weight)
+
+## The dancer sees itself: the view swings out in front and returns with the
+## first step. Walls and the ground shorten the boom.
+func _watch_dance(dt: float) -> void:
+	if puppet or remote: return
+	var on := action==Kit.DANCE and camera.current
+	if not on and buddy_cam<=0.0: return
+	buddy_cam = move_toward(buddy_cam,float(on),dt*(2.6 if on else 6.0))
+	var w := smoothstep(0.0,1.0,buddy_cam)
+	camera.cull_mask = 0xFFFFF if w>.12 else 0xFFFFF & ~BODY_LAYER
+	if w<=.001:
+		camera.transform = Transform3D.IDENTITY
+		return
+	var unit := global_basis.get_scale().x
+	var from := global_position+global_basis.y*1.1
+	var away := (global_basis*Vector3(sin(w*PI),.30*w,cos(w*PI))).normalized()*3.5*w*unit
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from,from+away*1.08,1|2|4|16|32,[get_rid()]))
+	if hit: away *= clampf((hit.position-from).length()/(away.length()*1.08),.15,1.0)*.92
+	var goal := Transform3D(Basis.looking_at((-away).normalized(),global_basis.y.normalized()),from+away)
+	var own := head.global_transform.orthonormalized()
+	camera.global_transform = Transform3D(own.basis.slerp(goal.basis,w),own.origin.lerp(goal.origin,smoothstep(0.0,.35,w)))
 
 
 func _unhandled_input(event: InputEvent) -> void:

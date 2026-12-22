@@ -1,8 +1,9 @@
 extends Node3D
 ## Edits rocket layouts with the free camera and provides the legacy launch workflow.
 
-const PIP = preload("res://assets/models/pip.glb")
+const Chubz = preload("res://scripts/chubz/chubz.gd")
 
+var pip: Chubz
 var clock := OptionButton.new()
 var staging := preload("res://scripts/staging.gd").new()
 var mismatch: bool = false
@@ -22,12 +23,16 @@ var launch: Button
 var highlight := StandardMaterial3D.new()
 
 
+func _process(delta: float) -> void:
+	pip.animate(delta)
+
+
 func _ready() -> void:
 	physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(markers)
 	SetDressing.sky(self, true)
 	SetDressing.ground(self, 80, Color("#374951"))
-	var pip := PIP.instantiate() as Node3D
+	pip = Chubz.new()
 	pip.position = Vector3(2.1,0,.7)
 	add_child(pip)
 	add_child(camera)
