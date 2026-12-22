@@ -128,9 +128,11 @@ def unwrap(objects, margin=.004, angle=66):
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
-def facts(objects, size, ao_distance=.35, edge=.012, ao_samples=48):
+def facts(objects, size, ao_distance=.35, edge=.012, ao_samples=48, around=()):
     """Bake the geometry maps. Each object is baked alone, so limbs that move
-    do not leave their shadow on the body."""
+    do not leave their shadow on the body. With `around` (fixed furniture,
+    may be an empty list) everything shades everything."""
+    together = around != ()
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
@@ -182,7 +184,7 @@ def facts(objects, size, ao_distance=.35, edge=.012, ao_samples=48):
         scene.render.bake.normal_space = "OBJECT"
         for o in objects:
             for other in objects:
-                other.hide_render = other is not o
+                other.hide_render = other is not o and not together
             saved[o] = [s.material for s in o.material_slots]
             for s in o.material_slots:
                 s.material = probes[s.material.name][0]

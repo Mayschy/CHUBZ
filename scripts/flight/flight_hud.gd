@@ -3,6 +3,8 @@ extends Node
 
 signal stage_requested
 
+var lines_book := preload("res://scripts/flight/crew_lines.gd").new()
+
 const SPECTATOR_TEXT := "No passenger module — watching the flight"
 
 var flight: FlightSession
@@ -31,13 +33,12 @@ func setup() -> void:
 	canvas.add_child(flight.hud)
 	var hud = flight.hud
 	# Crew chatter: a speech bubble above the pilot portrait.
-	flight.crew = _speech(canvas,Session.say("Harness snug."))
+	lines_book.flight = flight
+	flight.crew = _speech(canvas,"")
 	# Engines & fuel: staging readout and the big Stage button.
 	flight.stage_info = _label(hud.engines.content,Vector2(92,132),Vector2(298,66),"",16)
 	flight.ignition = SetDressing.button(_row(hud.engines.content,Vector2(92,200),Vector2(296,44)), "Stage 1 [Space]", stage_requested.emit)
 	flight.ignition.disabled = flight.rocket.fuel <= 0.0
-	if flight.ignition.disabled:
-		flight.crew.text = Session.say("Did we pack a tank?")
 	# Recovery & heat: parachute / hull status text.
 	flight.conditions = _label(hud.recovery.content,Vector2(18,140),Vector2(370,65),"",16)
 	# Controls: key caps and the way back to the workshop.
@@ -131,6 +132,7 @@ func _speech(canvas: CanvasLayer, text: String) -> Label:
 	style.shadow_offset = Vector2(0,3)
 	bubble.add_theme_stylebox_override("panel",style)
 	canvas.add_child(bubble)
+	bubble.hide()
 	bubble.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	bubble.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	bubble.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -211,7 +213,6 @@ func refresh(t: FlightSession.Telemetry, delta: float) -> void:
 	vehicle.engines = flight.rocket.engines.size()
 	vehicle.stage = flight.stage
 	vehicle.stages = Workshop.stages
-	bubble.visible = flight.crew.text!=""
 	flight.hud.portraits = crew_panel.row_width()
 	_place_boarding_label()
 	# Temperature and remaining ablator are already on the gauge above.
@@ -243,26 +244,9 @@ func refresh(t: FlightSession.Telemetry, delta: float) -> void:
 	flight.portrait.stable = t.orbit.get("pe",-1)>t.air_top
 	flight.portrait.react(t,delta)
 	crew_panel.react(t,delta)
-	if t.broken:
-		flight.crew.text = Session.say("Vehicle lost.")
-		return
-	if t.launched:
-		if t.afloat:
-			flight.crew.text = Session.say("We float! Mostly.")
-		elif t.finished and t.on_ground:
-			flight.crew.text = Session.say("Back on solid ground.") if t.success else Session.say("That was a rough one.")
-		elif t.inflation > 0:
-			flight.crew.text = Session.say("Nice and slow.")
-		elif flight.portrait.stable:
-			flight.crew.text = Session.say("Look! A whole planet.")
-		elif t.fuel <= 0.0:
-			flight.crew.text = Session.say("It got very quiet.")
-		elif t.spin > 0.85:
-			flight.crew.text = Session.say("Which way was up?")
-		elif t.thrust > t.mass * 17:
-			flight.crew.text = Session.say("My cheeks are vibrating.")
-		else:
-			flight.crew.text = Session.say("Flight systems nominal. Probably.")
+	var line: String = lines_book.watch(t,delta)
+	flight.crew.text = Session.say(line) if line else ""
+	bubble.visible = line!=""
 
 
 ## Painted monitor bezel laid over a live portrait (16 px outside the frame border).

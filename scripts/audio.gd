@@ -58,14 +58,25 @@ var chord: Array[AudioStreamPlayer]
 var hum: AudioStreamPlayer
 var horn: AudioStreamPlayer
 var clank: AudioStreamPlayer
-var plasma: AudioStreamPlayer
-var roar: AudioStreamPlayer
+var roar: AudioStreamPlayer          # Atlas, Cyclone
+var buzz: AudioStreamPlayer          # Copperbell
+var grain: AudioStreamPlayer         # solid booster
+var ion_hum: AudioStreamPlayer
+var ion_air: AudioStreamPlayer
+var ion_beat: AudioStreamPlayer
 var scrape: AudioStreamPlayer
 var machinery: Array[AudioStreamPlayer]
 var next_machine: int = 0
 var dispatch: AudioStreamPlayer
 var boot: AudioStreamPlayer
 var ignition: AudioStreamPlayer
+var cutoff: AudioStreamPlayer
+var spark: AudioStreamPlayer
+var discharge: AudioStreamPlayer
+var burned := 0.0            # s the chemical engines have been running
+var charged := 0.0           # s the Aurora has been running, and off
+var dark := 1.0
+var hot := 0.0               # smoothed mean thrust of the engine heard, N
 var slosh: AudioStreamPlayer
 var muted_driver := AudioServer.get_driver_name() == "Dummy"
 
@@ -139,12 +150,19 @@ func _ready() -> void:
 	hum = voice("hum",3.0)
 	horn=voice("horn",.46)
 	clank=voice("clank",.33)
-	plasma = voice("plasma",2.0)
-	roar = voice("roar",4.0)
+	roar = engine_voice("burn_heavy")
+	buzz = engine_voice("burn_light")
+	grain = engine_voice("burn_solid")
+	ion_hum = engine_voice("aurora_hum")
+	ion_air = engine_voice("aurora_ion")
+	ion_beat = engine_voice("aurora_pulse")
 	scrape = voice("scrape",1.3)
 	machinery = [voice("valve",1.6),voice("press",1.2),voice("hoist",2.7),scrape]
 	boot = voice("step",.27)
-	ignition = voice("ignition",1.4)
+	ignition = engine_voice("burn_start",false)
+	cutoff = engine_voice("burn_stop",false)
+	spark = engine_voice("aurora_start",false)
+	discharge = engine_voice("aurora_stop",false)
 	slosh = voice("splash",1.5)
 	dispatch = AudioStreamPlayer.new()
 	dispatch.stream = machinery[0].stream
@@ -152,6 +170,19 @@ func _ready() -> void:
 	add_child(dispatch)
 	voices[dispatch] = "valve"
 	level(dispatch,.21)
+
+
+## Engines come from tools/make_engine_sounds.py, too rich to synthesise at start.
+func engine_voice(kind: String, looped := true) -> AudioStreamPlayer:
+	var player := AudioStreamPlayer.new()
+	var stream: AudioStreamOggVorbis = load("res://assets/sound/"+kind+".ogg")
+	stream.loop = looped
+	player.stream = stream
+	player.name = kind
+	add_child(player)
+	voices[player] = kind
+	level(player,0)
+	return player
 
 
 func splash(power: float) -> void:
@@ -183,7 +214,7 @@ func voice(kind: String, seconds: float) -> AudioStreamPlayer:
 	sample.format = AudioStreamWAV.FORMAT_16_BITS
 	var frames := int(seconds*RATE)
 	var overlap := 0
-	if kind in ["hum","roar","jet","plasma"]:
+	if kind in ["hum","jet"]:
 		sample.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		sample.loop_end = frames
 		overlap = int(RATE*.22)
@@ -220,16 +251,8 @@ func voice(kind: String, seconds: float) -> AudioStreamPlayer:
 				amplitude=.52*tanh(1.6*sin(phase*(460-220*t))+.6*sin(phase*(695-327*t)))*smoothstep(0,.04,t)
 			"clank":
 				amplitude=(.42*sin(phase*1120)+.23*sin(phase*2431)+.14*noise)*exp(-14*t)
-			"plasma":
-				amplitude = .17*sin(phase*110)+.09*sin(phase*221)+.04*sin(phase*660)+.22*mid
 			"hum":
 				amplitude = .09*sin(phase*60)+.045*sin(phase*121)+1.4*body+.24*air
-			"roar","ignition":
-				# Broad pressure fluctuations, turbulent air and a soft startup thump.
-				var surge := .94+.09*sin(phase*1.17)+.055*sin(phase*3.71)
-				amplitude = (5.8*(body-sub)+.56*air)*surge
-				if kind=="ignition":
-					amplitude = (amplitude+.51*sin(phase*(96-28*t)))*smoothstep(0,.085,t)*exp(-2.6*t)
 			"valve":
 				amplitude = (.8*(mid-low)+.14*(noise-mid))*smoothstep(0,.09,t)*exp(-2*t)
 			"press":
@@ -278,7 +301,7 @@ func voice(kind: String, seconds: float) -> AudioStreamPlayer:
 			# Equal-power blend into the material immediately before loop start.
 			var angle := PI*.5*(i-frames)/overlap
 			amplitude = amplitude*cos(angle)+preroll[i-frames]*sin(angle)
-		if kind in ["roar","ignition","hum","press","jet","sneeze"]:
+		if kind in ["hum","press","jet","sneeze"]:
 			amplitude = tanh(amplitude)
 		pcm.encode_s16((i-overlap)*2,int(clampf(amplitude,-1,1)*32767))
 	sample.data = pcm
@@ -319,8 +342,8 @@ func volume_changed(key: String, value: float) -> void:
 		deck[id].volume_linear = deck_gain[id]*music*.01*STREAM_GAIN
 
 
-func loop_level(player: AudioStreamPlayer, target: float, dt: float) -> void:
-	var gain := lerpf(gains[player],target,1-exp(-8*dt))
+func loop_level(player: AudioStreamPlayer, target: float, dt: float, rate := 8.0) -> void:
+	var gain := lerpf(gains[player],target,1-exp(-rate*dt))
 	if target==0 and gain<.0005:
 		player.stop()
 		gain = 0
@@ -419,13 +442,19 @@ func _process(dt: float) -> void:
 	var flight: bool = scene.scene_file_path==get_parent().PAD
 	var current := ""
 	var power := 0.0
+	var light := 0.0
+	var solid := 0.0
+	var size := 0.0
 	var ion := 0.0
 	if scene.get_instance_id()!=scene_id:
 		scene_id = scene.get_instance_id()
 		stage = 0
 		stride = 0
 		last_hook = scene.hook_y if hall else 0
-		for player in [boot,ignition,dispatch]+machinery:
+		burned = 0
+		charged = 0
+		dark = 1
+		for player in [boot,ignition,cutoff,spark,discharge,dispatch]+machinery:
 			player.stop()
 	if hall:
 		current = "hall"
@@ -451,16 +480,31 @@ func _process(dt: float) -> void:
 				if row.id=="aurora":
 					ion = maxf(ion,drive)
 				else:
-					power += scene.rocket.stack.parts[i].thrust*drive/122000.
+					var part: RocketPart = scene.rocket.stack.parts[i]
+					var push := part.thrust*drive/122000.
+					power += push
+					size += push*part.thrust
+					if part.solid: solid += push
+					elif row.id=="engine": light += push
+			if power>0:
+				size /= power
+				light /= power
+				solid /= power
 			power = clampf(power,0,1)
-			if power>0 and stage!=scene.stage:
+			if power>0 and (stage!=scene.stage or burned==0):
 				stage = scene.stage
-				level(ignition,.32)
-				if not muted_driver:
-					ignition.play()
-	plasma.pitch_scale = .82+.33*ion
-	loop_level(plasma,.24*sqrt(ion),dt)
-	engine_mix(power,dt)
+				strike(ignition,.13+.15*sqrt(power),girth(size))
+	# A hall, a crash or the pause menu cut the engines without a flourish.
+	var live: bool = flight and not paused and not scene.rocket.broken
+	if live and power==0 and burned>.6: strike(cutoff,.2,girth(hot))
+	engine_mix(power,dt,light,solid,size)
+	plasma_mix(ion,scene.rocket.altitude() if live else 0.,dt,live)
+	# The pause menu only fades the loops: no second start when it closes.
+	if not (flight and paused):
+		var real := dt/maxf(Engine.time_scale,1.)
+		burned = burned+real if power>0 else 0.0
+		charged = charged+real if ion>0 else 0.0
+		dark = 0.0 if ion>0 else dark+real
 	loop_level(hum,.18 if hall else 0.,dt)
 
 
@@ -470,9 +514,52 @@ func toy(id:int):
 	if not muted_driver: player.play()
 
 
-func engine_mix(power: float, dt: float) -> void:
-	roar.pitch_scale = lerpf(roar.pitch_scale,.87+.19*power,1-exp(-4*dt))
-	loop_level(roar,.31*sqrt(power),dt)
+func strike(player: AudioStreamPlayer, gain: float, tune := 1.0) -> void:
+	player.pitch_scale = tune
+	level(player,gain)
+	if not muted_driver: player.play()
+
+
+## Pitch of an engine by its thrust: Atlas 1, Cyclone .84, a booster 1.13, Copperbell 1.23.
+static func girth(thrust: float) -> float:
+	return pow(122000./maxf(thrust,10000.),.16)
+
+
+## light, solid: their shares of the thrust. Gains keep every engine at the level of v0.0.33.
+func engine_mix(power: float, dt: float, light := 0.0, solid := 0.0, thrust := 122000.0) -> void:
+	if power>0: hot = thrust if burned==0 else lerpf(hot,thrust,1-exp(-5*dt))
+	var glide := 1-exp(-4*dt)
+	var tune := .87+.17*power
+	var volume := sqrt(power)
+	roar.pitch_scale = lerpf(roar.pitch_scale,tune*girth(maxf(hot,122000.)),glide)
+	buzz.pitch_scale = lerpf(buzz.pitch_scale,tune+.03,glide)
+	grain.pitch_scale = lerpf(grain.pitch_scale,tune,glide)
+	var rate := 5.0 if power>0 else 3.5
+	loop_level(roar,.43*volume*sqrt(maxf(0.,1.-light-solid)),dt,rate)
+	loop_level(buzz,.32*volume*sqrt(light),dt,rate)
+	loop_level(grain,.34*volume*sqrt(solid),dt,rate)
+
+
+## E-40: the click, the whine and the snap first (exhaust.gd flashes with it), then the
+## loop. Air holds the discharge back: it beats slow and hard on the ground, fast and
+## faint in the vacuum, where the shimmer takes over.
+func plasma_mix(ion: float, height: float, dt: float, live := true) -> void:
+	var free := RocketForces.aurora_limit(height)
+	var push := clampf(ion/free,0,1)
+	var thick := (1.-free)/.8
+	if ion>0:
+		if dark>.25 and charged==0: strike(spark,.42)
+	elif live and charged>.6: strike(discharge,.2)
+	var lit := smoothstep(.3,.85,charged)
+	var glide := 1-exp(-5*dt)
+	ion_hum.pitch_scale = lerpf(ion_hum.pitch_scale,.86+.2*push+.05*thick,glide)
+	ion_air.pitch_scale = lerpf(ion_air.pitch_scale,.78+.3*push-.12*thick,glide)
+	ion_beat.pitch_scale = lerpf(ion_beat.pitch_scale,.72+.55*push-.2*thick,glide)
+	var volume := sqrt(push)*lit
+	var rate := 9.0 if ion>0 else 7.0
+	loop_level(ion_hum,(.2+.04*thick)*volume,dt,rate)
+	loop_level(ion_air,(.13-.06*thick)*volume*(.45+.55*push),dt,rate)
+	loop_level(ion_beat,(.1+.08*thick)*volume,dt,rate)
 
 
 func workshop(scene: Node, dt: float) -> void:

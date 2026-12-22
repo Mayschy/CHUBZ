@@ -17,6 +17,7 @@ var step_timer:=0.
 var previous_mouse:=Input.MOUSE_MODE_VISIBLE
 var ui:=CanvasLayer.new()
 var hint:=Label.new()
+var beat:=preload("res://scripts/flight/buddy_beat.gd").new()
 
 func _ready():
 	name="HorizonSpace"
@@ -26,13 +27,16 @@ func _ready():
 	add_child(ui)
 	ui.add_child(hint)
 	hint.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	hint.position=Vector2(-450,64)
-	hint.size=Vector2(900,36)
+	hint.offset_left=-450
+	hint.offset_right=450
+	hint.offset_top=82
+	hint.offset_bottom=112
 	hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_font_size_override("font_size",19)
 	hint.add_theme_color_override("font_outline_color",Color("071823"))
 	hint.add_theme_constant_override("outline_size",7)
 	hint.hide()
+	add_child(beat)
 
 func seat_id(peer:int) -> int:
 	if flight.net:
@@ -102,7 +106,15 @@ func room(uid:int) -> SubViewport:
 	block(shell,Vector3(-1.133,-.928,0),Vector3(.423,1.27,.72))
 	block(shell,Vector3(1.02,-1.097,0),Vector3(.63,.08,.82))
 	block(shell,Vector3(1.07,-1.36,0),Vector3(.16,.44,.16))
-	block(shell,Vector3(1.255,-.085,0),Vector3(.125,.60,1.))
+	# Arcade with its speakers, greenhouse, the two bunks and the upper lockers.
+	block(shell,Vector3(1.23,.03,0),Vector3(.22,.90,1.12))
+	for side in [-1,1]:
+		block(shell,Vector3(1.10,-.045,side*.68),Vector3(.30,.46,.20))
+		block(shell,Vector3(0,.80,side*1.28),Vector3(.64,1.06,.20))
+	block(shell,Vector3(-1.26,.30,0),Vector3(.20,.64,1.10))
+	for degrees in [52,128,232,308]:
+		var a:=deg_to_rad(degrees)
+		block(shell,Vector3(sin(a)*1.27,.92,cos(a)*1.27),Vector3(.50,.44,.16),a)
 	return viewport
 
 @rpc("any_peer","call_remote","reliable")
@@ -231,10 +243,11 @@ func _process(dt):
 		views[peer][1]=poses[peer][1]
 	hint.visible=Navigation.page=="" and not flight.chart.visible and not module(seat_id(Session.me())).is_empty()
 	if walking():
-		hint.text="HORIZON    •    WASD  Move     Space / Ctrl  Up / Down     U  Strap in"
+		hint.text="HORIZON    •    WASD  Move     Space / Ctrl  Up / Down     U  Strap in     Enter  Buddy Beat"
 		if Navigation.page=="": Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
 	elif hint.visible:
-		hint.text="HORIZON    •    I  Cabin     U  Unstrap at 70 km / 1×"
+		hint.text="HORIZON    •    I  Cabin     U  Unstrap at 70 km / 1×     Enter  Buddy Beat"
+	if beat.playing(): hint.text="BUDDY BEAT    •    ←  ↓  ↑  →  on the beat     Enter  Leave"
 
 func _exit_tree():
 	if walking(): Input.mouse_mode=Input.MOUSE_MODE_VISIBLE

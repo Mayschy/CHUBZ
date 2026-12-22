@@ -4,7 +4,9 @@ extends RefCounted
 const Hardware = preload("res://scripts/flight/eva_hardware.gd")
 const Orbit = preload("res://scripts/flight/orbit.gd")
 const World = preload("res://scripts/flight/world.gd")
-const LIMIT := 20.0
+const Rope = preload("res://scripts/flight/eva_rope.gd")
+const LIMIT := 45.0           # m along the cable around the hull, stretch included
+const WINCH_SPEED := 3.8
 const REST := Vector3(0,-.43,.44)
 const EXIT := Hardware.GUIDE+Vector3.BACK*.023
 const BELT := Vector3(0,.39,0)
@@ -16,6 +18,7 @@ const START_MARGIN := 60.0
 const WINCH_AT := 30.0
 const BOARD_AT := 10.0
 const GRIP := 1 << 17
+const WIND := 1 << 18         # winch pulling: others keep the tether tight
 
 var active := false
 var pending := false
@@ -25,8 +28,12 @@ var drift := Vector3.ZERO
 var home_uid := -1
 var home_kind := ""
 var rail: Node3D
-var cable: MeshInstance3D
-var obstacles: Array[AABB] = []
+var cable: Rope
+var pace := 0.0
+var best := INF              # shortest cable of this pull, and the time without progress
+var stall := 0.0
+var rescues := 0
+var direct := false
 
 
 static func outward(h: Dictionary) -> Vector3:
@@ -34,8 +41,7 @@ static func outward(h: Dictionary) -> Vector3:
 	return RocketPart.orientation(row)*(Vector3.FORWARD if h.uid & RocketStack.OPPOSITE else Vector3.BACK)
 
 
-# Conservative rail-local bounds leave room for the helmet and boots.
-# Keeping a clear path to REST lets the winch pull straight back.
+# Conservative rail-local bounds leave room for the helmet and boots at REST.
 static func clearance(h: Dictionary) -> Array[AABB]:
 	var stack: RocketStack = h.body.stack
 	var z := outward(h)
@@ -142,7 +148,6 @@ func start(b, uid: int) -> void:
 	if active or b.outside: return
 	rail = mount(b,uid)
 	if not rail: return
-	obstacles = clearance(hatch(b,uid))
 	active = true
 	home_uid = b.seat_uid
 	home_kind = b.seat
@@ -162,9 +167,8 @@ func start(b, uid: int) -> void:
 	p.collision_layer = 0
 	p.camera.far = 220000
 	b.Jetpack.attach(p).hint_time = 0.0
-	cable = Hardware.line(rail)
-	cable.top_level = false
-	cable.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_INHERIT
+	cable = Rope.string(rail,b.rocket,REST+BELT,EXIT)
+	rescues = 0
 	grip(p)
 	p.reset_physics_interpolation()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -183,6 +187,15 @@ func finish(b) -> void:
 	cable = null
 
 
+func reel() -> void:
+	if winding: return
+	winding = true
+	pace = 0.
+	best = INF
+	stall = 0.
+	direct = false
+
+
 func near(p) -> bool:
 	return p.position.distance_to(REST)<.85
 
@@ -196,6 +209,7 @@ func grip(p) -> void:
 	winding = false
 	drift = Vector3.ZERO
 	p.position = REST
+	if cable.length>3.: cable.lay(EXIT,REST+BELT)      # let go of a loop around the ship
 	p.rotation.y = 0
 	p.look_x = -.52
 	p.head.rotation.x = p.look_x
@@ -216,7 +230,7 @@ func key(b, code: int) -> void:
 				p.holding_rail = false
 			elif near(p): grip(p)
 		KEY_R:
-			if not held: winding = true
+			if not held: reel()
 
 
 func move(p, dt: float, thrust: Vector3) -> void:
@@ -225,30 +239,45 @@ func move(p, dt: float, thrust: Vector3) -> void:
 	if held:
 		p.rotation.y = clampf(p.rotation.y,-1.25,1.25)
 		hands(p,rail)
-		return
-	if winding:
-		drift = Vector3.ZERO
-		p.position = p.position.move_toward(REST,3.8*dt)
+	elif winding:
+		_wind(p,dt)
+	else:
+		if pack.burning:
+			drift = (drift+thrust.limit_length()*pack.choke*dt*3.5).limit_length(4.)
+		# Past the end of the drum the cable is a spring that tires the swing.
+		var over: float = cable.length-Rope.DRUM
+		if over>0:
+			var pull: Vector3 = cable.tug()
+			drift += pull*((3.*over+2.*over*over*over)*dt-drift.dot(pull)*minf(1.,1.6*dt))
+		var next: Vector3 = p.position+BELT+drift*dt
+		var free: Vector3 = cable.hull.body(next)
+		if free!=next:
+			# Slide along the hull: only the speed into it is lost.
+			var n := (free-next).normalized()
+			drift -= n*minf(0.,drift.dot(n))
+		p.position = free-BELT
+	cable.step(p.position+BELT,dt,winding,held)
+
+
+## Reels Chubz in along the cable as it lies around the ship.
+func _wind(p, dt: float) -> void:
+	drift = Vector3.ZERO
+	pace = minf(move_toward(pace,WINCH_SPEED,dt*7.),1.2+cable.length*1.3)
+	if cable.length<best-.15:
+		best = cable.length
+		stall = 0.
+	stall += dt
+	if stall>1.5 and stall-dt<=1.5:
+		# Never expected. A fresh route, then straight home: reentry will not wait.
+		rescues += 1
+		cable.lay(EXIT,p.position+BELT)
+		best = cable.length
+	direct = direct or stall>3.
+	if cable.length<1. or direct:
+		p.position = p.position.move_toward(REST,pace*dt)
 		if p.position.is_equal_approx(REST): grip(p)
-		return
-	if pack.burning:
-		drift = (drift+thrust.limit_length()*pack.choke*dt*3.5).limit_length(4.)
-	# Keep the line on the hatch side of the hull and remove only the
-	# outward component of speed when the tether becomes taut.
-	var offset: Vector3 = p.position+BELT-EXIT+drift*dt
-	if offset.z<.27:
-		offset.z = .27
-		drift.z = maxf(0.,drift.z)
-	if offset.length_squared()>LIMIT*LIMIT:
-		var n := offset.normalized()
-		offset = n*LIMIT
-		drift -= n*maxf(0.,n.dot(drift))
-	var next := EXIT+offset-BELT
-	for box in obstacles:
-		if box.intersects_segment(REST,next)!=null or box.intersects_segment(p.position,next)!=null:
-			drift = Vector3.ZERO
-			return
-	p.position = next
+	else:
+		p.position = cable.hull.body(cable.haul(pace*dt))-BELT
 
 
 func tick(b, dt: float) -> void:
@@ -259,8 +288,9 @@ func tick(b, dt: float) -> void:
 			b.refuse("Back inside   reentry ahead" if why=="reentry" else "EVA ended   automatic recovery")
 			return
 		if reentry_time(b)<WINCH_AT and not held:
-			winding = true
+			reel()
 	var p = b.player
+	cable.hull.refresh(b.rocket,rail)
 	var thrust := Vector3.ZERO
 	if not b.mission.open:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -273,13 +303,11 @@ func tick(b, dt: float) -> void:
 
 func draw(b) -> void:
 	var p = b.player
-	Hardware.connect_line(cable,EXIT,p.position+BELT)
-	var length: float = (p.position+BELT-EXIT).length()
 	var action := "E   Release" if held else "E   Grab rail" if near(p) else "R   Winch"
 	if winding: action = "Winching..."
 	if near(p): action += "     F   Board"
 	b.label.visible = not b.mission.open
-	b.label.text = "EVA    %.1f / 20 m      %s" % [length,action]
+	b.label.text = "EVA    %.1f / %d m      %s" % [minf(cable.length,LIMIT),LIMIT,action]
 	var left := reentry_time(b)
 	if left<INF:
 		b.label.text = "REENTRY IN %s%s\n" % [clock(left),"     WINCH PULLING YOU IN" if left<WINCH_AT else ""]+b.label.text

@@ -370,3 +370,20 @@ func flight_checks() -> void:
 	f.chart.hide()
 	check(big.carrier == 0 and small.carrier == 0, "Crates still on the ground")
 	Contracts.reset()
+	# The contract plate stays away from flights that have no business here.
+	f.hopper = false
+	await ticks(3)
+	check(st.chip.visible, "Plate shown near the station without a contract")
+	workshop.decode(FileAccess.get_file_as_string("res://data/hopper.json"))
+	change_scene_to_file("res://scenes/launch.tscn")
+	await scene_changed
+	f = current_scene
+	await ticks(4)
+	check(f.hopper and f.station.chip.visible, "Plate shown on a Hopper at the spaceport")
+	f.hopper = false
+	await ticks(3)
+	check(not f.station.chip.visible, "No plate far away without a contract")
+	Contracts.accept(&"supply_kettle")
+	await ticks(3)
+	check(f.station.chip.visible, "Plate shown for an active contract")
+	Contracts.reset()

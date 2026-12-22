@@ -69,14 +69,19 @@ func clear_eva(peer: int) -> void:
 		a.frame.hide()
 
 
-func eva_pose(peer: int, uid: int, grip: bool) -> void:
+func eva_pose(peer: int, uid: int, planet: PackedFloat64Array, grip: bool, winding: bool) -> void:
 	var a: Dictionary = avatars[peer]
 	if not a.has("rail"):
 		var rail := EVA.mount(flight.boarding,uid)
 		if not rail: return
 		a.rail = rail
-		a.cable = EVA.Hardware.line(rail)
+		# Every client swings its own rope from the poses it receives.
+		a.belt = Vector3(planet[0],planet[1],planet[2])+EVA.BELT
+		a.cable = EVA.Rope.string(rail,flight.rocket,a.belt,EVA.EXIT)
+		a.cable.set_process(false)
+		a.cable.hide()
 	a.grip = grip
+	a.winding = winding
 
 
 func remove(peer: int) -> void:
@@ -139,6 +144,15 @@ func _make(peer: int) -> Dictionary:
 	return a
 
 
+func _physics_process(delta: float) -> void:
+	for peer in avatars:
+		var a: Dictionary = avatars[peer]
+		if not a.has("rail") or not is_instance_valid(a.rail) or not a.outside: continue
+		a.cable.hull.refresh(flight.rocket,a.rail)
+		if a.grip and a.cable.length>3.0: a.cable.lay(EVA.EXIT,a.belt)
+		a.cable.step(a.belt,delta,a.winding,a.grip)
+
+
 func _process(delta: float) -> void:
 	if not flight: return
 	var world: World = flight.world
@@ -161,7 +175,9 @@ func _process(delta: float) -> void:
 			var pose := rail.get_global_transform_interpolated()
 			var relative := EVA.REST if a.grip else Vector3(planet[0],planet[1],planet[2])
 			a.frame.global_transform = pose*Transform3D(Basis.IDENTITY,relative)
-			EVA.Hardware.connect_line(a.cable,pose*EVA.EXIT,a.frame.global_position+pose.basis*EVA.BELT)
+			a.belt = relative+EVA.BELT
+			a.cable.paint_at(Engine.get_physics_interpolation_fraction(),a.belt)
+			a.cable.show()
 			chubz.cargo_hands = [pose*Vector3.RIGHT*.154,pose*Vector3.LEFT*.154] if a.grip else []
 			chubz.holding_rail = false
 		else:

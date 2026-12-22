@@ -22,6 +22,15 @@ const LEAN := {"pilot": .09, "passenger": .2, "horizon":.09,"lounge": .11}
 const YAW_LIMIT := {"pilot": 1.45, "passenger": 1.95, "horizon":2.55,"lounge": 2.15}
 const PITCH_LIMIT := Vector2(-.95,.85)
 const FOV := 74.0
+## [position, colour, energy, range] of the lamps inside each cabin.
+const LIGHTS := {
+	"pilot": [[Vector3(0,.36,.05),"ffd9a8",.62,1.35],[Vector3(0,-.28,-.1),"8fe8ff",.16,.8]],
+	"passenger": [[Vector3(0,.33,.05),"ffd9a8",.62,1.35],[Vector3(0,-.28,-.1),"ffb48a",.18,.8]],
+	"lounge": [[Vector3(0,.48,0),"ffdcae",.80,2.1],[Vector3(0,-.42,0),"8fe8ff",.18,1.2]],
+	# Dome, arcade and greenhouse each colour their own side of the room.
+	"horizon": [[Vector3(0,1.15,0),"ffe2bd",1.25,3.9],[Vector3(0,-.75,0),"ffe9d2",.55,2.6],
+		[Vector3(.82,.18,0),"ff7fd0",.38,1.3],[Vector3(-.85,.62,0),"ff9ae0",.34,1.1]],
+}
 
 var flight: Node
 var camera := Camera3D.new()
@@ -127,26 +136,9 @@ func enable() -> bool:
 		if kind=="horizon": opposite.position=Vector3(0,-1.34,-1.025 if second else 1.025)
 	for mesh in interior.find_children("*","GeometryInstance3D",true,false):
 		mesh.layers = 1 | INTERIOR_LAYER
-	var lamp := OmniLight3D.new()
-	lamp.position = Vector3(0,.36 if kind=="pilot" else .3,0)
-	lamp.light_color = Color("#ffd9a8")
-	lamp.light_energy = .22
-	lamp.omni_range = 1.1
-	if kind=="horizon":
-		lamp.position=Vector3(0,.63,0)
-		lamp.light_energy=.94
-		lamp.omni_range=3.65
-		lamp.light_color=Color("f7faff")
-		lamp.omni_attenuation=.66
-	if kind=="lounge":
-		lamp.position.y = .48
-		lamp.light_energy = .37
-		lamp.omni_range = 2.1
-	lamp.omni_attenuation = 1.2
-	lamp.light_cull_mask = INTERIOR_LAYER
-	lamp.shadow_enabled = false
-	lamp.light_specular = .3
-	interior.add_child(lamp)
+		# The walls are one-sided: without this the sun shines through them.
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+	light_cabin(interior,kind)
 	saved.clear()
 	for mesh in model.find_children("*","GeometryInstance3D",true,false):
 		saved[mesh] = [mesh.layers,mesh.cast_shadow]
@@ -162,6 +154,21 @@ func enable() -> bool:
 	_place()
 	camera.make_current()
 	return true
+
+
+## Cabin lights reach the interior only: the sun and the hull lamps stay outside.
+static func light_cabin(cabin: Node3D, module: String) -> void:
+	for row in LIGHTS[module]:
+		var lamp := OmniLight3D.new()
+		lamp.position = row[0]
+		lamp.light_color = Color(row[1])
+		lamp.light_energy = row[2]
+		lamp.omni_range = row[3]
+		lamp.omni_attenuation = .8
+		lamp.light_cull_mask = INTERIOR_LAYER
+		lamp.shadow_enabled = false
+		lamp.light_specular = .35
+		cabin.add_child(lamp)
 
 
 ## Leave the view. The flight camera becomes current again unless a Chubz
@@ -305,9 +312,12 @@ func _place() -> void:
 			var cabin=flight.cabin
 			var at:Vector3=cabin.views[Session.me()][0]+Vector3.UP*cabin.EYE
 			var dir:Vector2=cabin.direction
-			camera.global_transform=frame*Transform3D(Basis(Vector3.UP,dir.x)*Basis(Vector3.RIGHT,dir.y),at)
+			camera.global_transform=frame*_to_screen(Transform3D(Basis(Vector3.UP,dir.x)*Basis(Vector3.RIGHT,dir.y),at))
 			return
-		if flight.boarding.seat_uid & RocketStack.OPPOSITE: frame=frame.rotated_local(Vector3.UP,PI)
+		var sitting:=Transform3D(view,eye)
+		if flight.boarding.seat_uid & RocketStack.OPPOSITE: sitting=sitting.rotated(Vector3.UP,PI)
+		camera.global_transform=frame*_to_screen(sitting)
+		return
 	if kind=="lounge":
 		var other_uid: int = flight.boarding.seat_uid ^ RocketStack.OPPOSITE
 		opposite.visible = flight.boarding.taken.has(other_uid) and not (flight.net and other_uid in flight.net.eva_crew.values())
@@ -316,6 +326,12 @@ func _place() -> void:
 		if flight.boarding.seat_uid & RocketStack.OPPOSITE:
 			frame = frame.rotated_local(Vector3.UP,PI)
 	camera.global_transform = frame*Transform3D(view,eye)
+
+
+## Step up to the Buddy Beat screen while playing.
+func _to_screen(from:Transform3D) -> Transform3D:
+	var beat=flight.cabin.beat
+	return from.interpolate_with(beat.stand(),smoothstep(0.,1.,beat.zoom)) if beat.zoom>0 else from
 
 
 ## Camera position in the seat part's frame (tests).

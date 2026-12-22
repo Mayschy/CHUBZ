@@ -18,6 +18,10 @@ const DUST_RANGE := 900.0
 const TRAIL_RANGE := 2500.0
 const LIGHTS_PER_BODY := 3
 const RATIO: Array[float] = [.35,.6,.85,1.0]
+const SNAP := .42            # s from the relay click to the discharge, as in aurora_start.ogg
+const FLASH := .9            # s until nothing of the ignition is left
+const PLASMA = preload("res://scripts/fx/aurora.gdshader")
+static var _rings: ArrayMesh
 
 @onready var settings := get_node("/root/Navigation")
 var power: float = 0.0
@@ -49,6 +53,13 @@ var _tilt := Vector3.ZERO
 
 
 var electric := false
+var shine := 0.0              # throttle of the plasma as drawn, whatever the air allows
+var charge := 0.0
+var lit_for := 0.0
+var dark_for := 1.0
+var arcs: GPUParticles3D
+var burst: Array[MeshInstance3D] = []
+var rims: Array[OmniLight3D] = []
 var companions: Array[Node3D] = []
 
 
@@ -121,39 +132,157 @@ func _ready() -> void:
 	_show(false)
 
 
-## One discharge annulus and nested expanding sheets of ionised gas.
+## Injector face, four nested sheets of ionised gas, shock rings, ignition ring, bloom.
 func _plasma() -> void:
-	for i in 5:
+	for i in 8:
 		var mesh := MeshInstance3D.new()
 		var shader := ShaderMaterial.new()
-		shader.shader = preload("res://scripts/fx/aurora.gdshader")
-		shader.set_shader_parameter("face",i==0)
+		shader.shader = PLASMA
+		shader.set_shader_parameter("layer",i)
+		shader.set_shader_parameter("seed",phase)
+		# Wide sheets first, the core over them.
+		shader.render_priority = [5,4,3,2,1,3,6,7][i]
 		layers.append(shader)
-		if i==0:
+		if i in [0,6]:
 			var disc := PlaneMesh.new()
-			disc.size = Vector2(4,4)
+			disc.size = Vector2.ONE*(4. if i==0 else 10.)
 			mesh.mesh = disc
+		elif i==5: mesh.mesh = _shock_rings()
+		elif i==7:
+			var quad := QuadMesh.new()
+			quad.size = Vector2.ONE*5.2
+			mesh.mesh = quad
 		else:
 			var shell := CylinderMesh.new()
-			shell.radial_segments = 80
-			shell.rings = 12
-			shell.top_radius = .65+.17*i
-			shell.bottom_radius = shell.top_radius
+			shell.radial_segments = [28,40,48,40][i-1]
+			shell.rings = 28
+			shell.top_radius = 1.
+			shell.bottom_radius = 1.
 			shell.height = 1.
 			shell.cap_bottom = false
 			shell.cap_top = false
 			mesh.mesh = shell
-			mesh.position.y = -.5
-			mesh.extra_cull_margin = 9.
+		if i>0: mesh.custom_aabb = AABB(Vector3(-10,-24,-10),Vector3(20,25,20))
+		if i==6:
+			mesh.position.y = -.25
+			burst.append(mesh)
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 		mesh.material_override = shader
 		add_child(mesh)
-	glow.light_color = Color("#38bcff")
-	glow.omni_range = 5
-	glow.position.y = -.62
+	# One light under the face for legs and ground, three beside it that graze the hull.
+	glow.light_color = Color("#4cc8ff")
+	glow.omni_range = 11
+	glow.position.y = -1.5
 	glow.shadow_enabled = false
 	add_child(glow)
+	if quality>=2:
+		for i in 3:
+			var rim := OmniLight3D.new()
+			rim.light_color = Color("#3fb4ff")
+			rim.omni_range = 6.5
+			rim.omni_attenuation = 1.2
+			rim.light_specular = .4
+			rim.position = Vector3(3.1,-.9,0).rotated(Vector3.UP,TAU*i/3.+.5)
+			add_child(rim)
+			rims.append(rim)
+	arcs = _ions()
 	visible = false
+
+
+## Four rings, each a flat strip and an upright one, so that none vanishes edge-on.
+static func _shock_rings() -> ArrayMesh:
+	if _rings: return _rings
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var row := 0
+	for ring in 4:
+		for flat in 2:
+			for i in 49:
+				var a := TAU*i/48.
+				for edge in 2:
+					st.set_uv(Vector2(edge,ring/4.))
+					st.set_normal(Vector3(0,flat,0))
+					st.add_vertex(Vector3(cos(a),0,sin(a)))
+			for i in 48:
+				var c := row+i*2
+				for v in [c,c+2,c+1,c+1,c+2,c+3]: st.add_index(v)
+			row += 98
+	_rings = st.commit()
+	return _rings
+
+
+## Stray ions thrown out of the ring.
+func _ions() -> GPUParticles3D:
+	var motion := ParticleProcessMaterial.new()
+	motion.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
+	motion.emission_ring_axis = Vector3.UP
+	motion.emission_ring_radius = 1.02
+	motion.emission_ring_inner_radius = .72
+	motion.emission_ring_height = .1
+	motion.direction = Vector3.DOWN
+	motion.spread = 9
+	motion.initial_velocity_min = 6
+	motion.initial_velocity_max = 15
+	motion.radial_velocity_min = .2
+	motion.radial_velocity_max = 1.6
+	motion.gravity = Vector3.ZERO
+	motion.scale_min = .35
+	motion.scale_max = 1.
+	motion.scale_curve = Kit.curve([[0,.4],[.2,1.0],[1,.15]])
+	motion.color_ramp = Kit.ramp(PackedColorArray([Color("#d8ffffd0"),Color("#5fd6ffb0"),Color("#5a6cff60"),Color("#7040ff00")]))
+	var e := Kit.emitter(int(64*RATIO[quality]),.62,motion,Kit.sprite(Kit.soft(),true),Vector2(.11,.11))
+	e.local_coords = true
+	e.visibility_aabb = AABB(Vector3(-4,-13,-4),Vector3(8,14,8))
+	add_child(e)
+	return e
+
+
+## Click, charge, snap, plume. Only looks: the thrust is there from the first tick.
+func _discharge(thrust: float, delta: float) -> void:
+	var body := get_parent() as RocketBody
+	var limit := RocketForces.aurora_limit(body.altitude()) if body else 1.0
+	var push := clampf(thrust/limit,0,1)
+	if thrust>.0001:
+		if dark_for>.25: lit_for = 0
+		dark_for = 0
+		lit_for += delta
+		charge = minf(1.,maxf(charge,lit_for/SNAP))
+	else:
+		dark_for += delta
+		charge = move_toward(charge,0,delta*2.5)
+	var since := lit_for-SNAP
+	shine = lerpf(shine,push if since>=0 else 0.,1-exp(-delta*(16. if push>shine else 6.)))
+	if thrust<=.0001 and shine<.004: shine = 0
+	visible = shine>0 or charge>.01
+	arcs.emitting = shine>.03
+	if not visible: return
+	expand = (limit-.2)/.8
+	clearance = _to_ground(body) if body and body.altitude()<9000 else 1000.0
+	for shader in layers:
+		shader.set_shader_parameter("drive",shine)
+		shader.set_shader_parameter("charge",charge)
+		shader.set_shader_parameter("snap",since)
+		shader.set_shader_parameter("expand",expand)
+		shader.set_shader_parameter("ground",clearance)
+	var kick := exp(-since*7.) if since>=0 else 0.0
+	for ring in burst: ring.visible = since>=0 and since<FLASH
+	for i in range(1,6): get_child(i).visible = shine>0
+	arcs.amount_ratio = .25+.75*shine
+	var beat := .94+.06*sin(Time.get_ticks_msec()*.027)
+	var energy := (sqrt(shine)*beat+.12*charge*(1.-shine)+1.2*kick)
+	glow.light_energy = 6.5*energy
+	glow.position.y = -minf(1.5,maxf(clearance-.4,.3))
+	# Near the ground they would paint three spots on it.
+	for rim in rims: rim.light_energy = 1.9*energy*smoothstep(2.,8.,clearance)
+
+
+## Metres from the nozzle to the ground along the flame.
+func _to_ground(body: RocketBody) -> float:
+	var h := body.world.altitude(global_position)-maxf(body.shaper.elevation_v(body.world.radial(global_position)),Terrain.SEA)
+	var size := maxf(global_basis.y.length(),.01)
+	var aim := global_basis.y.dot(body.up())/size
+	return h/aim/size if aim>.25 and h>0 else 1000.0
 
 
 func _cone(shader: ShaderMaterial, sides: int, rings: int) -> MeshInstance3D:
@@ -272,10 +401,7 @@ func drive(thrust: float, delta: float) -> void:
 		jet.drive(thrust,delta)
 	power = move_toward(power,thrust,delta*5)
 	if electric:
-		visible = power>.0001
-		if visible:
-			for shader in layers: shader.set_shader_parameter("drive",power)
-			glow.light_energy = 2.6*sqrt(power)
+		_discharge(thrust,delta)
 		return
 	var burning := power>.02
 	_show(burning)

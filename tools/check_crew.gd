@@ -101,6 +101,8 @@ func run():
 	# Loading the puppet and its suit can take longer than the jitter buffer.
 	var t0 := start
 	var next_sample := start
+	# Only the origin moves here: the rocket would land 3.6 km away and build its ground patch on the spot.
+	f.set_physics_process(false)
 	while avatars.now()-start<1.2:
 		var t: float = avatars.now()-t0
 		# Match FlightNet's 20 Hz. In --fixed-fps headless mode hundreds of
@@ -120,6 +122,7 @@ func run():
 		if avatars.now()-start>.3:
 			var expected: float = base.x+speed*(avatars.now()-t0-avatars.DELAY)
 			lag_error = maxf(lag_error,absf(x-expected))
+	f.set_physics_process(true)
 	check(shifted and not backwards and worst<.25,"Puppet moves smoothly across an origin shift (max step %.3f m)" % worst)
 	check(lag_error<.25,"Shown ~100 ms behind (max error %.3f m)" % lag_error)
 	check(chubz.get_parent().global_basis.y.dot(world.up(chubz.global_position))>.9999,"Upright on the pad")

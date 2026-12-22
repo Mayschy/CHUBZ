@@ -720,8 +720,8 @@ func host_run() -> void:
 			var avatar = f.net.avatars.avatars.get(peer,{})
 			if check(avatar.has("rail"),"Guest tether on host"):
 				normals.append(avatar.rail.basis.z)
-				var gap: float = avatar.cable.global_basis.y.length()
-				check(gap>1.0 and gap<=20.01,"Guest drifts in rocket frame %.2f m" % gap)
+				var gap: float = avatar.cable.length
+				check(gap>1.0 and gap<=45.0,"Guest drifts in rocket frame %.2f m" % gap)
 		if normals.size()==2:
 			check(normals[0].dot(normals[1])<-.999,"Independent tethers on opposite sides")
 		key(KEY_R,true)

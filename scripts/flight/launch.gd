@@ -47,6 +47,7 @@ var relief := preload("res://scripts/flight/terrain_view.gd").new()
 var mission := preload("res://scripts/flight/mission_menu.gd").new()
 var badge := preload("res://scripts/flight/hatch_badge.gd").new()
 var airborne: bool = false
+var hands_off: bool = false            # flight keys wait for a release after a walk
 var landings: int = 0
 var splashes: Array = []
 var recent_splashes: Array = []
@@ -305,7 +306,12 @@ func _physics_process(delta: float) -> void:
 		rocket.throttle = 0
 		rocket.steering = Vector3.ZERO
 		return
-	if cabin and cabin.walking():
+	# A key held while floating must not grab the ship when the crew is strapped
+	# in at 70 km: the autopilot went off there and the Express fell and burned.
+	# From a passenger seat the autopilot is only switched off with G or X.
+	if cabin and cabin.walking(): hands_off = true
+	elif hands_off: hands_off = [KEY_W,KEY_A,KEY_S,KEY_D,KEY_Q,KEY_E,KEY_SHIFT,KEY_CTRL].any(func(code): return Input.is_physical_key_pressed(code))
+	if hands_off or (pilot.mode and boarding.seat!="pilot"):
 		rocket.steering=Vector3.ZERO
 		if pilot.mode: pilot.step(self)
 		return
@@ -315,7 +321,9 @@ func _physics_process(delta: float) -> void:
 	throttle_command = clampf(throttle_command + delta * _axis(KEY_SHIFT, KEY_CTRL), 0.0, 1.0)
 	rocket.throttle = throttle_command
 	rocket.steering = Vector3(_axis(KEY_W, KEY_S), _axis(KEY_Q, KEY_E), _axis(KEY_A, KEY_D))
-	if rocket.steering or _axis(KEY_SHIFT,KEY_CTRL): pilot.mode = ""
+	if pilot.mode and (rocket.steering or _axis(KEY_SHIFT,KEY_CTRL)):
+		pilot.mode = ""
+		social.note("Autopilot off   •   G  Resume")
 	if pilot.mode: pilot.step(self)
 
 

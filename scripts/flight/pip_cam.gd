@@ -10,9 +10,14 @@ var orbit_time: float = 0.0
 var stable: bool = false
 var manual: String = ""
 var manual_time: float = 0.0
+const FACES := ["LAUGH","SAD","JOY","ANGRY"]
+var said: String = ""
+var said_time: float = 0.0
 var landed: bool = false
 var separation: float = 0.0
 var suit := Chubz.new()
+var outside := ShaderMaterial.new()    # the porthole behind the seat
+var rush: float = 0.0
 var mood: String = "IDLE"
 var held: float = 0.0
 var spin: float = 0.0
@@ -27,25 +32,29 @@ func _ready() -> void:
 	var room := Node3D.new()
 	add_child(room)
 	SetDressing.sky(room,true)
-	SetDressing.box(room,Vector3(4,3,.1),Vector3(0,1,-1.0),Color("#142d38"))
-	SetDressing.box(room,Vector3(1.24,1.72,.23),Vector3(0,.9,-.74),Color("#273844"))
-	for side in [-1,1]:
-		SetDressing.box(room,Vector3(.16,1.30,.33),Vector3(side*.70,.86,-.56),Color("#855638"))
-		for i in 4:
-			SetDressing.box(room,Vector3(.19,.035,.04),Vector3(side*.93,1.26+i*.11,-.90),
-				Color("#6ed2d3") if i!=2 else Color("#ff9d59"))
+	var set_piece: Node3D = preload("res://assets/models/portrait_interior.glb").instantiate()
+	room.add_child(set_piece)
+	var pane := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2(.60,.60)
+	outside.shader = preload("res://scripts/fx/porthole.gdshader")
+	quad.material = outside
+	pane.mesh = quad
+	pane.position = Vector3(-.874,1.44,-1.182)
+	pane.rotation.y = deg_to_rad(36.5)
+	room.add_child(pane)
 	room.add_child(suit)
 	suit.seated = true
-	var fill := OmniLight3D.new()
-	fill.position = Vector3(-1.0,1.75,1.7)
-	fill.light_energy = .55
-	fill.light_color = Color("#ffe4cc")
-	room.add_child(fill)
-	var rim := OmniLight3D.new()
-	rim.position = Vector3(1.0,1.75,-.35)
-	rim.light_color = Color("#58dbff")
-	rim.light_energy = 1.1
-	room.add_child(rim)
+	# Warm key over the camera, cool rim behind the seat, soft glow on the set.
+	for row in [[Vector3(-1.0,1.85,1.7),"ffe4cc",.55,5.],[Vector3(1.0,1.75,-.35),"58dbff",.85,3.],
+			[Vector3(-.35,2.15,-.35),"ffd2a0",.40,2.6],[Vector3(.75,.55,-.2),"ffb27a",.30,2.]]:
+		var lamp := OmniLight3D.new()
+		lamp.position = row[0]
+		lamp.light_color = Color(row[1])
+		lamp.light_energy = row[2]
+		lamp.omni_range = row[3]
+		lamp.light_specular = .4
+		room.add_child(lamp)
 	var camera := Camera3D.new()
 	camera.position = Vector3(0,1.20,2.62)
 	camera.fov = 38
@@ -67,8 +76,14 @@ func gesture(id:int,from:=0.):
 		mood=manual
 
 func emote(index: int) -> void:
-	manual = ["LAUGH","SAD","JOY","ANGRY"][index-1]
+	manual = FACES[index-1]
 	manual_time = 3.2
+
+
+## The face of a spoken line. What the flight does to the Chubz shows first.
+func speak(index: int) -> void:
+	said = FACES[index-1]
+	said_time = 3.2
 
 
 func react(body: Telemetry, delta: float) -> void:
@@ -77,6 +92,7 @@ func react(body: Telemetry, delta: float) -> void:
 	var drag := RocketForces.drag(body.velocity,body.altitude_asl,.75)
 	var force := body.basis.y * body.thrust + drag
 	load_g = lerpf(load_g,force.length() / (body.mass*9.80665),weight)
+	_window(body,delta)
 	var next := "IDLE"
 	separation = maxf(0,separation-delta)
 	if body.broken:
@@ -115,6 +131,8 @@ func react(body: Telemetry, delta: float) -> void:
 			next = "ZERO_G"
 		elif body.thrust > 0:
 			next = "EXCITED"
+	said_time = maxf(0,said_time-delta/maxf(1.,Engine.time_scale))
+	if said_time>0 and next in ["IDLE","ZERO_G"]: next = said
 	manual_time = maxf(0,manual_time-delta/maxf(1.,Engine.time_scale))
 	if manual_time>0 and not body.broken:
 		next = manual
@@ -123,6 +141,18 @@ func react(body: Telemetry, delta: float) -> void:
 		mood = next
 		held = 0
 	animate(delta)
+
+
+func _window(body: Telemetry, delta: float) -> void:
+	var icy := body.air_top<40000.0
+	rush = fposmod(rush+clampf(body.velocity.dot(body.up)*.004,-1.4,1.4)*delta,1000.)
+	outside.set_shader_parameter("height",body.altitude_agl)
+	outside.set_shader_parameter("space",smoothstep(body.air_top*.35,body.air_top*.95,body.altitude_asl))
+	outside.set_shader_parameter("dark",1.-smoothstep(-.12,.10,body.up.dot(Navigation.solar_dir())))
+	outside.set_shader_parameter("rush",rush)
+	outside.set_shader_parameter("glow",clampf((body.flux-25.)/50.,0.,1.))
+	outside.set_shader_parameter("land",Color("9fc3dc") if icy else Color("55903f"))
+	outside.set_shader_parameter("air",Color("7fa8c9") if icy else Color("5cb3f2"))
 
 
 func animate(delta: float) -> void:

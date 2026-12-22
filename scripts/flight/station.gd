@@ -439,7 +439,10 @@ func _hud(delta: float) -> void:
 		nav_line.text = "%s   %s   ·   bearing %03d°" % [title, _km(metres), roundi(bearing_deg) % 360]
 	arrow.visible = metres > Contracts.ZONE * .5
 	arrow.queue_redraw()
-	chip.visible = not flight.mission.open and not flight.chart.visible
+	# Navigation only while somebody waits for the crates, on a hop to the
+	# station, or close enough to look for the pump.
+	var wanted: bool = Contracts.active() or (flight.hopper and flight.express != &"kryos") or metres <= Stations.FLAT
+	chip.visible = wanted and not flight.mission.open and not flight.chart.visible
 	# Pump prompt and progress: everybody sees a running pump.
 	var player: CharacterBody3D = flight.boarding.player if flight.boarding.outside else null
 	var near := player != null and is_instance_valid(player) and pump_in_reach(player) >= 0

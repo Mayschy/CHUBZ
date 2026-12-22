@@ -78,6 +78,10 @@ MARKS = {
     "shoulder": [("T-80", .12, 1.57, .0, "#33404a", 0)],
     "fairing": [("N-01", .08, .7, -.05, "#33404a", 0)],
 }
+# Nested slides: metres along their own +Z, into the tube around them.
+TELESCOPE = {"leg": {"SlideA": -.0015, "SlideB": .0075, "SlideC": .0165}}
+# The nozzle lip hugs a sloped liner: growing it would only chase the liner.
+SINK = {"booster"}
 FONT = next((f for f in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "C:/Windows/Fonts/arialbd.ttf") if Path(f).exists()), None)
 
 
@@ -128,6 +132,195 @@ def strip_hidden(objects):
             b.to_mesh(me)
             b.free()
     return total, gone
+
+
+def weld(o):
+    """glTF splits vertices along every seam: join them again and drop the
+    zero-area faces, which would blow the unwrap up. Shading stays."""
+    me = o.data
+    at, where, points = {}, [], []
+    for v in me.vertices:
+        k = tuple(round(c, 5) for c in v.co)
+        if k not in at:
+            at[k] = len(points)
+            points.append(v.co.copy())
+        where.append(at[k])
+    layer = me.uv_layers.active
+    corner = me.corner_normals
+    faces, mats, normals, uvs, seen = [], [], [], [], set()
+    for p in me.polygons:
+        f = [where[i] for i in p.vertices]
+        if len(set(f)) < len(f) or p.area < 1e-9:
+            continue
+        # Exact duplicates (same corners, same winding) flicker for sure.
+        k = f.index(min(f))
+        key = tuple(f[k:]+f[:k])
+        if key in seen:
+            continue
+        seen.add(key)
+        faces.append(f)
+        mats.append(p.material_index)
+        for l in p.loop_indices:
+            normals.append(corner[l].vector.copy())
+            uvs.append(tuple(layer.data[l].uv) if layer else (0, 0))
+    new = bpy.data.meshes.new(me.name)
+    new.from_pydata(points, [], faces)
+    for m in me.materials:
+        new.materials.append(m)
+    new.polygons.foreach_set("material_index", mats)
+    new.polygons.foreach_set("use_smooth", [True]*len(faces))
+    lay = new.uv_layers.new(name="UVMap")
+    lay.data.foreach_set("uv", [c for uv in uvs for c in uv])
+    new.normals_split_custom_set(normals)
+    print("  welded", len(me.vertices), "->", len(points), "faces", len(me.polygons), "->", len(faces))
+    o.data = new
+
+
+def separate(objects, gap=.0017, lift=.0028, passes=8, most=.010, sink=False):
+    """Two skins closer than `gap` flicker. Raise the smaller piece until it
+    stands `lift` above the larger one; repeat, because a stack of three skins
+    (hull, plate, rim) needs one step per layer. All objects are tested
+    together: a stowed slide lies flush with its neighbour. `sink` lets the
+    smaller piece shrink below the larger one instead."""
+    rng = np.random.default_rng(3)
+    where, faces, owner = [], [], []        # world corners, faces, (object, polygon)
+    for n, o in enumerate(objects):
+        base = len(where)
+        where += [o.matrix_world@v.co for v in o.data.vertices]
+        faces += [[base+i for i in p.vertices] for p in o.data.polygons]
+        owner += [n]*len(o.data.polygons)
+    # A piece is what hangs together through edges of exactly two faces: boxes
+    # that merely touch stay apart. Seams split vertices, so weld by position.
+    at = {}
+    spot = [at.setdefault((tuple(round(c, 5) for c in v)), len(at)) for v in where]
+    edges = {}
+    for i, f in enumerate(faces):
+        for a, b in zip(f, f[1:]+f[:1]):
+            edges.setdefault((owner[i], min(spot[a], spot[b]), max(spot[a], spot[b])), []).append(i)
+    parent = list(range(len(faces)))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    for pair in edges.values():
+        if len(pair) == 2:
+            parent[root(pair[0])] = root(pair[1])
+    piece = [root(i) for i in range(len(faces))]
+    # Give every piece corners of its own, then it can move alone.
+    corner, own, points = [], {}, []
+    for f, k in zip(faces, piece):
+        c = []
+        for i in f:
+            key = (k, spot[i])
+            if key not in own:
+                own[key] = len(points)
+                points.append(where[i].copy())
+            c.append(own[key])
+        corner.append(c)
+    start = [p.copy() for p in points]
+    cross = [(points[c[1]]-points[c[0]]).cross(points[c[2]]-points[c[0]]) for c in corner]
+    area = {}
+    for k, n in zip(piece, cross):
+        area[k] = area.get(k, 0)+n.length/2
+    out = {}
+    for c, n in zip(corner, cross):
+        for i in c:
+            out[i] = out.get(i, Vector())+n
+    push = {}
+    for i, n in out.items():
+        push[i] = n.normalized() if n.length > 0 else Vector()
+    # At a box corner the mean normal is skew: go further so each side gains `lift`.
+    tight = {}
+    for c, n in zip(corner, cross):
+        if n.length > 2e-8:
+            for i in c:
+                tight[i] = min(tight.get(i, 1), push[i].dot(n.normalized()))
+    for i in push:
+        push[i] = push[i]/max(.55, tight.get(i, 1))
+    first, lifted, height_of = 0, set(), {}
+    for turn in range(passes):
+        tree = BVHTree.FromPolygons(points, corner)
+        need, clash = {}, {}
+        for i, c in enumerate(corner):
+            a, b, d = (points[j] for j in c)
+            n = (b-a).cross(d-a)
+            size = n.length/2
+            if size < 1e-7:
+                continue
+            n.normalize()
+            count = max(1, min(40, int(size/1e-4)))
+            w = rng.random((count, 2)) if count > 1 else [(5/9, .5)]
+            for u, v in w:
+                s = math.sqrt(u)
+                p = a*(1-s)+b*(s*(1-v))+d*(s*v)
+                q, left = p-n*gap, gap*2
+                for _ in range(8):
+                    hit = tree.ray_cast(q, n, left)
+                    if hit[0] is None:
+                        break
+                    j = hit[2]
+                    if piece[j] != piece[i] and hit[1].dot(n) > .97:
+                        above = (hit[0]-p).dot(n)       # of the other skin
+                        x, y = piece[i], piece[j]
+                        if (area[x], x) < (area[y], y):
+                            small, height = x, -above
+                        else:
+                            small, height = y, above
+                        need[small] = max(need.get(small, 0), lift+height if sink else lift-height)
+                        clash[small] = clash.get(small, 0)+size/count
+                    step = (hit[0]-q).length+1e-5
+                    q = q+n*step
+                    left -= step
+                    if left <= 0:
+                        break
+        moved = {k for k, a in clash.items() if a > 2e-5 and height_of.get(k, 0)+need[k] <= most}
+        first = first or sum(clash.values())
+        if not moved:
+            break
+        lifted |= moved
+        for k in moved:
+            height_of[k] = height_of.get(k, 0)+need[k]
+        done = set()
+        for c, k in zip(corner, piece):
+            if k in moved:
+                for i in c:
+                    if i not in done:
+                        done.add(i)
+                        points[i] = points[i]+push[i]*(-need[k] if sink else need[k])
+    far = max([(a-b).length for a, b in zip(points, start)] or [0])
+    print("  lifted %d pieces in %d passes, at most %.1f mm, %.0f cm2 were flickering, %.1f left" % (
+        len(lifted), turn+1, far*1e3, first*1e4, sum(clash.values())*1e4))
+    # Back into the meshes; corners shared with a piece that stays are split.
+    base = 0
+    for o in objects:
+        me = o.data
+        count = len(me.polygons)
+        mine = range(base, base+count)
+        if any(piece[i] in lifted for i in mine):
+            b = bmesh.new()
+            b.from_mesh(me)
+            tag = b.faces.layers.int.new("piece")
+            b.faces.ensure_lookup_table()
+            for i in mine:
+                b.faces[i-base][tag] = i
+            for k in sorted({piece[i] for i in mine} & lifted):
+                bmesh.ops.split(b, geom=[f for f in b.faces if piece[f[tag]] == k])
+            back = o.matrix_world.inverted()
+            for f in b.faces:
+                i = f[tag]
+                if piece[i] in lifted:
+                    for v in f.verts:
+                        j = min(corner[i], key=lambda j: (start[j]-o.matrix_world@v.co).length_squared) if not v.tag else None
+                        if j is not None:
+                            v.co = back@points[j]
+                            v.tag = True
+            b.faces.layers.int.remove(tag)
+            b.to_mesh(me)
+            b.free()
+            me.update()
+        base += count
 
 
 def kept_loops(o):
@@ -286,9 +479,14 @@ ao_light_affect = 0.35
 
 
 def link_material(glb, name, folder):
-    """Point the model's import at the external material."""
+    link_materials(glb, [name], folder)
+
+
+def link_materials(glb, names, folder):
+    """Point the model's import at the external materials."""
     f = Path(str(glb)+".import")
-    sub = '_subresources={\n"materials": {\n"%s baked": {\n"use_external/enabled": true,\n"use_external/path": "res://%s/%s.tres"\n}\n}\n}' % (name, folder.relative_to(ROOT).as_posix(), name)
+    rows = ['"%s baked": {\n"use_external/enabled": true,\n"use_external/path": "res://%s/%s.tres"\n}' % (n, folder.relative_to(ROOT).as_posix(), n) for n in names]
+    sub = '_subresources={\n"materials": {\n'+",\n".join(rows)+"\n}\n}"
     if f.exists():
         s = f.read_text()
         s = re.sub(r"_subresources=\{.*?\n?\}(?=\n(gltf|fbx|\Z|\n))", lambda m: sub, s, count=1, flags=re.S)
@@ -318,6 +516,15 @@ def bake(name, size):
         b.to_mesh(o.data)
         b.free()
     total, gone = strip_hidden(objects)
+    if name in TELESCOPE:
+        # Tubes inside each other may not grow into their neighbours: every
+        # object alone, and the flush mouths step in one after the other.
+        for o in objects:
+            separate([o], sink=True)
+            for v in o.data.vertices:
+                v.co.z += TELESCOPE[name].get(o.name, 0)
+    else:
+        separate(objects, sink=name in SINK)
     kept = {o: kept_loops(o) for o in objects}
     labels = {o: read_uv(o)[kept[o]] for o in objects if o.data.uv_layers}
     unwrap(objects, .003 if size > 1024 else .005)

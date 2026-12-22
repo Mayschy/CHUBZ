@@ -21,6 +21,11 @@ func run():
 		var kind: String = sound.voices[player]
 		if seen.has(kind): continue
 		seen[kind] = true
+		if player.stream is AudioStreamOggVorbis:
+			# Peak, spectrum and seam: tools/make_engine_sounds.py prints them.
+			var once: bool = kind.ends_with("start") or kind.ends_with("stop")
+			check(player.stream.loop!=once and player.stream.get_length()>1.4,kind+(" one shot" if once else " loop")+" %.2f s" % player.stream.get_length())
+			continue
 		var pcm: PackedByteArray = player.stream.data
 		var peak := 0
 		for i in range(0,pcm.size(),2):
@@ -31,7 +36,7 @@ func run():
 			for i in range(0,132,2):
 				onset = maxi(onset,absi(pcm.decode_s16(i)))
 			check(onset<peak*.25 and peak<21500,"Soft heel attack without a sharp transient")
-		if kind in ["roar","hum","plasma"]:
+		if kind in ["hum"]:
 			var seam := absi(pcm.decode_s16(0)-pcm.decode_s16(pcm.size()-2))
 			var energy := 0.
 			var changes := 0.
@@ -50,6 +55,25 @@ func run():
 	check(sound.gains[sound.roar]>0 and sound.gains[sound.roar]<attack,"Smooth cutoff")
 	for i in 90: sound.engine_mix(0.,1./60)
 	check(sound.gains[sound.roar]==0,"Engine settles to silence")
+	sound.dark = 1.0
+	sound.plasma_mix(.2,0.,1./60)
+	check(sound.gains[sound.spark]>.3 and sound.gains[sound.ion_hum]==0,"Aurora clicks before it hums")
+	var full := []
+	for height in [0.,150000.]:
+		sound.charged = 2.0
+		for i in 240: sound.plasma_mix(RocketForces.aurora_limit(height),height,1./60)
+		full.append([sound.gains[sound.ion_air],sound.gains[sound.ion_beat],sound.ion_beat.pitch_scale])
+	check(full[1][0]>full[0][0] and full[1][1]<full[0][1] and full[1][2]>full[0][2],"Aurora: slow hard beat in air, shimmer in vacuum")
+	for i in 240: sound.plasma_mix(.3,150000.,1./60)
+	check(sound.gains[sound.ion_air]<full[1][0]*.6 and sound.ion_beat.pitch_scale<full[1][2]-.2,"Aurora follows the throttle")
+	sound.plasma_mix(0.,150000.,1./60)
+	check(sound.gains[sound.discharge]>.1,"Aurora power-down")
+	sound.charged = 0.0
+	for i in 200: sound.plasma_mix(0.,150000.,1./60)
+	check(sound.gains[sound.ion_hum]==0 and sound.gains[sound.ion_beat]==0,"Aurora settles to silence")
+	sound.engine_mix(1.,.5,1.,0.,26000.)
+	check(sound.gains[sound.buzz]>.2 and sound.gains[sound.roar]==0 and sound.girth(26000.)>1.2 and sound.girth(360000.)<.86,"Engine size sets voice and pitch")
+	for i in 200: sound.engine_mix(0.,1./60)
 	change_scene_to_file(nav.HALL)
 	await scene_changed
 	var scene := current_scene
@@ -72,7 +96,7 @@ func run():
 	await scene_changed
 	current_scene._ignite()
 	for i in 12: await physics_frame
-	check(sound.mode=="flight" and sound.stage==1 and sound.roar.volume_linear>0,"Ignition and flight")
+	check(sound.mode=="flight" and sound.stage==1 and maxf(sound.roar.volume_linear,sound.buzz.volume_linear)>0,"Ignition and flight")
 	var b: RocketBody = current_scene.rocket
 	b.position.y = maxf(b.world.top,70000.)+1500
 	for i in 6: await process_frame

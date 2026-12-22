@@ -22,8 +22,10 @@ var zoom := false
 var overlay := preload("res://scripts/social/dial.gd").new()
 var flash := 0.
 var last_change:=0.
+var honks:=0
 var me := 1
 var clock := 0.
+var arcade := false                   # Buddy Beat plays the same tune itself
 var tune := AudioStreamPlayer.new()   # one player, so two dancers never double up
 
 func _ready():
@@ -181,6 +183,7 @@ func receive(event:Array):
 			m.scale=Vector3.ONE*.5
 			balls.append([m,event[2],event[3],peer,0.,scene.world.icy])
 		"sound":
+			honks+=int(event[2]==5)
 			if peer==me or (is_instance_valid(body(me)) and is_instance_valid(body(peer)) and body(me).global_position.distance_to(body(peer).global_position)<22) or (not hall and not body(me)):
 				Navigation.sound.toy(event[2])
 
@@ -435,7 +438,7 @@ func play_tune():
 			gain=near
 			at=t
 	gain*=smoothstep(0.,.1,at)*(1.-smoothstep(Kit.DANCE_TIME-.6,Kit.DANCE_TIME,at))
-	if gain<=.001:
+	if gain<=.001 or arcade:
 		if tune.playing: tune.stop()
 		return
 	tune.volume_linear=gain*.55*Navigation.sound.effects*.01

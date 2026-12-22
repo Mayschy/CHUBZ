@@ -30,10 +30,17 @@ func run():
 	var last := ""
 	var orbit := false
 	var landed := false
+	var worst := 0.
+	var lowest := 1e9
+	var peak := ""
 	p.toggle(f)
 	for i in 450000:
 		await physics_frame
 		var b = f.rocket
+		if landed and b.recovery.heat_load>worst:
+			worst = b.recovery.heat_load
+			peak = "%s h %.0f v %.0f flux %.0f thrust %.0f"%[p.mode,b.altitude(),b.linear_velocity.length(),b.recovery.flux,b.throttle]
+		if landed and p.mode=="Home approach": lowest = minf(lowest,b.altitude())
 		if OS.has_environment("KRYOS_WARP") and f.warp.factor<10 and f.warp.blocker(10)=="" and not f.world.icy:
 			f.warp.ask("propose")
 		if i%3600==0 or last!=p.mode or b.broken:
@@ -51,9 +58,9 @@ func run():
 			elif not f.world.icy and orbit and landed:
 				for j in 100: await physics_frame
 				if not f.can_return_home(): break
-				print("PASS Kryos round trip")
+				print("PASS Kryos round trip, return heat %.2f at %s, approach not below %.0f"%[worst,peak,lowest])
 				quit()
 				return
 			else: break
-	print("FAIL Kryos round trip")
+	print("FAIL Kryos round trip, return heat %.2f at %s, approach not below %.0f"%[worst,peak,lowest])
 	quit(1)

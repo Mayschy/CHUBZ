@@ -65,7 +65,8 @@ func run() -> void:
 				"pilot":panel.main_frame,"pump":st.pump_panel})
 	f.boarding.disembark()
 	f.launched = true
-	await create_timer(.2).timeout
+	f.rocket.freeze = false
+	await create_timer(1.2).timeout    # the rocket has to rest for .8 s
 	if not hud.home_prompt.is_visible_in_tree():
 		print("FAIL missing home action on foot")
 		failures += 1

@@ -69,38 +69,3 @@ static func _axle(parent: Node3D, pos: Vector3, radius: float, length: float, co
 		paint.emission = MINT
 	part.material_override = paint
 	parent.add_child(part)
-
-
-static func line(parent: Node3D) -> MeshInstance3D:
-	var cable := MeshInstance3D.new()
-	cable.name = "EVA Tether"
-	var cord := CylinderMesh.new()
-	cord.radial_segments = 8
-	cord.rings = 0
-	cord.height = 1.
-	cord.top_radius = .014
-	cord.bottom_radius = .014
-	cable.mesh = cord
-	var braid := StandardMaterial3D.new()
-	braid.albedo_color = CORD
-	braid.emission_enabled = true
-	braid.emission = EDGE
-	braid.emission_energy_multiplier = .45
-	cable.material_override = braid
-	cable.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	cable.top_level = true
-	cable.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	cable.hide()
-	parent.add_child(cable)
-	return cable
-
-
-static func connect_line(mesh: MeshInstance3D, a: Vector3, b: Vector3) -> void:
-	var span := b-a
-	if span.length_squared()<.000001:
-		mesh.hide()
-		return
-	var y := span.normalized()
-	var x := y.cross(Vector3.RIGHT if absf(y.z)>.95 else Vector3.BACK).normalized()
-	mesh.transform = Transform3D(Basis(x,span,x.cross(y)),a+span*.5)
-	mesh.show()

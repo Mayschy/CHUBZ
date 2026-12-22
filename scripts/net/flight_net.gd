@@ -348,7 +348,7 @@ func recall_eva() -> void:
 @rpc("authority","reliable")
 func pull_eva() -> void:
 	var eva = flight.boarding.eva
-	if eva.active and not eva.held: eva.winding = true
+	if eva.active and not eva.held: eva.reel()
 
 
 ## boarding: the local Chubz pressed F at the hatch of `uid`.
@@ -1266,6 +1266,7 @@ func _pose_tick(delta: float) -> void:
 			yaw = player.rotation.y
 			emotion |= EVA.FLAG
 			if b.eva.held: emotion |= EVA.GRIP
+			if b.eva.winding: emotion |= EVA.WIND
 	else:
 		planet = flight.world.planet(flight.rocket.global_position)
 	var stamp := now()
@@ -1282,7 +1283,7 @@ func receive_pose(peer: int, stamp: float, planet: PackedFloat64Array, yaw: floa
 	if emotion & EVA.FLAG:
 		if not eva_crew.has(peer) or not out: return
 		var point := Vector3(planet[0],planet[1],planet[2])
-		if not point.is_finite() or (point+EVA.BELT-EVA.EXIT).length()>EVA.LIMIT+.01: return
+		if not point.is_finite() or (point+EVA.BELT-EVA.EXIT).length()>EVA.LIMIT+1.: return
 	else:
 		_repack_pose(peer, flight.world.local(planet), elapsed if out else 0.0, target_id)
 	_relay(peer, stamp, planet, yaw, look, emotion, out)
@@ -1305,6 +1306,7 @@ func _show_pose(peer: int, stamp: float, planet: PackedFloat64Array, yaw: float,
 	var eva := bool(emotion & EVA.FLAG)
 	if eva and not eva_crew.has(peer): return
 	var grip := bool(emotion & EVA.GRIP)
+	var wind := bool(emotion & EVA.WIND)
 	var jet := (emotion >> 8) & 255   # v18 jetpack: see _pose_tick
 	emotion &= 0xFF
 	if outside_of.get(peer, false) != out:
@@ -1316,7 +1318,7 @@ func _show_pose(peer: int, stamp: float, planet: PackedFloat64Array, yaw: float,
 		avatars.update(peer, planet, yaw, look, emotion, out, stamp)
 	else:
 		avatars.update(peer, planet, yaw, look, emotion, out)
-	if eva: avatars.eva_pose(peer,eva_crew[peer],grip)
+	if eva: avatars.eva_pose(peer,eva_crew[peer],planet,grip,wind)
 	var chubz: Node = avatars.body(peer) if avatars.has_method("body") else null   # v18 jetpack
 	if chubz and chubz.get("jetpack"):
 		chubz.jetpack.show_flags(jet if out else 0)

@@ -75,15 +75,46 @@ vec3 dusk_color(float height){
 	return vec3(.62,.30,.17)*exp(-x*x);
 }
 
+// Cubic B-spline in four taps: a magnified sheet stays round instead of showing its texels.
+vec3 rounded(sampler2D sheet, vec2 uv, float lod){
+	vec2 size = vec2(textureSize(sheet,0));
+	vec2 p = uv*size-.5;
+	vec2 f = fract(p);
+	p -= f;
+	vec2 f2 = f*f;
+	vec2 f3 = f2*f;
+	vec2 w0 = (1.-f)*(1.-f)*(1.-f)/6.;
+	vec2 w1 = (4.-6.*f2+3.*f3)/6.;
+	vec2 w3 = f3/6.;
+	vec2 w2 = 1.-w0-w1-w3;
+	vec2 g0 = w0+w1;
+	vec2 g1 = w2+w3;
+	vec2 a = (p-.5+w1/g0)/size;
+	vec2 b = (p+1.5+w3/g1)/size;
+	return (textureLod(sheet,a,lod).rgb*g0.x+textureLod(sheet,vec2(b.x,a.y),lod).rgb*g1.x)*g0.y
+		+(textureLod(sheet,vec2(a.x,b.y),lod).rgb*g0.x+textureLod(sheet,b,lod).rgb*g1.x)*g1.y;
+}
+
 // Chubterra from outside: point n on the sphere along d, `foot` metres per pixel there.
 vec3 globe(vec3 n, vec3 d, float foot){
 	float sun = dot(n,solar);
 	float facing = max(-dot(n,d),.02);
 	float lod = log2(max(foot/460.,.001))-.5*log2(facing);
 	float base_lod = max(lod,0.);
+	// From the edge of the air one map texel covers several pixels.
+	float soft = (1.-smoothstep(130.,560.,foot))*(1.-smoothstep(1.28,1.38,length(observer)));
 	vec3 east = normalize(vec3(n.y+(abs(n.y)<1e-5 ? 1e-5 : 0.),-n.x,0.));
 	vec3 north = cross(n,east);
 	vec2 uv = chart(n);
+	float round_off = soft*(1.-smoothstep(.4,1.,lod));
+	vec2 wander = vec2(0.);
+	if(soft>0.){
+		// Whole repeats around the globe, or the date line shows. The mip keeps coasts from fraying.
+		float calm = max(2.6,log2(max(foot,1.)/12.));
+		wander = vec2(textureLod(weather,uv*vec2(290.,145.),calm).r,textureLod(weather,uv.yx*vec2(145.,290.)+.37,calm).r)-.5;
+		wander *= soft;
+		uv += wander*vec2(.00055,.0011);
+	}
 	float polar = smoothstep(.885,.915,abs(n.z));
 	vec3 toward = solar-n*sun;
 	// Chart steps for one radian towards the sun.
@@ -100,8 +131,15 @@ vec3 globe(vec3 n, vec3 d, float foot){
 		}
 		vec3 relief = vec3(.5,.5,.3);
 		if(polar<1.){
-			ground = textureLod(planet_map,uv,base_lod).rgb;
-			if(relief_ready) relief = textureLod(relief_map,uv,base_lod).rgb;
+			if(round_off<1.){
+				ground = textureLod(planet_map,uv,base_lod).rgb;
+				if(relief_ready) relief = textureLod(relief_map,uv,base_lod).rgb;
+			}
+			if(round_off>0.){
+				ground = mix(ground,rounded(planet_map,uv,base_lod),round_off);
+				if(relief_ready) relief = mix(relief,rounded(relief_map,uv,base_lod),round_off);
+			}
+			if(soft*high>0.) ground = mix(ground,textureLod(planet_map,uv,max(base_lod,3.)).rgb,.28*soft*high);
 			slope = (east*(relief.r-.5)+north*(relief.g-.5))/.8;
 		}
 		if(polar>0.){
@@ -118,7 +156,8 @@ vec3 globe(vec3 n, vec3 d, float foot){
 			// The sheets carry the map's north-west hill shading. Take it out, the sun does it here.
 			vec2 g = vec2(dot(slope,east),dot(slope,north))*14.;
 			float baked = clamp(.78+.5*(dot(normalize(vec3(-g,1.)),vec3(-.6,.6,.53)/1.0015)-.53/1.0015),.5,1.3);
-			ground = min(ground/pow(mix(baked,.8,smoothstep(.5,2.5,lod)*.6),2.2)*.66,vec3(.92));
+			// Taken out in full, creases one texel wide turn into bright scratches when magnified.
+			ground = min(ground/pow(mix(baked,.8,max(smoothstep(.5,2.5,lod)*.6,.62*soft*high)),2.2)*.66,vec3(.92));
 		}
 	} else {
 		float v = terrain(n);
@@ -130,12 +169,14 @@ vec3 globe(vec3 n, vec3 d, float foot){
 	float grit = near>0. ? (field(n,15.8,max(log2(max(foot,1.)/37.),0.))-.5)*near : 0.;
 	float gray = dot(ground,vec3(.2126,.7152,.0722));
 	float bright = smoothstep(.34,.62,ground.g);
-	float width = .012+.014*base_lod;
+	float width = .012+.014*base_lod+.006*soft*high;
 	float water = (1.-smoothstep(.25-width,.25+width,level+grit*.05))*(1.-bright);
 	if(!relief_ready) water = smoothstep(.02,.12,ground.b-max(ground.r,ground.g*.8));
 	// Low down the sheet follows the duller soil colours, from space the biomes stand out.
 	ground = max(mix(vec3(gray),ground,mix(.74,.95,high)),vec3(0.));
-	ground *= 1.+grit*mix(1.1,.35,bright);
+	ground *= 1.+grit*mix(1.1,.35,bright)*(1.-.45*soft*high);
+	// Meadows drift between warm and cool instead of repeating the sheet's flat colours.
+	if(soft>0.) ground *= 1.+(vec3(.55,.12,-.35)*grit+vec3(.20,.26,.16)*wander.x)*soft*high*(1.-.8*bright);
 	ground = mix(ground,ground*vec3(.86,.95,1.08),bright*.6);
 	if(water>0.){
 		float shelf = relief_ready ? smoothstep(.0,.21,textureLod(relief_map,uv,4.6).b+grit*.12) : .3;
@@ -144,7 +185,7 @@ vec3 globe(vec3 n, vec3 d, float foot){
 		ground = mix(ground,sea,water);
 	}
 	// Lee sides and valleys darken with exaggerated slopes, more so from far away.
-	vec3 bumped = normalize(n-slope*(1.-water)*mix(2.2,3.1,high)*(1.-.35*bright));
+	vec3 bumped = normalize(n-slope*(1.-water)*mix(2.2,3.1,high)*(1.-.35*bright)*(1.-.42*soft*high));
 	float lit = max(dot(bumped,solar)+.05,0.)/1.05*smoothstep(-.10,.15,sun);
 	if(relief_ready && polar<.5 && sun>.0 && sun<.42 && base_lod<2.5){
 		// Long shadows of the ranges near the terminator.
@@ -220,7 +261,7 @@ vec3 globe(vec3 n, vec3 d, float foot){
 	// Air between: thin blue looking down, the full glow at the limb.
 	float limb = 1.-facing;
 	surface *= 1.-.30*limb*limb*high;
-	float veil = mix(.055,.93,pow(limb,mix(3.,4.6,high)));
+	float veil = mix(.055+.07*soft*high*smoothstep(-.05,.35,sun),.93,pow(limb,mix(3.,4.6,high)));
 	return mix(surface,air_color(sun)*mix(.55,1.,limb)+dusk_color(sun)*limb*limb*limb*.55,veil*mix(.8,1.,high));
 }
 
