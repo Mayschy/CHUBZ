@@ -413,7 +413,13 @@ func trial_speed(speed: int) -> void:
 func host_run() -> void:
 	session.nick = "Hosty"
 	var pods := players_wanted-1 if passenger_part() else 0
-	if "--kryos" in OS.get_cmdline_user_args():
+	if "--drogue" in OS.get_cmdline_user_args():
+		workshop.example()
+		for row in workshop.layout.duplicate():
+			if row.id=="capsule":
+				workshop.layout.append(workshop.item("drogue",row.pos+Vector3.RIGHT*.85))
+		check(workshop.valid(),"Side drogue on capsule")
+	elif "--kryos" in OS.get_cmdline_user_args():
 		check(workshop.decode(FileAccess.get_file_as_string("res://data/kryos_express.json")) and workshop.valid(),"Kryos Express valid")
 	elif players_wanted==3 and "--eva" in OS.get_cmdline_user_args():
 		check(workshop.decode(FileAccess.get_file_as_string("res://data/polar.json")) and workshop.valid(),"Polar Express with a shared lounge")
@@ -506,6 +512,20 @@ func host_run() -> void:
 		await host_leaves(clients, "clients not in flight")
 		return finish()
 	check(f.get("net") != null, "Host flight has FlightSession.net")
+	if "--drogue" in OS.get_cmdline_user_args():
+		f.launched=true
+		f.rocket.position.y=8200
+		f.rocket.freeze=false
+		f.rocket.linear_velocity=Vector3.DOWN*300
+		f.rocket.recovery.arm()
+		await seconds(2.4)
+		var reading=await ask(a,"power")
+		check(reading[3]>.8 and reading[4]==1,"Guest sees P-3 "+str(reading))
+		await seconds(7.)
+		reading=await ask(a,"power")
+		check(reading[3]==0 and reading[5]>.9,"Guest sees handoff to P-7 "+str(reading))
+		await host_leaves(clients,"drogue")
+		return finish()
 	if "--social" in OS.get_cmdline_user_args():
 		await seconds(1.)
 		check(f.social.held(a)==5,"Carry horn into Horizon")
@@ -526,7 +546,11 @@ func host_run() -> void:
 			await host_leaves(clients,"social")
 			return finish()
 	if "--roundtrip" in OS.get_cmdline_user_args():
-		await seconds(2.0)
+		f.rocket.bus.toggle()
+		await seconds(3.1)
+		var reading=await ask(a,"power")
+		check(reading[0]>400 and reading[1]>.99 and reading[2]==2,"Guest sees both solar wings "+str(reading))
+		f.rocket.bus.toggle()
 		await ask(a,"tap",[KEY_I])
 		await seconds(.8)
 		var loaded = await ask(a,"cabin_test")
@@ -562,6 +586,8 @@ func host_run() -> void:
 				if previous=="Kryos orbit":
 					await seconds(.45)
 					var ref = await ask(a,"reference")
+					var bus=await ask(a,"power")
+					check(absf(bus[0]-f.rocket.bus.charge)<3. and bus[1]>.99,"Guest receives charge after separation "+str(bus))
 					check(ref[0] and ref[1]==2 and ref[5]=="Kryos orbit","Guest in Kryos orbit after separation "+str(ref))
 					visited = true
 			if f.finished:
@@ -1186,6 +1212,8 @@ func client_command(command: String, args: Array):
 		"trial_speed":
 			trial_speed(args[0])
 			return true
+		"power":
+			return [f.rocket.bus.charge,f.rocket.bus.extension,f.rocket.wings.size(),f.rocket.recovery.drogue,f.rocket.recovery.pilots.size(),f.rocket.recovery.inflation]
 		"reference":
 			return [f.world.icy,f.stage,f.landings,f.success,f.rocket.altitude(),f.pilot.mode]
 		"eva_status":

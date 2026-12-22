@@ -120,7 +120,7 @@ func _ready() -> void:
 		pilot = preload("res://scripts/flight/hop_pilot.gd").new()
 		guided_design = true
 		hopper = true
-	if Workshop.matches_file("res://data/kryos_express.json") or Workshop.matches_file("res://data/kryos_vista.json"):
+	if Workshop.matches_file("res://data/kryos_express.json"):
 		pilot = preload("res://scripts/flight/kryos_pilot.gd").new()
 		guided_design = true
 		hopper = true
@@ -211,6 +211,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if net and not net.key(event.physical_keycode):
 		return
 	match event.physical_keycode:
+		KEY_O: rocket.bus.toggle()
 		KEY_N: rocket.toggle_legs()
 		KEY_P:
 			if rocket.has_chute: rocket.recovery.toggle_arm()

@@ -330,6 +330,7 @@ func _annunciators(b: Telemetry) -> Array:
 	var burning := b.active_engines>0 and b.thrust>0
 	var chute := [ "CHUTE", SetDressing.LAMP_AMBER, false ]
 	match b.chute_state:
+		"Drogue": chute = ["DROGUE", SetDressing.LAMP_GREEN, true]
 		"Armed": chute = ["CHUTE ARM", SetDressing.LAMP_AMBER, true]
 		"Deploying": chute = ["CHUTE", SetDressing.LAMP_GREEN, _blink(4)]
 		"Deployed": chute = ["CHUTE", SetDressing.LAMP_GREEN, true]
@@ -395,16 +396,25 @@ func _paint_engines(c: Control) -> void:
 	if not telemetry: return
 	var b := telemetry
 	var fuel := clampf(b.fuel/maxf(1,b.capacity),0,1)
-	var tank := Rect2(16,6,62,200)
+	var power=b.electric
+	var powered:bool=power!=null and (power.capacity>0 or power.plasma or not power.panels.is_empty())
+	var tank := Rect2(12,6,34 if powered else 62,200)
 	c.draw_style_box(SetDressing.drawn("recess"),tank)
 	var cells := 16
 	var cell_h := (tank.size.y-20)/cells
 	var tint := SetDressing.LAMP_GREEN if fuel>=.25 else SetDressing.LAMP_AMBER if fuel>=.1 else SetDressing.LAMP_RED
 	for i in cells:
 		var lit := (i+.5)/cells<=fuel+.0001
-		var r := Rect2(tank.position.x+12,tank.end.y-10-(i+1)*cell_h+2,tank.size.x-24,cell_h-3)
+		var r := Rect2(tank.position.x+6,tank.end.y-10-(i+1)*cell_h+2,tank.size.x-12,cell_h-3)
 		c.draw_rect(r,Color(tint,1) if lit else Color(tint.darkened(.6),.25))
-	SetDressing.engrave(c,Vector2(tank.position.x,tank.end.y+24),"FUEL",14,ICE,HORIZONTAL_ALIGNMENT_CENTER,tank.size.x)
+	SetDressing.engrave(c,Vector2(tank.position.x,tank.end.y+24),"FUEL",12 if powered else 14,ICE,HORIZONTAL_ALIGNMENT_CENTER,tank.size.x)
+	if powered:
+		var pct:float=power.charge/maxf(1,power.capacity)
+		c.draw_style_box(SetDressing.drawn("recess"),Rect2(49,6,34,200))
+		for i in cells:
+			var r:=Rect2(55,198-(i+1)*cell_h,22,cell_h-3)
+			c.draw_rect(r,(Color("#62e2ef") if pct>.15 else Color("#ff794a")) if i<ceil(pct*cells) else Color("#153446"))
+		SetDressing.engrave(c,Vector2(49,230),"BAT",12,ICE,HORIZONTAL_ALIGNMENT_CENTER,34)
 	var x0 := 92.0
 	var w := c.size.x-x0-16
 	var gauge := Rect2(x0,6,w,80)
@@ -421,6 +431,12 @@ func _paint_engines(c: Control) -> void:
 		_text(c,Vector2(x0+86+shown*18-6,111),"+%d"%(count-shown),14,ICE)
 	SetDressing.draw_lamp(c,Vector2(c.size.x-30,105),8,SetDressing.LAMP_GREEN,b.stabilization)
 	SetDressing.engrave(c,Vector2(c.size.x-112,110),"SAS  T",14,ICE,HORIZONTAL_ALIGNMENT_RIGHT,66)
+	if powered:
+		var mode:String="NO ARRAY" if power.panels.is_empty() else ("OPEN" if power.extension>=1 else ("FOLDED" if power.extension<=0 else "MOVING"))
+		var readout:="BAT %.0f%%   %+.0f kW    O  %s"%[100*power.charge/maxf(1,power.capacity),power.generation-power.draw,mode]
+		if power.capacity<=0: readout="BATTERY REQUIRED"
+		_text(c,Vector2(x0,127),readout,13,Color("#82e9fb"))
+		return
 	c.draw_line(Vector2(x0,124),Vector2(c.size.x-16,124),Color(0,0,0,.35),1)
 	c.draw_line(Vector2(x0,125),Vector2(c.size.x-16,125),Color(1,1,1,.06),1)
 
@@ -436,7 +452,7 @@ func _paint_recovery(c: Control) -> void:
 	var lamps := [
 		["READY", SetDressing.LAMP_BLUE, s=="Packed"],
 		["ARMED", SetDressing.LAMP_AMBER, s=="Armed"],
-		["OPEN", SetDressing.LAMP_GREEN, s=="Deployed" or (s=="Deploying" and _blink(4))],
+		["OPEN", SetDressing.LAMP_GREEN, s in ["Drogue","Deployed"] or (s=="Deploying" and _blink(4))],
 		["CUT", SetDressing.LAMP_RED, s=="Cut" or (s=="Damaged" and _blink())],
 	]
 	SetDressing.engrave(c,Vector2(18,y+6),"PARACHUTE",15,ICE)

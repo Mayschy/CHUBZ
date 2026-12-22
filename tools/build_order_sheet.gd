@@ -6,7 +6,7 @@ func _initialize():
 func build():
 	var showcase := "--showcase" in OS.get_cmdline_user_args()
 	var viewport := SubViewport.new()
-	viewport.size = Vector2i(1920,1000)
+	viewport.size = Vector2i(1920,1200)
 	viewport.transparent_bg = not showcase
 	viewport.own_world_3d = true
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -14,7 +14,7 @@ func build():
 	root.add_child(viewport)
 	var camera := Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 10.0
+	camera.size = 12.0
 	camera.position.z = 8.0
 	camera.environment = Environment.new()
 	camera.environment.background_mode = Environment.BG_COLOR
@@ -50,7 +50,7 @@ func build():
 		if showcase:
 			scale_factor = minf(5.1/bounds.size.x,4.35/bounds.size.y)
 		model.scale *= scale_factor
-		model.position = Vector3((i%6-2.5)*3.2,(2.0-floori(i/6.))*2.,0)-bounds.get_center()*scale_factor
+		model.position = Vector3((i%6-2.5)*3.2,(2.5-floori(i/6.))*2.,0)-bounds.get_center()*scale_factor
 		if showcase:
 			model.position = Vector3((i%3-1)*6.0,3.44-floori(i/3.)*6.,0)-bounds.get_center()*scale_factor
 			var label := Label.new()

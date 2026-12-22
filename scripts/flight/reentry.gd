@@ -16,6 +16,18 @@ const CUT_SECONDS := 2.4
 
 var status: String = ""
 var chute_state: String = "Packed"
+const DROGUE_AREA:=32.0
+const DROGUE_LIMIT_PA:=45000.0
+const DROGUE_SPEED:=450.0
+var drogue:=0.0
+var packs:Array[int]=[]
+var drogue_failed:=false
+var pilots:Array[Node3D]=[]
+
+func configure(stack:RocketStack):
+	for i in stack.parts.size():
+		if stack.parts[i].id=="drogue": packs.append(i)
+
 var inflation: float = 0.0
 var heat: float = 20.0
 var heat_load: float = 0.0
@@ -65,7 +77,7 @@ func toggle_arm() -> bool:
 
 ## Any touchdown releases a used parachute. Only EVA repacking resets it.
 func cut() -> void:
-	if chute_state not in ["Deploying", "Deployed", "Damaged"]:
+	if chute_state not in ["Drogue", "Deploying", "Deployed", "Damaged"]:
 		return
 	chute_state = "Cut"
 	status = "PARACHUTE CUT"
@@ -73,10 +85,12 @@ func cut() -> void:
 	braking = Vector3.ZERO
 	# May run inside _integrate_forces: only flag the drop, _process animates it.
 	cut_time = 0
+	drogue=0
 
 
 func repack() -> void:
 	if chute_state == "Cut":
+		drogue_failed=false
 		# v0.0.20: packed, not armed. The pilot arms it with P when the next
 		# descent should end under the canopy (an engine landing stays possible).
 		chute_state = "Packed"
@@ -104,8 +118,8 @@ func step(body: RocketBody, state: PhysicsDirectBodyState3D) -> void:
 				canopies += 1
 			&"shield": shield = i
 			&"capsule": capsule = i
-	if chute >= 0:
-		outlet = stack.positions[chute] + Vector3.UP * stack.parts[chute].height * .5
+	if chute >= 0 or packs:
+		if chute >= 0: outlet = stack.positions[chute] + Vector3.UP * stack.parts[chute].height * .5
 		_recover(state, density, q, body.on_ground)
 	else:
 		status = ""
@@ -118,8 +132,29 @@ func step(body: RocketBody, state: PhysicsDirectBodyState3D) -> void:
 func _recover(state: PhysicsDirectBodyState3D, density: float, q: float, grounded: bool) -> void:
 	var velocity := state.linear_velocity
 	var safe := density > .05 and q <= LIMIT_PA and velocity.length() <= 110
-	if chute_state == "Armed" and not grounded and safe and velocity.dot(vertical) < -1:
-		chute_state = "Deploying"
+	if chute_state=="Drogue" and packs.is_empty():
+		chute_state="Armed"
+		drogue=0
+	if chute_state=="Armed" and not grounded and velocity.dot(vertical)<-1:
+		if safe and canopies>0:
+			chute_state="Deploying"
+		elif packs and not drogue_failed and density>.004 and velocity.length()<=DROGUE_SPEED and q<=DROGUE_LIMIT_PA and heat<600:
+			chute_state="Drogue"
+	if chute_state=="Drogue":
+		if safe and canopies>0:
+			drogue=0
+			chute_state="Deploying"
+		elif heat>650 or q>68000:
+			drogue=0
+			chute_state="Armed" if canopies>0 else "Damaged"
+			drogue_failed=true
+		else:
+			drogue=minf(1.,drogue+state.step/1.65)
+			var drag:=q*DROGUE_AREA*packs.size()*smoothstep(.1,1.,drogue)
+			var cap:=minf(MAX_BRAKING_G*9.81,.65*velocity.length()/state.step)
+			braking=-velocity.normalized()*minf(drag,cap/state.inverse_mass)
+			state.apply_central_force(braking)
+			state.apply_torque((state.transform.basis.y.cross(vertical)*5.-state.angular_velocity*3.)*drogue/state.inverse_mass)
 	if chute_state in ["Deploying", "Deployed"]:
 		if q > LIMIT_PA * 1.5 or heat > 600:
 			chute_state = "Damaged"
@@ -144,6 +179,7 @@ func _recover(state: PhysicsDirectBodyState3D, density: float, q: float, grounde
 	match chute_state:
 		"Packed": status = "PARACHUTE READY" if safe else "UNSAFE TO DEPLOY"
 		"Armed": status = "PARACHUTE ARMED" if safe else "UNSAFE TO DEPLOY"
+		"Drogue": status = "DROGUE   %d%%" % (drogue*100)
 		"Deploying": status = "DEPLOYING   %d%%" % (inflation * 100)
 		"Deployed": status = "PARACHUTE DEPLOYED"
 		"Damaged": status = "PARACHUTE DAMAGED"
@@ -228,6 +264,7 @@ func _process(delta: float) -> void:
 	if not body or not body.stack:
 		return
 	elapsed += delta
+	_draw_drogues(body,delta)
 	if body.on_ground or body.broken:
 		cut()
 	if cut_time >= 0:
@@ -380,8 +417,11 @@ func _dome(angle: float, t: float) -> Vector3:
 
 
 func _build_canopy() -> void:
-	canopy = Node3D.new()
-	add_child(canopy)
+	canopy = _fabric_mesh()
+
+func _fabric_mesh() -> Node3D:
+	var root:=Node3D.new()
+	add_child(root)
 	var mesh := ImmediateMesh.new()
 	for stripe in 2:
 		mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES,_fabric(Color("#e8501d") if stripe else Color("#ffecd3")))
@@ -404,4 +444,27 @@ func _build_canopy() -> void:
 	mesh.surface_end()
 	var instance := MeshInstance3D.new()
 	instance.mesh = mesh
-	canopy.add_child(instance)
+	root.add_child(instance)
+	return root
+
+func _draw_drogues(body:RocketBody,_dt:float):
+	if drogue>0:
+		for i in packs.size():
+			if i>=pilots.size(): pilots.append(_fabric_mesh())
+			var root:=pilots[i]
+			var index:=packs[i]
+			var side:=RocketPart.orientation(body.stack.entries[index]).x
+			root.position=body.stack.positions[index]+side*.17
+			var axis:Vector3=body.basis.inverse()*(-body.linear_velocity.normalized())
+			if axis.is_zero_approx(): axis=Vector3.UP
+			var tilt:Vector3=(axis+side*.48).normalized()
+			root.basis=Basis(Quaternion(Vector3.UP,tilt))
+			var width:=.008+.47*smoothstep(.22,1.,drogue)*(1.+.022*sin(elapsed*5.+i))
+			root.scale=Vector3(width,.015+1.05*smoothstep(0,.72,drogue),width)
+	elif pilots:
+		for root in pilots:
+			var tween:=root.create_tween().set_parallel()
+			tween.tween_property(root,"position",root.position+root.basis.y*9.,.55)
+			tween.tween_property(root,"scale",Vector3.ONE*.01,.55)
+			tween.chain().tween_callback(root.queue_free)
+		pilots.clear()

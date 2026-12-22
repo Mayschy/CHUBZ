@@ -72,9 +72,9 @@ func properties() -> void:
 	limiter.visible = spec != null and spec.thrust>0 and not spec.solid
 	stop.visible = limiter.visible
 	props.text = "Select a part to inspect" if not spec else "%s   /   %d kg dry\n%s" % [
-		spec.title,spec.dry_mass,"Side rail" if row.id in ["lamp","fin","wing","brace","ejector"] else spec.diameter(false)+" to "+spec.diameter(true)]
+		spec.title,spec.dry_mass,"Side rail" if row.id in ["lamp","solar","drogue","fin","wing","brace","ejector"] else spec.diameter(false)+" to "+spec.diameter(true)]
 	# v19: only the free-camera workshop has symmetry (in the hangar 1-4 are emotions).
-	if row and row.id in ["lamp","fin","wing","brace","ejector"] and editor.has_method("symmetry"):
+	if row and row.id in ["lamp","solar","drogue","fin","wing","brace","ejector"] and editor.has_method("symmetry"):
 		props.text += "\nSymmetry   2 / 3 / 4"
 	if spec and spec.solid:
 		props.text += "\n42 kN   /   Solid fuel   /   Fixed thrust"

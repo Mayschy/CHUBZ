@@ -46,6 +46,8 @@ var has_chute := false
 const Aerodynamics = preload("res://scripts/flight/aerodynamics.gd")
 var aero: Aerodynamics
 var priority: bool = false
+var wings:Array[Node3D]=[]
+var bus := preload("res://scripts/flight/power_bus.gd").new()
 var fuel: float = 0.0
 var throttle: float = 0.0
 var steering: Vector3 = Vector3.ZERO
@@ -77,7 +79,8 @@ func configure(design: RocketStack) -> void:
 	gravity_scale = 0
 	max_contacts_reported = 8
 	stack = design
-	has_chute = stack.entries.any(func(row): return row.id=="chute")
+	bus.configure(stack.entries)
+	has_chute = stack.entries.any(func(row): return row.id in ["chute","drogue"])
 	aero = Aerodynamics.new(stack)
 	gear_down = stack.entries.any(func(row): return row.get("deployed",false))
 	priority = stack.entries.any(func(row): return row.get("bottom_first",false) or row.id=="booster")
@@ -90,7 +93,14 @@ func configure(design: RocketStack) -> void:
 			row.remaining = row.get("remaining",stack.parts[i].propellant)
 			fuel += row.remaining
 	stack.assemble(self, true)
+	recovery.configure(stack)
 	add_child(recovery)
+	for node in get_children():
+		for panel in bus.panels:
+			if node.get_meta("part_uid",-1)==panel.uid:
+				var wing=preload("res://scripts/flight/solar_wing.gd").new()
+				node.add_child(wing)
+				wings.append(wing)
 	for i in stack.parts.size():
 		var part := stack.parts[i]
 		if part.thrust<=0:
@@ -274,6 +284,7 @@ func _water(state: PhysicsDirectBodyState3D) -> bool:
 
 
 func _physics_process(_delta: float) -> void:
+	if not puppet and not broken: bus.advance(self,_delta)
 	if not stack.hardware.legs.is_empty():
 		stack.hardware.step(_delta)
 		# A rocket frozen on the pad keeps its feet on the deck while the legs move.
@@ -300,6 +311,7 @@ func _update_mass() -> void:
 
 
 func _process(delta: float) -> void:
+	for wing in wings: wing.fold(bus.extension)
 	for i in engines:
 		engines[i].drive(0.0 if broken else stack.entries[i].get("power",0.0),delta)
 
@@ -308,6 +320,14 @@ func _process(delta: float) -> void:
 func _burn(dt: float) -> void:
 	var demand := 0.0
 	var reserved := 0.0
+	var requested:=0.0
+	if bus.plasma:
+		for i in engines:
+			var engine:Dictionary=stack.entries[i]
+			if engine.id=="aurora" and engine.get("active",false):
+				requested+=throttle*engine.limit/100.*RocketForces.aurora_limit(altitude())
+	# Share the last fractional tick fairly across parallel plasma engines.
+	var electric_limit:=minf(1.,bus.charge/(requested*dt)) if requested>0 else 0.
 	for i in engines:
 		var spec := stack.parts[i]
 		var row: Dictionary = stack.entries[i]
@@ -321,6 +341,7 @@ func _burn(dt: float) -> void:
 			row.power = throttle*row.limit/100.0 if row.get("active",false) else 0.0
 			if spec.id=="aurora":
 				row.power *= RocketForces.aurora_limit(altitude())
+				row.power*=electric_limit
 			demand += full*row.power
 	var draw := minf(demand,fuel)
 	if priority:
@@ -340,6 +361,8 @@ func _burn(dt: float) -> void:
 		for i in engines:
 			if not stack.parts[i].solid:
 				stack.entries[i].power *= draw/demand
+	if requested>0:
+		bus.supply(requested*electric_limit*(draw/demand if demand>0 else 0.),dt)
 
 
 # --- v20 station: refuelling ------------------------------------------------------
@@ -418,6 +441,7 @@ func write_telemetry(t: Telemetry, flying: bool) -> void:
 	t.spin = angular_velocity.length()
 	t.altitude_asl = altitude()
 	t.air_top = world.top
+	t.electric=bus
 	t.fuel = fuel
 	t.capacity = stack.fuel_capacity
 	t.mass = mass

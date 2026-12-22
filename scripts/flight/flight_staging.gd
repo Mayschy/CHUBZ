@@ -50,6 +50,7 @@ func ignite() -> void:
 
 func separate(cuts: Array) -> void:
 	var old := flight.rocket
+	old.bus.store_energy()
 	var groups := Workshop.groups(old.stack.entries,cuts)
 	if groups.size()<2:
 		return
@@ -68,6 +69,8 @@ func separate(cuts: Array) -> void:
 		var stack := RocketStack.from_rows(rows,Workshop.CATALOG)
 		body.world = flight.world
 		body.configure(stack)
+		body.bus.opened=old.bus.opened
+		body.bus.extension=old.bus.extension
 		if not body.priority: body.fuel = stack.fuel_capacity*fraction
 		body._update_mass()
 		body.transform = old.transform.translated_local(stack.origin-old.stack.origin)
@@ -93,6 +96,8 @@ func separate(cuts: Array) -> void:
 			flight.framing = old_frame-body.transform*(Vector3.UP*stack.height*.5)
 			body.recovery.chute_state = old.recovery.chute_state
 			body.recovery.inflation = old.recovery.inflation
+			body.recovery.drogue = old.recovery.drogue
+			body.recovery.drogue_failed = old.recovery.drogue_failed
 		else:
 			flight.detached.append(body)
 	for i in bodies.size():

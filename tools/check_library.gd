@@ -56,6 +56,6 @@ func run():
 	for row in original.parts:
 		if row[0]=="aurora": row[2] += .56
 		elif row[2]>8.46: row[2] += 1.12
-	check(w.decode(JSON.stringify(original)) and w.valid() and w.matches_file(express),"Original Express refitted")
+	check(w.decode(JSON.stringify(original)) and w.valid() and w.matches_file("res://data/kryos_express.json"),"Original Express refitted")
 	print("Failures: ",failures)
 	quit(int(failures>0))

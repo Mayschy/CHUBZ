@@ -2,6 +2,7 @@ extends RefCounted
 ## Frame snapshot shared by flight displays. Only RocketBody and Launch write it.
 ## SI units, absolute planet position for radial and interpolated rotation for pose.
 
+var electric:RefCounted
 var velocity: Vector3
 var speed: float
 var radial: Vector3

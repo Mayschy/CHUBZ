@@ -5,7 +5,7 @@ extends SceneTree
 func _initialize() -> void:
 	var catalog: Dictionary = root.get_node("Workshop").CATALOG
 	var failed := not catalog.has("cargo")
-	for path in ["res://data/kryos_express.json","res://data/polar.json","res://data/hopper_xl.json","res://assets/models/lounge_interior.glb","res://assets/models/horizon_interior.glb","res://data/kryos_vista.json"]:
+	for path in ["res://data/kryos_express.json","res://data/polar.json","res://data/hopper_xl.json","res://assets/models/lounge_interior.glb","res://assets/models/horizon_interior.glb","res://data/kryos_vista.json","res://data/kryos_32.json","res://assets/models/leaf.glb"]:
 		if not FileAccess.file_exists(path) and not ResourceLoader.exists(path):
 			push_error("Missing export: "+path)
 			failed = true

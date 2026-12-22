@@ -21,6 +21,13 @@ func toggle(f: FlightSession) -> void:
 	if f.finished and not f.world.icy:
 		status = "Relaunch for a new trip"
 		return
+	if f.rocket.bus.capacity<=0:
+		status="Battery required"
+		return
+	if f.rocket.on_ground and f.rocket.bus.charge<120:
+		f.rocket.bus.opened=true
+		status="Charge battery before launch"
+		return
 	if f.stage==0: f._ignite()
 	if f.rocket.on_ground or not f.airborne:
 		returning = f.world.icy
@@ -70,6 +77,8 @@ func step(f: FlightSession) -> void:
 	var r := b.world.radial(b.position+b.basis*b.center_of_mass)
 	var up := r.normalized()
 	var h := r.length()-b.world.radius
+	if not b.bus.panels.is_empty():
+		b.bus.opened=h>(8500 if b.world.icy else 65000)
 	var v := b.linear_velocity
 	var side := v.slide(up)
 	var east := pole.cross(up).normalized()

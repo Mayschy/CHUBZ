@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="RocketPart" format=3]
+
+[ext_resource type="Script" path="res://scripts/parts/rocket_part.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/models/solar.glb" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = &"solar"
+title = "S-6 Solar Array"
+model = ExtResource("2")
+height = 0.78
+radius = 0.15
+dry_mass = 16.0

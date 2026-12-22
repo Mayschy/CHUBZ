@@ -15,7 +15,7 @@ var banner_text: Label
 const HINTS := [["W / S","Pitch"],["A / D","Yaw"],["Q / E","Roll"],["Shift / Ctrl","Throttle"],
 	["Space","Stage"],["T","Stability"],["N","Legs"],["P","Arm chute"],["L","Lights"],["I","Cabin view"],
 	["M","Map"],["RMB","Look"],["C / F","Cam / Focus"],["H / V","Readouts"],["Hold F","Exit / EVA"],
-	["F1–F5","Panels"],["F6","All panels"]]
+	["F1–F5","Panels"],["F6","All panels"],["O","Solar arrays"]]
 
 var bubble: PanelContainer
 var home_button: Button
@@ -216,7 +216,8 @@ func refresh(t: FlightSession.Telemetry, delta: float) -> void:
 	_place_boarding_label()
 	# Temperature and remaining ablator are already on the gauge above.
 	var lines := PackedStringArray()
-	if t.status: lines.append(t.status)
+	if t.chute_state=="Drogue": lines.append("DROGUE OPEN")
+	elif t.status: lines.append(t.status)
 	if t.heat>90 or t.has_shield: lines.append("Heat load   %.0f%%" % (t.heat_load*100))
 	if t.warning and t.warning!=t.status: lines.append(t.warning)
 	flight.conditions.text = "\n".join(lines)

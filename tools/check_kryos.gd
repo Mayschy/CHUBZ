@@ -9,6 +9,10 @@ func run():
 		quit(1)
 		return
 	if OS.has_environment("TEST_FREIGHT"):
+		if Contracts.active():
+			push_error("Use an isolated test profile without an active contract")
+			quit(1)
+			return
 		for row in w.layout:
 			if row.id=="cargo": row.cargo=["L","S"]
 	root.get_node("Navigation").world_seconds = float(OS.get_environment("KRYOS_EPOCH"))
@@ -34,6 +38,7 @@ func run():
 			f.warp.ask("propose")
 		if i%3600==0 or last!=p.mode or b.broken:
 			print("%.1f %s h %.1f v %.2f vr %.2f fuel %.1f spin %.2f stage %d m %.0f agl %.1f tilt %.2f" % [f.duration,p.mode,b.altitude(),b.linear_velocity.length(),b.linear_velocity.dot(b.up()),b.fuel,b.angular_velocity.length(),f.stage,b.mass,f.ground.agl(b.position),b.up().dot(b.basis.y)])
+			print("Battery ",b.bus.charge," solar ",b.bus.generation)
 			last = p.mode
 		if b.broken or b.fuel<=0: break
 		if p.mode=="Kryos orbit": orbit = true

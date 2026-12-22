@@ -6,8 +6,11 @@ signal lighting(enabled: bool)
 ## Shop cards and atlas slots share this order. Append new parts and rerun tools/build_order_sheet.gd.
 const SHOP_ORDER := ["capsule","chute","shield","lamp","adapter",
 	"tank","wide","engine","heavy","ring","wide_ring","brace","ejector","fin","wing","ladder","leg","passenger","cargo","booster","fairing",
-	"collar","lounge","taper","titan","quad","titan_ring","aurora","horizon","shoulder"]
+	"collar","lounge","taper","titan","quad","titan_ring","aurora","horizon","shoulder","battery","solar","drogue"]
 const CATALOG = {
+	"battery":preload("res://data/parts/battery.tres"),
+	"solar":preload("res://data/parts/solar.tres"),
+	"drogue":preload("res://data/parts/drogue.tres"),
 	"horizon":preload("res://data/parts/horizon.tres"),
 	"shoulder":preload("res://data/parts/shoulder.tres"),
 	"aurora":preload("res://data/parts/aurora.tres"),
@@ -302,6 +305,18 @@ func decode(raw: String) -> bool:
 			if entry.stop>index: entry.stop -= 1
 	layout = parsed
 	stages = count
+	# Only untouched, unloaded factory designs are upgraded. Float positions
+	# round-trip through Vector3, so comparing the original JSON is unreliable.
+	if count==2 and not data.has("cargo") and not data.has("flipped") and layout.any(func(r): return r.id=="aurora") and not layout.any(func(r): return r.id=="battery"):
+		for path in ["res://data/kryos_32.json","res://data/kryos_vista.json"]:
+			if not matches_file(path): continue
+			var old=JSON.parse_string(FileAccess.get_file_as_string(path))
+			var original:bool=data.get("bottom_first",false)==old.get("bottom_first",false)
+			for i in parsed.size():
+				var source:Array=old.parts[i]
+				if parsed[i].uid!=int(source[5]) or absf(parsed[i].turn-source[4])>.00001 or parsed[i].pos.distance_to(Vector3(source[1],source[2],source[3]))>.0001:
+					original=false
+			if original: return decode(FileAccess.get_file_as_string("res://data/kryos_express.json"))
 	return true
 
 

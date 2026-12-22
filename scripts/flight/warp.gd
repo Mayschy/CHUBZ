@@ -211,7 +211,7 @@ func blocker(target: int = 1) -> String:
 		return "on the ground"
 	if _outside():
 		return "everybody seated first"
-	if b.recovery.inflation > 0.0 or b.recovery.chute_state in ["Deploying", "Deployed"]:
+	if b.recovery.inflation > 0.0 or b.recovery.chute_state in ["Drogue", "Deploying", "Deployed"]:
 		return "parachute out"
 	if flight.ground.agl(b.position) < STOP_AGL and b.linear_velocity.dot(b.up()) < 0.0:
 		return "below 2 km"
@@ -246,7 +246,7 @@ func stop_reason() -> String:
 		return "somebody is outside"
 	if flight.stage != stage_seen:
 		return "staging"
-	if b.recovery.inflation > 0.0 or b.recovery.chute_state in ["Deploying", "Deployed"]:
+	if b.recovery.inflation > 0.0 or b.recovery.chute_state in ["Drogue", "Deploying", "Deployed"]:
 		return "parachute opening"
 	if flight.ground.agl(b.position) < STOP_AGL and b.linear_velocity.dot(b.up()) < 0.0:
 		return "below 2 km"

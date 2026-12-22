@@ -25,7 +25,7 @@ const HISTORY := 30
 const INPUT_TIMEOUT := .35        # host: a silent client pilot stops steering
 const LEGS_PENDING := 1.0         # client: own N press wins over older host state
 const SYNC_AFTER := 1.0           # client: unknown bodies this long -> ask for a sync
-const CHUTES := ["Packed", "Armed", "Deploying", "Deployed", "Damaged", "Cut"]
+const CHUTES := ["Packed", "Armed", "Deploying", "Deployed", "Damaged", "Cut", "Drogue"]
 const NO_POD_TEXT := "No passenger module — watching the flight"
 const FULL_TEXT := "All seats are taken — watching the flight"
 const World := preload("res://scripts/flight/world.gd")
@@ -33,8 +33,9 @@ const AVATARS := "res://scripts/net/flight_avatars.gd"
 # body ints: id, flags, chute, active engines, engine count
 const B_INTS := 5
 # body floats: quat 4, velocity 3, spin, inflation, thrust, fuel, load_g,
-# heat, heat_load, flux, shield_left, wake 3, hot_spot 3
-const B_FLOATS := 22
+# heat, heat_load, flux, shield_left, wake 3, hot_spot 3,
+# charge, generation, draw, solar extension, solar command, drogue inflation
+const B_FLOATS := 28
 
 var flight: FlightSession
 var clock: float = 0.0            # host: physics seconds since this pad opened
@@ -208,6 +209,7 @@ func key(code: int) -> bool:
 		KEY_SPACE: _act("stage")
 		KEY_N: _act("legs", [flight.rocket.get_meta("net_id", 1)])
 		KEY_T: _act("stability")
+		KEY_O: _act("solar")
 		KEY_P: _act("chute")
 		KEY_G: _act("guide")
 		KEY_X: _act("cut")
@@ -588,6 +590,7 @@ func act(kind: String, args: Array) -> void:
 			flight._ignite()
 		"stability":
 			flight.rocket.stabilization = not flight.rocket.stabilization
+		"solar": flight.rocket.bus.toggle()
 		"chute":
 			if not flight.rocket.broken and flight.rocket.has_chute:
 				flight.rocket.recovery.toggle_arm()
@@ -816,7 +819,8 @@ func _send_state() -> void:
 		var load_g := 1.0 if body.freeze or body.on_ground else body.proper_g
 		floats.append_array([q.x, q.y, q.z, q.w, v.x, v.y, v.z, body.angular_velocity.length(), r.inflation,
 			body.delivered_thrust, body.fuel, load_g, r.heat, r.heat_load, r.flux, r.shield_left,
-			r.wake.x, r.wake.y, r.wake.z, r.hot_spot.x, r.hot_spot.y, r.hot_spot.z])
+			r.wake.x, r.wake.y, r.wake.z, r.hot_spot.x, r.hot_spot.y, r.hot_spot.z,
+			body.bus.charge,body.bus.generation,body.bus.draw,body.bus.extension,float(body.bus.opened),r.drogue])
 		floats.append_array(powers)
 		coords.append_array(flight.world.planet(body.global_position))
 	bytes_state = ints.size() * 4 + floats.size() * 4 + coords.size() * 8 + texts.size() * 8
@@ -858,6 +862,7 @@ func state(ints: PackedInt32Array, floats: PackedFloat32Array, coords: PackedFlo
 			"load_g": floats[f + 11], "heat": floats[f + 12], "heat_load": floats[f + 13], "flux": floats[f + 14],
 			"shield_left": floats[f + 15], "wake": Vector3(floats[f + 16], floats[f + 17], floats[f + 18]),
 			"hot_spot": Vector3(floats[f + 19], floats[f + 20], floats[f + 21]),
+			"electric": floats.slice(f+22,f+28),
 			"powers": floats.slice(f + B_FLOATS, f + B_FLOATS + count)}
 		var quat := Quaternion(floats[f], floats[f + 1], floats[f + 2], floats[f + 3]).normalized()
 		var velocity := Vector3(floats[f + 4], floats[f + 5], floats[f + 6])
@@ -1102,9 +1107,15 @@ func _apply_body(id: int, body: RocketBody, data: Dictionary) -> void:
 	r.shield_left = data.shield_left
 	r.wake = data.wake
 	r.hot_spot = data.hot_spot
+	body.bus.charge=data.electric[0]
+	body.bus.generation=data.electric[1]
+	body.bus.draw=data.electric[2]
+	body.bus.extension=data.electric[3]
+	body.bus.opened=data.electric[4]>0
+	r.drogue=data.electric[5]
 	var chute: String = CHUTES[data.chute] if data.chute >= 0 and data.chute < CHUTES.size() else r.chute_state
 	if chute == "Cut" and r.chute_state != "Cut":
-		if r.chute_state in ["Deploying", "Deployed", "Damaged"]:
+		if r.chute_state in ["Drogue","Deploying", "Deployed", "Damaged"]:
 			r.cut()
 		else:
 			r.chute_state = "Cut"

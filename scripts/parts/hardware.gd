@@ -10,7 +10,7 @@ static func dress(model: Node3D, row: Dictionary, rows: Array) -> void:
 	if row.id=="ladder":
 		model.add_to_group("chubz_ladder")
 		_ladder_mount(model,row,rows)
-	if row.id in ["lamp","leg"]:
+	if row.id in ["lamp","leg","solar","drogue"]:
 		cabin_bracket(model,row,rows)
 	if row.id=="cargo":
 		# v18 cargo: doors, tractor beams and the crates in both cells.
@@ -35,7 +35,7 @@ static func dress(model: Node3D, row: Dictionary, rows: Array) -> void:
 
 # Rails follow the full collision radius. Bridge the gap to the tapered shell.
 static func cabin_bracket(model: Node3D, row: Dictionary, rows: Array) -> void:
-	var spec: RocketPart = preload("res://data/parts/leg.tres") if row.id=="leg" else preload("res://data/parts/lamp.tres")
+	var spec: RocketPart = load("res://data/parts/%s.tres"%row.id)
 	var contact: Vector3 = row.pos - RocketPart.orientation(row).x*spec.radius
 	for other in rows:
 		if other.id not in ["capsule","passenger"]: continue
@@ -112,7 +112,7 @@ static func _ladder_mount(model:Node3D,row:Dictionary,rows:Array) -> void:
 		var depth := 0.0
 		if absf(radius-1.635)<.002 and absf(h)<.9:
 			depth=.86*(h+.9)/1.8
-		elif absf(radius-.775)<.002 and h>.9 and h<3.85:
+		elif absf(radius-.775)<.002 and h>.9 and h<4.7:
 			var aligned := false
 			for lower in rows:
 				if lower.id=="ladder" and (lower.pos-base.pos-axis*1.635).slide(Vector3.UP).length()<.002 and absf(lower.pos.y-base.pos.y)<.9:

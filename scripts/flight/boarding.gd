@@ -272,7 +272,7 @@ func nearby_chute(feet: Vector3) -> RocketBody:
 			continue
 		var hands := body.to_local(feet + body.up() * 1.25)
 		for i in body.stack.parts.size():
-			if body.stack.parts[i].id == &"chute":
+			if body.stack.parts[i].id in ["chute","drogue"]:
 				var distance := hands.distance_to(body.stack.positions[i])
 				if distance < reach:
 					nearest = body
@@ -294,7 +294,7 @@ func _repack_tick(dt: float, target: RocketBody, held: bool) -> String:
 			return "Repacking chute…"
 		target.recovery.repack()
 		repack_time = 0.0
-		notice = "Parachute repacked and armed"
+		notice = "Parachute packed • P to arm"
 		notice_time = 2.5
 		return notice
 	return "Repacking chute   %d%%" % int(100 * repack_time / REPACK_SECONDS)

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="RocketPart" format=3]
+
+[ext_resource type="Script" path="res://scripts/parts/rocket_part.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/models/drogue.glb" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = &"drogue"
+title = "P-3 Drogue"
+model = ExtResource("2")
+height = 0.54
+radius = 0.16
+dry_mass = 12.0

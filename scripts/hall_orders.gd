@@ -262,7 +262,7 @@ func build_catalog() -> void:
 		var id: String = Workshop.SHOP_ORDER[n]
 		var part: RocketPart = Workshop.CATALOG[id]
 		var card := Button.new()
-		card.custom_minimum_size = Vector2(260,146)
+		card.custom_minimum_size = Vector2(260,120)
 		card.add_theme_stylebox_override("normal",surface("#173543","#2c4b57"))
 		card.add_theme_stylebox_override("hover",surface("#235260","#78e6d6"))
 		card.add_theme_stylebox_override("pressed",surface("#127e79","#a7ffeb"))
@@ -275,12 +275,12 @@ func build_catalog() -> void:
 		card.expand_icon = true
 		card.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		card.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		card.add_theme_constant_override("icon_max_width",132)
+		card.add_theme_constant_override("icon_max_width",106)
 		var caption := Label.new()
 		caption.text = part.title
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		caption.add_theme_font_size_override("font_size",22)
-		caption.position = Vector2(0,88)
+		caption.position = Vector2(0,65)
 		caption.size.x = 260
 		card.add_child(caption)
 		var mass := Label.new()
@@ -288,7 +288,7 @@ func build_catalog() -> void:
 		mass.add_theme_font_size_override("font_size",18)
 		mass.modulate = Color("#97d4d7")
 		mass.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		mass.position = Vector2(0,116)
+		mass.position = Vector2(0,92)
 		mass.size.x = 260
 		card.add_child(mass)
 	build_board(rows)
