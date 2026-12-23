@@ -737,6 +737,7 @@ def shield():
     ring("Seal",.043,.673,.017,copper)
     shell("Ablative face",[(-.11,0),(-.103,.242),(-.076,.496),(-.034,.64),
                            (.003,.686),(.046,.682)],ceramic)
+    tube("Nose tile",-.101,.232,.24,.022,ceramic)
     for z,r in [(-.096,.27),(-.083,.434),(-.061,.552),(-.025,.643)]:
         ring("Tile boundary",z,r,.008,rubber)
     radial("Thermal anchors",18,.674,.009,(.06,.029,.045),graphite)

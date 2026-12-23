@@ -1,5 +1,6 @@
 extends CanvasLayer
 ## One authoritative inventory per peer, retained across hangar / pad transitions.
+const Props = preload("res://scripts/props.gd")
 const Kit = preload("res://scripts/social/kit.gd")
 const Chubz = preload("res://scripts/chubz/chubz.gd")
 const TABLE := Vector3(3.3,0,14)
@@ -10,7 +11,7 @@ var props := []
 var desk:StaticBody3D
 var sign_label:=Label3D.new()
 var markers := []
-var balls := []
+var snow := preload("res://scripts/social/snowballs.gd").new()
 var cooldown := {}
 var moves := {}
 var wheel := false
@@ -19,8 +20,11 @@ var hover := -1
 var hint := ""
 var remaining := 0.
 var zoom := false
-var overlay := preload("res://scripts/social/dial.gd").new()
+var overlay := Control.new()           # what changes every frame: splats, scope, cursor
+var dial := preload("res://scripts/social/dial.gd").new()
+var plate := preload("res://scripts/ui/still.gd").new(dial)   # wheel and hotbar, painted once
 var flash := 0.
+var busy := false
 var last_change:=0.
 var honks:=0
 var me := 1
@@ -47,7 +51,12 @@ func _ready():
 	tune.stream=preload("res://assets/music/buddy_bop.ogg")
 	tune.stream.loop=true
 	add_child(tune)
+	snow.scene=scene
+	add_child(snow)
+	snow.struck.connect(func(peer,push): if not Session.is_client(): publish(["hit",peer,push*2.2,true]))
 	add_child(overlay)
+	overlay.add_child(plate)
+	plate.show_behind_parent=true
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	overlay.draw.connect(draw_ui)
@@ -71,11 +80,7 @@ func table():
 	scene.add_child(desk)
 	desk.position=TABLE if hall else Vector3(5,0,4)
 	if not hall: desk.scale=Vector3.ONE*.5
-	var box := CollisionShape3D.new()
-	box.shape=BoxShape3D.new()
-	box.shape.size=Vector3(3.6,.9,1.1)
-	box.position.y=.45
-	desk.add_child(box)
+	Props.collider(desk,Vector3(3.6,.9,1.1),Vector3(0,.45,0))
 	desk.add_child(Kit.model("Bench"))
 	for i in 6:
 		var obj := Kit.prop(4 if i<3 else 5)
@@ -144,8 +149,8 @@ func request(kind:String,n:int):
 
 @rpc("any_peer","call_remote","reliable")
 func submit(kind:String,n:int):
-	var peer:=multiplayer.get_remote_sender_id()
-	if Session.is_host() and Session.players.has(peer): decide(peer,kind,n)
+	var peer:=Session.caller(self)
+	if Session.players.has(peer): decide(peer,kind,n)
 
 func publish(event:Array,only:=0):
 	if Session.is_host():
@@ -178,10 +183,7 @@ func receive(event:Array):
 				p.shove=p.get_parent_node_3d().global_basis.inverse()*event[2] if p.get_parent_node_3d() else event[2]
 			if peer==me and event[3]: flash=.78
 		"ball":
-			var m:=Kit.prop(3)
-			scene.add_child(m)
-			m.scale=Vector3.ONE*.5
-			balls.append([m,event[2],event[3],peer,0.,scene.world.icy])
+			snow.throw(event[2],event[3],peer)
 		"sound":
 			honks+=int(event[2]==5)
 			if peer==me or (is_instance_valid(body(me)) and is_instance_valid(body(peer)) and body(me).global_position.distance_to(body(peer).global_position)<22) or (not hall and not body(me)):
@@ -312,28 +314,12 @@ func _physics_process(dt):
 			desk.visible=home
 			desk.collision_layer=1 if home else 0
 		if home: desk.position=Vector3(5,0,4)-Vector3(scene.world.origin)
-	for i in range(balls.size()-1,-1,-1):
-		var b=balls[i]
-		var at:Vector3=scene.world.local(b[1])
-		b[4]+=dt
-		b[2]+=scene.world.gravity(at)*dt
-		at+=b[2]*dt
-		b[1]=scene.world.planet(at)
-		b[0].global_position=at
-		var done:bool=b[4]>7 or b[5]!=scene.world.icy or scene.ground.agl(at)<.07
+	if snow.flying or snow.stuck:
+		var targets:={}
 		for peer in state.crew:
-			if peer==b[3]: continue
 			var p=body(peer)
-			if not is_instance_valid(p): continue
-			var d:Vector3=at-p.global_position
-			var up:Vector3=scene.world.up(at)
-			if (d-up*clampf(d.dot(up),.16,.77)).length()<.32:
-				done=true
-				if not Session.is_client(): publish(["hit",peer,b[2].normalized()*2.2,true])
-				break
-		if done:
-			b[0].queue_free()
-			balls.remove_at(i)
+			if is_instance_valid(p): targets[peer]=p
+		snow.step(dt,targets)
 
 
 func allowed() -> bool:
@@ -367,7 +353,7 @@ func _input(e):
 		var previous:=hover
 		cursor=(cursor+e.relative).limit_length(195)
 		hover=posmod(roundi((cursor.angle()+PI/2)*Kit.MOVES.size()/TAU),Kit.MOVES.size()) if cursor.length()>36 else -1
-		if hover!=previous: overlay.growth=0.
+		if hover!=previous: dial.growth=0.
 	elif e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT and body(me) and state.crew[me].slot!=0 and not wheel:
 		if hall and (scene.carried or scene.net and scene.net.holding>=0): return
 		use()
@@ -418,8 +404,10 @@ func _process(dt):
 			if flag.visible:
 				for i in range(2,14): flag.get_child(i).position.z=.055*sin(i*.62-clock*4.)
 	play_tune()
-	overlay.growth=move_toward(overlay.growth,1.,dt*7.)
-	overlay.queue_redraw()
+	dial.growth=move_toward(dial.growth,1.,dt*7.)
+	show_plate()
+	if wheel or zoom or flash>0 or busy: overlay.queue_redraw()
+	busy=wheel or zoom or flash>0
 
 ## Loudness of the dance tune here and the time inside it.
 func play_tune():
@@ -447,7 +435,6 @@ func play_tune():
 func draw_ui():
 	if not state.crew.has(me): return
 	var mid:=overlay.size*.5
-	var row=state.crew[me]
 	if flash>0:
 		for i in 12:
 			overlay.draw_circle(mid+Vector2.from_angle(i*2.4)*i*16.,65.-3*i,Color(1,1,1,flash))
@@ -456,16 +443,35 @@ func draw_ui():
 		for i in 4:
 			var dir:=Vector2.from_angle(i*PI/2)
 			overlay.draw_line(mid+dir*16,mid+dir*71,Kit.ICE,2)
-	if wheel:
-		overlay.radial(mid,hover,cursor,seated(me))
+	if wheel: dial.pointer(overlay,mid,cursor)
+
+
+## The wheel or the hotbar, whichever is due.
+func show_plate():
+	if not overlay.visible: return
+	if not state.crew.has(me):
+		plate.hide()
 		return
-	if seated(me) and clock-last_change>4 and remaining<=0: return
-	var base:=Vector2(mid.x,overlay.size.y-115 if hall else (281 if seated(me) else overlay.size.y-171))
-	var text:="B  Gestures     •     1–6  Kit"
+	var row=state.crew[me]
+	var sat:=seated(me)
+	var mid:=overlay.size*.5
+	if wheel:
+		var side:=Vector2.ONE*600
+		plate.put(Rect2(mid-side*.5,side),["wheel",hover,sat,dial.growth],func(): dial.radial(side*.5,hover,sat))
+		return
+	if sat and clock-last_change>4 and remaining<=0:
+		plate.hide()
+		return
+	var base:=Vector2(mid.x,overlay.size.y-115 if hall else (281 if sat else overlay.size.y-245))
+	var tip:=hint if remaining>0 else usage(row,sat)
+	var area:=Vector2(800,150)
+	plate.put(Rect2(base-Vector2(area.x*.5,94),area),["bag",row.slot,row.bag.duplicate(),tip],func(): dial.hotbar(Vector2(area.x*.5,94),row,tip))
+
+
+func usage(row:Dictionary,sat:bool) -> String:
 	var near:=near_table(body(me))
-	if near: text="Y   "+("Return " if row.bag.has(near) else "Take ")+Kit.ITEMS[near]
-	elif row.slot and row.bag[row.slot]:
-		var id:int=row.bag[row.slot]
-		if seated(me) and id in [2,3]: text="On foot only    •    B  Gestures"
-		else: text="Z   "+["","Swing","Plant flag","Throw" if row.packed else "Pack snow","Zoom","Honk"][id]+"    •    B  Gestures"
-	overlay.hotbar(base,row,hint if remaining>0 else text)
+	if near: return "Y   "+("Return " if row.bag.has(near) else "Take ")+Kit.ITEMS[near]
+	var id:int=row.bag[row.slot]
+	if not row.slot or not id: return "B  Gestures     •     1–6  Kit"
+	if sat and id in [2,3]: return "On foot only    •    B  Gestures"
+	return "Z   "+["","Swing","Plant flag","Throw" if row.packed else "Pack snow","Zoom","Honk"][id]+"    •    B  Gestures"

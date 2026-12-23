@@ -144,7 +144,7 @@ func item(at:Vector2,id:int):
 			stroke(0,-8,0,8,2,Color("cbe8eea0"))
 	draw_set_transform(Vector2.ZERO)
 
-func radial(mid:Vector2,hover:int,mouse:Vector2,seated:bool):
+func radial(mid:Vector2,hover:int,seated:bool):
 	var n:=Kit.MOVES.size()
 	var active:=hover>=0 and not (hover==9 and seated)
 	draw_circle(mid,290,Color("03131b56"))
@@ -172,10 +172,13 @@ func radial(mid:Vector2,hover:int,mouse:Vector2,seated:bool):
 	else:
 		text_at(mid-Vector2(0,10),"Gestures",27)
 		text_at(mid+Vector2(0,25),"MOVE MOUSE",13,TEAL,true)
-	if mouse.length()>36:
-		var dir:=mouse.normalized()
-		draw_circle(mid+dir*122,8,INK)
-		draw_circle(mid+dir*122,5,AMBER)
+
+## The bead that follows the mouse around the hub.
+func pointer(on:CanvasItem,mid:Vector2,mouse:Vector2):
+	if mouse.length()<=36: return
+	var at:=mid+mouse.normalized()*122
+	on.draw_circle(at,8,INK)
+	on.draw_circle(at,5,AMBER)
 
 func hotbar(base:Vector2,row:Dictionary,tip:String):
 	for i in 6:

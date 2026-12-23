@@ -61,7 +61,7 @@ func _meshes() -> void:
 	expect(bad == 0, "%d flora meshes within budget%s" % [Flora.KINDS.size(), worst])
 	var view := View.new()
 	var missing := []
-	for kind in view.DECOR+view.GRASS:
+	for kind in view.flora.DECOR+view.flora.GRASS:
 		if not kind in Flora.KINDS:
 			missing.append(kind)
 	view.free()
@@ -89,16 +89,16 @@ func _locked(baseline: Dictionary) -> void:
 	var spot: Dictionary = FloraProbe.SPOTS[1]
 	var a := FloraProbe.anchor(spot)
 	var f := View.World.tangent(a)
-	var plain := view._scatter(a,f,spot.cell)
-	view.force_biome = Terrain.Biome.DESERT
-	var forced := view._scatter(a,f,spot.cell)
+	var plain := view.flora.scatter(a,f,spot.cell)
+	view.flora.force_biome = Terrain.Biome.DESERT
+	var forced := view.flora.scatter(a,f,spot.cell)
 	var same := true
-	for kind in view.DECOR:
+	for kind in view.flora.DECOR:
 		if plain.buffers[kind] != forced.buffers[kind]:
 			same = false
 	expect(same, "locked %s ignores a forced biome" % spot.name)
 	var used := []
-	for kind in view.DECOR:
+	for kind in view.flora.DECOR:
 		if forced.buffers[kind].size() > 0:
 			used.append(kind)
 	var allowed := ["spruce","fir","broadleaf","birch","bush","bush_berry","hummock","rock"]
@@ -108,10 +108,10 @@ func _locked(baseline: Dictionary) -> void:
 	for s in [FloraProbe.SPOTS[0],FloraProbe.SPOTS[4],FloraProbe.SPOTS[5]]:
 		var an := FloraProbe.anchor(s)
 		var fr := View.World.tangent(an)
-		view.force_biome = -1
-		var g := view._grass(an,fr,Vector2i(s.cell)*4,1.0)
+		view.flora.force_biome = -1
+		var g := view.flora.grass(an,fr,Vector2i(s.cell)*4,1.0)
 		grass_n += g.buffers.grass.size()/16+g.buffers.flowers.size()/20
-	expect(grass_n == 0 or view.GRASS_IN_LOCKED, "no new grass objects in the locked zone (%d)" % grass_n)
+	expect(grass_n == 0 or view.flora.GRASS_IN_LOCKED, "no new grass objects in the locked zone (%d)" % grass_n)
 	view.free()
 
 
@@ -146,9 +146,9 @@ func _biomes() -> void:
 	var f := View.World.tangent(a)
 	var view := View.new()
 	for biome in want:
-		view.force_biome = biome
+		view.flora.force_biome = biome
 		var t0 := Time.get_ticks_usec()
-		var out := view._scatter(a,f,spot.cell)
+		var out := view.flora.scatter(a,f,spot.cell)
 		var ms := (Time.get_ticks_usec()-t0)/1000.0
 		var counts := {}
 		for kind in out.buffers:
@@ -163,7 +163,7 @@ func _biomes() -> void:
 		t0 = Time.get_ticks_usec()
 		var windows := 0
 		for c in [Vector2i(0,0),Vector2i(-9,6),Vector2i(12,-14),Vector2i(-20,-3)]:
-			var g := view._grass(a,f,c,1.0)
+			var g := view.flora.grass(a,f,c,1.0)
 			grass += g.buffers.grass.size()/16
 			flowers += g.buffers.flowers.size()/20
 			windows += 1

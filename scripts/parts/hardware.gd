@@ -1,5 +1,6 @@
 extends RefCounted
 ## Physical attachment hardware shared by the hoist, pad and separated stages.
+const Props = preload("res://scripts/props.gd")
 const Leg := preload("res://scripts/parts/landing_leg.gd")
 const SMALL := preload("res://assets/models/engine_cover.glb")
 const LARGE := preload("res://assets/models/heavy_cover.glb")
@@ -51,10 +52,8 @@ static func cabin_bracket(model: Node3D, row: Dictionary, rows: Array) -> void:
 func install(body: RigidBody3D, model: Node3D, frame: Transform3D, scale_factor: float, row: Dictionary) -> void:
 	var shapes := []
 	for i in 3:
-		var shape := CollisionShape3D.new()
-		shape.shape = BoxShape3D.new()
+		var shape := Props.collider(body,Vector3.ONE)
 		shape.set_meta("uid",row.uid)
-		body.add_child(shape)
 		shapes.append(shape)
 	var leg := {"model":model,"frame":frame,"k":scale_factor,"row":row,"shapes":shapes,"value":float(row.get("extension",0.))}
 	legs.append(leg)

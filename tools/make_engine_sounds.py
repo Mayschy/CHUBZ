@@ -130,108 +130,26 @@ def clack(t, at, pitch=1., weight=1.):
     return x*on*(1-np.exp(-s*6000))
 
 
-SNAP = .42      # exhaust.gd fires its flash at the same moment
-
-
-def aurora_start():
-    t = clock(2.)
-    n = len(t)
-    x = 1.05*clack(t, .004)+.55*clack(t, .078, 1.31, .4)
-    # Capacitors: a whine that climbs, with its octave and a wavering fifth.
-    u = np.clip((t-.06)/(SNAP-.06), 0, 1)
-    hz = 190*(2300/190)**(u**1.25)
-    turn = TAU*np.cumsum(hz)/RATE
-    env = u**1.3*np.exp(-np.maximum(t-SNAP, 0)*26)
-    whine = (np.sin(turn+.9*np.sin(turn*2.))+.45*np.sin(turn*1.5+.8*np.sin(TAU*31*t))+.22*np.sin(turn*3.01))*env
-    x += .17*whine
-    s = np.maximum(t-SNAP, 0)
-    on = t >= SNAP
-    zap = noise(n, band(1500, 9000))*np.exp(-s*48)+.5*noise(n, band(400, 5000))*np.exp(-s*15)*(.5+.5*np.sign(np.sin(TAU*(140*s-60*s*s))))
-    laser = np.sin(TAU*(3600*(1-np.exp(-s*24))/24+110*s))*np.exp(-s*11)
-    boom = np.sin(TAU*(48*s+55*(1-np.exp(-s*20))/20))*np.exp(-s*4.6)*(1-np.exp(-s*400))
-    halo = sum(np.sin(TAU*f*s+p)*np.exp(-s*d) for f, p, d in [(523, 0, 4.2), (787, 1, 4.8), (1181, 2, 5.6), (1773, .5, 6.8)])
-    x += on*(.42*zap+.3*laser+.62*boom+.055*halo)
-    side = on*noise(n, band(1200, 7000))*np.exp(-s*9)*.12+.05*np.sin(turn*1.007)*env
-    fade = np.clip((2.-t)/.3, 0, 1)
-    return stereo(soft(x*fade, 1.1), side*fade, 1.)
-
-
 def aurora_hum():
-    """Transformer-deep: near-unison pairs beat against each other."""
+    """One steady ionic drone: a transformer chord with charged air on top. No attacks,
+    no beats and no drifting partials, so it can run for minutes."""
     t = clock(8.)
     n = len(t)
-    x = np.zeros(n)
-    for hz, level, split in [(49, .8, .5), (98, .55, .75), (147, .28, 1.), (196, .22, 1.25), (294, .12, 1.75), (392, .07, 2.5)]:
-        x += level*(tone(t, hz)+.8*tone(t, hz+split, rng.uniform(0, TAU)))*.55
-    growl = np.sin(TAU*turns(t, 98)*t+1.6*tone(t, 49.)+.7*tone(t, .5))
-    x += .22*growl+.13*noise(n, lambda f: band(60, 380)(f)*(80/f)**.5)*wobble(n, 4., .3)
-    y = .1*(tone(t, 196.5, 1.)-tone(t, 293.25, 2.))
-    return stereo(soft(x*.75), y, .8)
-
-
-def aurora_ion():
-    """Shimmer: glassy inharmonic partials that drift in and out, over charged air."""
-    t = clock(8.)
-    n = len(t)
+    low = np.zeros(n)
+    for hz, level in [(49, .8), (98, .62), (147, .26), (196, .24), (294, .13), (392, .08)]:
+        low += level*tone(t, hz, rng.uniform(0, TAU))
+    low += .16*np.sin(TAU*turns(t, 98)*t+1.6*tone(t, 49.))+.08*noise(n, lambda f: band(60, 380)(f)*(80/f)**.5)
     x = np.zeros((n, 2))
-    base = 311.
-    for i, ratio in enumerate([1, 1.502, 2.004, 2.76, 3.51, 4.24, 5.43, 6.79, 8.21, 10.3]):
-        for c in range(2):
-            slow = np.clip(.5+.5*tone(t, .125*rng.integers(1, 8), rng.uniform(0, TAU)), 0, 1)**1.5
-            fast = 1+.35*tone(t, 6.5+i*.875, rng.uniform(0, TAU))
-            bend = (.8+.25*i)*tone(t, 3.25+.5*i, rng.uniform(0, TAU))*.5
-            x[:, c] += .5/(1+i*.55)*slow*fast*tone(t, base*ratio+c*.625, rng.uniform(0, TAU), bend)
-    # Neutron ticks: tiny pitched grains.
     for c in range(2):
-        grains = np.zeros(n)
-        np.add.at(grains, rng.integers(0, n, 210), rng.uniform(.2, 1., 210))
-        s = clock(.05)
-        x[:, c] += .42*ring(grains, np.sin(TAU*(3900*s-9000*s*s))*np.exp(-s*120))
-        x[:, c] += .085*noise(n, band(3200, 9500))*(.65+.35*tone(t, 13., c*1.2))
-    return np.stack([soft(x[:, c]*.8) for c in range(2)], 1)
+        for i, ratio in enumerate([1, 1.502, 2.004, 2.76, 3.51, 5.43, 8.21]):
+            x[:, c] += .11/(1+i*.6)*tone(t, 311.*ratio, rng.uniform(0, TAU))
+        x[:, c] += .075*noise(n, band(2600, 8200))
+        x[:, c] = soft((low+x[:, c])*.75)
+    return x
 
 
-def aurora_pulse():
-    """The discharge itself: eight soft strokes a second, each with a falling zip."""
-    T = 4.
-    t = clock(T)
-    n = len(t)
-    hits = np.zeros(n)
-    for i in range(32):
-        hits[int(i*n/32)] = 1 if i%4 == 0 else .78 if i%2 == 0 else .62
-    s = clock(.3)
-    rise = 1-np.exp(-s*160)
-    stroke = rise*(np.sin(TAU*(74*s+34*(1-np.exp(-s*22))/22))*np.exp(-s*13)
-        +.3*np.sin(TAU*(330*s+900*(1-np.exp(-s*30))/30))*np.exp(-s*24))
-    x = ring(hits, stroke)
-    gate = ring(hits, rise*np.exp(-s*17))
-    x += .3*gate*noise(n, band(500, 3400))
-    x += .16*gate*(tone(t, 147.)+.5*tone(t, 441., 1.))
-    side = .16*gate*noise(n, band(900, 6000))
-    return stereo(soft(x*.8), side, 1.)
-
-
-def aurora_stop():
-    t = clock(1.7)
-    n = len(t)
-    u = np.clip(t/1.15, 0, 1)
-    hz = 1500*(58/1500)**(u**.75)
-    turn = TAU*np.cumsum(hz)/RATE
-    env = (1-np.exp(-t*60))*(1-u)**.9
-    x = .3*(np.sin(turn+.8*np.sin(turn*2))+.4*np.sin(turn*.5)+.25*np.sin(turn*2.51))*env*(1+.25*np.sin(TAU*(17*t-5*t*t)))
-    x += .26*np.sin(TAU*(98*t-24*t*t))*np.exp(-t*3.4)*(1-np.exp(-t*60))
-    x += .05*noise(n, band(1800, 7000))*np.exp(-t*7)
-    s = np.maximum(t-1.12, 0)
-    on = t >= 1.12
-    clunk = np.sin(TAU*(62*s+44*(1-np.exp(-s*38))/38))*np.exp(-s*15)+.3*np.sin(TAU*418*s)*np.exp(-s*34)+.2*noise(n, band(300, 2600))*np.exp(-s*70)
-    x += on*.62*clunk*(1-np.exp(-s*900))+.16*clack(t, 1.2, .8, .6)
-    side = .06*np.sin(turn*1.01)*env
-    return stereo(soft(x*np.clip((1.7-t)/.15, 0, 1)), side, 1.)
-
-
-SOUNDS = {name: globals()[name] for name in ["burn_light", "burn_heavy", "burn_solid", "burn_start", "burn_stop",
-    "aurora_start", "aurora_hum", "aurora_ion", "aurora_pulse", "aurora_stop"]}
-LOOPS = ["burn_light", "burn_heavy", "burn_solid", "aurora_hum", "aurora_ion", "aurora_pulse"]
+SOUNDS = {name: globals()[name] for name in ["burn_light", "burn_heavy", "burn_solid", "burn_start", "burn_stop", "aurora_hum"]}
+LOOPS = ["burn_light", "burn_heavy", "burn_solid", "aurora_hum"]
 
 
 def encode(x, path):

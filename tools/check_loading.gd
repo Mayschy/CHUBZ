@@ -22,7 +22,7 @@ func check(ok: bool, label: String) -> void:
 func idle(seconds := 60.0) -> void:
 	var end := Time.get_ticks_msec() + int(seconds * 1000)
 	while Time.get_ticks_msec() < end:
-		if nav._phase == "":
+		if nav.loader.phase == "":
 			return
 		await process_frame
 
@@ -42,48 +42,48 @@ func esc() -> void:
 func _run() -> void:
 	nav = root.get_node("Navigation")
 	scene_changed.connect(func(): changes += 1)
-	check(nav.kind_of(nav.HALL) == &"hangar" and nav.kind_of(nav.HANGAR) == &"hangar" and nav.kind_of(nav.PAD) == &"launch" and nav.kind_of(nav.MENU) == &"boot", "Reel kind per scene")
+	check(nav.loader.kind_of(nav.HALL) == &"hangar" and nav.loader.kind_of(nav.HANGAR) == &"hangar" and nav.loader.kind_of(nav.PAD) == &"launch" and nav.loader.kind_of(nav.MENU) == &"boot", "Reel kind per scene")
 	# Headless default: the old blocking change (checks keep their frame counts).
 	change_scene_to_file(nav.BOOT)
 	await scene_changed
 	for i in 4:
 		await process_frame
-	check(path() == nav.MENU and nav._phase == "", "Boot opens the menu (headless: at once)")
+	check(path() == nav.MENU and nav.loader.phase == "", "Boot opens the menu (headless: at once)")
 	OS.set_environment("CHUBZ_ASYNC_LOAD", "1")
 	root.get_node("Workshop").example()
 	# Threaded load: the menu stays current under the overlay until the hall is loaded.
 	changes = 0
 	nav.go(nav.HALL)
-	check(nav.loading() and nav.screen.active() and path() == nav.MENU, "go() covers the screen and keeps the old scene while loading")
-	check(nav.screen.reel != null and nav.screen.reel.kind == &"hangar", "Hangar reel")
+	check(nav.loading() and nav.loader.screen.active() and path() == nav.MENU, "go() covers the screen and keeps the old scene while loading")
+	check(nav.loader.screen.reel != null and nav.loader.screen.reel.kind == &"hangar", "Hangar reel")
 	esc()
 	await process_frame
 	check(nav.page == "", "Esc does not pause over the loading screen")
 	await scene_changed
-	check(path() == nav.HALL and nav._phase == "settle" and nav.screen.covered(), "Hall arrives still covered")
+	check(path() == nav.HALL and nav.loader.phase == "settle" and nav.loader.screen.covered(), "Hall arrives still covered")
 	await idle()
-	check(path() == nav.HALL and changes == 1 and not nav.screen.active() and not paused, "Overlay gone after the hall settled, one scene change")
+	check(path() == nav.HALL and changes == 1 and not nav.loader.screen.active() and not paused, "Overlay gone after the hall settled, one scene change")
 	# Retarget while loading: the newest target wins, one change only.
 	changes = 0
 	# A small scene can finish its threaded load before the next line runs (then
 	# the second go() is the "settle -> next" path and changes twice).
 	nav.go(nav.PAD)
-	var racing: bool = nav._phase == "load"
+	var racing: bool = nav.loader.phase == "load"
 	nav.go(nav.MENU)
 	if racing:
-		check(nav.loading_path == nav.MENU, "Second go() retargets the load")
+		check(nav.loader.target == nav.MENU, "Second go() retargets the load")
 	else:
-		check(nav._next == nav.MENU, "Second go() queued after the finished load")
+		check(nav.loader.queued == nav.MENU, "Second go() queued after the finished load")
 	await idle()
 	check(path() == nav.MENU and changes == (1 if racing else 2), "Retargeted load lands in the menu (%d changes)" % changes)
 	# go() while the new scene settles: loads the next one right after.
 	changes = 0
 	nav.go(nav.PAD)
 	await scene_changed
-	check(path() == nav.PAD and nav._phase == "settle", "Pad arrives")
+	check(path() == nav.PAD and nav.loader.phase == "settle", "Pad arrives")
 	nav.go(nav.HALL)
 	await idle()
-	check(path() == nav.HALL and changes == 2 and not nav.screen.active(), "go() during settle goes on to the hall")
+	check(path() == nav.HALL and changes == 2 and not nav.loader.screen.active(), "go() during settle goes on to the hall")
 	# Reload of the same scene (relaunch, bench hall reload).
 	changes = 0
 	var old := current_scene
@@ -99,13 +99,13 @@ func _run() -> void:
 	await idle()
 	check(path() == nav.PAD and changes == 1, "Relaunch reloads the pad")
 	current_scene._return_to_hangar()
-	check(nav.loading() and nav.screen.reel.kind == &"hangar", "Return to workshop uses the hangar reel")
+	check(nav.loading() and nav.loader.screen.reel.kind == &"hangar", "Return to workshop uses the hangar reel")
 	await idle()
 	check(path() == nav.HALL, "Back in the hall")
 	# A missing scene leaves the current one running.
 	nav.open("res://scenes/missing.tscn")
 	await idle()
-	check(path() == nav.HALL and not paused and not nav.screen.active(), "Missing scene: stays in the hall")
+	check(path() == nav.HALL and not paused and not nav.loader.screen.active(), "Missing scene: stays in the hall")
 	nav.go(nav.MENU)
 	await idle()
 	print("Failures: ", failures)

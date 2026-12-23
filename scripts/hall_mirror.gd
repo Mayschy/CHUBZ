@@ -3,6 +3,7 @@ extends StaticBody3D
 
 # The reflected eye looks out through the mirror plane. The near plane hides
 # geometry behind the frame, including the back of the stand.
+const Props = preload("res://scripts/props.gd")
 const WIDTH := 3.2
 const HEIGHT := 2.5
 const MIRROR_LAYER := 1 << 18
@@ -12,10 +13,7 @@ var player: CharacterBody3D
 
 func _ready() -> void:
 	position = Vector3(6,1.35,13)
-	var collision := CollisionShape3D.new()
-	collision.shape = BoxShape3D.new()
-	collision.shape.size = Vector3(WIDTH+.3,HEIGHT+.24,.28)
-	add_child(collision)
+	Props.collider(self,Vector3(WIDTH+.3,HEIGHT+.24,.28))
 	view.size = Vector2i(832,650)
 	view.disable_3d = false
 	view.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -40,24 +38,10 @@ func _ready() -> void:
 	silver.uv1_offset.x = 1
 	panel.material_override = silver
 	add_child(panel)
+	var glow := Props.lit(Props.paint(Color.WHITE),Color("#90fbf2"),2)
 	for side in [-1,1]:
-		var strip := MeshInstance3D.new()
-		strip.mesh = BoxMesh.new()
-		strip.mesh.size = Vector3(.055,2.3,.04)
-		strip.position.x = side*1.68
-		var glow := StandardMaterial3D.new()
-		glow.emission_enabled = true
-		glow.emission = Color("#90fbf2")
-		glow.emission_energy_multiplier = 2
-		strip.material_override = glow
-		add_child(strip)
-	var lamp := OmniLight3D.new()
-	lamp.position = Vector3(0,1,.43)
-	lamp.omni_range = 5
-	lamp.light_energy = 1.65
-	lamp.shadow_enabled = get_node("/root/Navigation").options.shadows>0
-	lamp.light_color = Color("#ffecd7")
-	add_child(lamp)
+		Props.box(self,Vector3(.055,2.3,.04),Vector3(side*1.68,0,0),glow)
+	Props.lamp(self,Vector3(0,1,.43),Color("#ffecd7"),5,1.65).shadow_enabled = get_node("/root/Navigation").options.shadows>0
 
 var tick: int = 0
 

@@ -60,6 +60,25 @@ def split():
     radial("Latch",24,1.495,0,(.052,.07,.17),paint,math.pi/24)
 
 
+def bulwark():
+    """H-3: a dished shield for the 3.1 m family, tiled like the H-1 but in separate bricks."""
+    def dish(r):
+        return -.155+.20*(r/1.5)**2.6
+    shell("Backing",[(dish(r),r) for r in (0,.3,.62,.95,1.25,1.5)]+[(.1,1.5),(.1,1.2)],graphite)
+    tube("Nose brick",dish(.13)-.008,.255,.262,.03,ceramic)
+    rows = [(.285,.60,8),(.625,.92,14),(.945,1.21,20),(1.235,1.475,26)]
+    for k,(a,b,count) in enumerate(rows):
+        step = math.tau/count
+        for i in range(count):
+            at = (i+.5*(k%2))*step
+            arc("Brick",at-step/2+.011/b,at+step/2-.011/b,dish(a)-.012,dish(b)-.012,a,b,.026,ceramic,6)
+    dock(.13,1.55)
+    ring("Seal",.065,1.515,.026,copper)
+    radial("Clamp",24,1.505,.045,(.13,.075,.115),orange)
+    radial("Clamp bolt",24,1.545,.045,(.05,.02,.05),steel)
+    radial("Thermal anchor",24,1.5,.03,(.07,.06,.09),paint,math.pi/24)
+
+
 def cyclone():
     dock(.85,1.55)
     tube("Thrust frame",.68,1.38,1.52,.25,graphite)
@@ -156,7 +175,7 @@ def vista(inside):
 
 
 for name,build in [("quad",cyclone),("titan",reservoir),("taper",lambda:transition(True)),
-                   ("collar",lambda:transition(False)),("titan_ring",split),
+                   ("collar",lambda:transition(False)),("titan_ring",split),("titan_shield",bulwark),
                    ("lounge",lambda:vista(False)),("lounge_interior",lambda:vista(True))]:
     if "--" not in sys.argv or name in sys.argv[sys.argv.index("--")+1:]:
         export(name,build)

@@ -41,10 +41,10 @@ static func scatter_rows(spot: Dictionary) -> Dictionary:
 	var a := anchor(spot)
 	var f := View.World.tangent(a)
 	var legacy := {}
-	if view.has_method("legacy_scatter"):
-		legacy = view.legacy_scatter(a, f, spot.cell)
+	if view.flora.has_method("legacy_scatter"):
+		legacy = view.flora.legacy_scatter(a, f, spot.cell)
 	else:
-		legacy = view._scatter(a, f, spot.cell).buffers
+		legacy = view.flora.scatter(a, f, spot.cell).buffers
 	view.free()
 	var out := {"name": spot.name, "count": 0, "kinds": {}}
 	var all := PackedStringArray()

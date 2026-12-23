@@ -3,13 +3,12 @@ extends CanvasLayer
 
 signal changed
 
+const SettingsPage := preload("res://scripts/ui/settings_page.gd")
 const MENU := "res://scenes/menu.tscn"
 const PAD := "res://scenes/launch.tscn"
 const HANGAR := "res://scenes/hangar.tscn"
 const HALL := "res://scenes/hall.tscn"
 const BOOT := "res://scenes/boot.tscn"
-const MIN_SHOW := 1.2       # s: the loading reel stays at least this long, so it never just blinks
-const SETTLE_FRAMES := 3   # frames the new scene runs (and draws) under the overlay before the fade
 const TIMES := ["Dawn", "Day", "Sunset", "Night"]
 const RESOLUTIONS := [Vector2i(1280,720), Vector2i(1600,900), Vector2i(1920,1080), Vector2i(2560,1440), Vector2i(3840,2160)]
 const LIMITS := [0,30,60,90,120,144,165,240]
@@ -42,15 +41,9 @@ var page: String = ""
 var has_session: bool = false
 var last_valid: Array = []
 var starter: Array = []
-var choices: Dictionary = {}
-var preset_picker: OptionButton
+var page_controls: RefCounted     # the open settings page
 var sound := preload("res://scripts/audio.gd").new()
-## Loading overlay (scripts/ui/loading_screen.gd) and the scene change it covers.
-var screen: LoadingScreen
-var loading_path: String = ""   # scene being loaded in the background (newest go() wins)
-var _next: String = ""          # go() while the new scene settles: load this one right after
-var _phase: String = ""         # "" | "load" | "settle" | "reveal"
-var _generation: int = 0
+var loader := preload("res://scripts/ui/scene_loader.gd").new()
 
 
 func day_phase() -> float:
@@ -97,8 +90,8 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 90
 	starter = Workshop.snapshot()
-	screen = LoadingScreen.new()
-	add_child(screen)
+	loader.host = self
+	add_child(loader.screen)
 	if "--bench" in OS.get_cmdline_user_args() or "--bench-client" in OS.get_cmdline_user_args():
 		add_child(preload("res://scripts/bench.gd").new())
 	if "--visual-test" in OS.get_cmdline_user_args():
@@ -208,7 +201,7 @@ func _clear() -> void:
 	if is_instance_valid(overlay):
 		overlay.hide()
 		overlay.queue_free()
-	choices.clear()
+	page_controls = null
 	page = ""
 
 
@@ -238,122 +231,14 @@ func go(path: String) -> void:
 		open(path)
 
 
-## Scene change behind the loading screen. Safe to call again while loading:
-## the newest target wins, nothing is changed twice.
+## Scene change behind the loading screen (scripts/ui/scene_loader.gd).
 func open(path: String, instant := false) -> void:
-	if not _async():
-		# Headless checks keep the old blocking change: their frame counts stay valid.
-		get_tree().change_scene_to_file(path)
-		return
-	match _phase:
-		"load":
-			loading_path = path
-		"settle":
-			_next = path
-		_:
-			_transition(path, instant)
+	loader.open(path, instant)
 
 
 ## True while a scene loads or settles under the overlay.
 func loading() -> bool:
-	return _phase == "load" or _phase == "settle"
-
-
-static func kind_of(path: String) -> StringName:
-	match path:
-		HALL, HANGAR: return &"hangar"
-		PAD: return &"launch"
-	return &"boot"
-
-
-func _async() -> bool:
-	return DisplayServer.get_name() != "headless" or OS.get_environment("CHUBZ_ASYNC_LOAD") == "1"
-
-
-## Threaded load with the reel on screen, then change_scene_to_packed, then a few
-## frames of the new scene (heavy _ready work, first draws) still covered, then fade out.
-func _transition(path: String, instant: bool) -> void:
-	_generation += 1
-	var generation := _generation
-	var tree := get_tree()
-	var headless := DisplayServer.get_name() == "headless"
-	var cut := instant or headless   # instant cover (game start: the splash is already black)
-	var min_ms := 0 if headless else int(MIN_SHOW * 1000)
-	var shown_at := Time.get_ticks_msec()
-	loading_path = path
-	_next = ""
-	while true:
-		_phase = "load"
-		screen.cover(kind_of(loading_path), cut)
-		cut = headless
-		var packed: PackedScene = null
-		var have := ""          # path `packed` came from
-		var requested := ""     # path of the running threaded load
-		var failed := false
-		while true:
-			# Solo: the old scene stands still under the overlay. Online never pauses.
-			if not Session.online():
-				tree.paused = true
-			if have != loading_path:
-				if requested == "":
-					requested = loading_path
-					packed = null
-					have = ""
-					if screen.kind != kind_of(requested):
-						screen.cover(kind_of(requested), true)
-					if ResourceLoader.load_threaded_request(requested) != OK:
-						failed = true
-						break
-				var progress := []
-				var status := ResourceLoader.load_threaded_get_status(requested, progress)
-				if status == ResourceLoader.THREAD_LOAD_LOADED:
-					var resource := ResourceLoader.load_threaded_get(requested) as PackedScene
-					if requested == loading_path:
-						packed = resource
-						have = requested
-						failed = packed == null
-						if failed:
-							break
-					requested = ""   # a retarget drops the finished scene and loads the new one
-					continue
-				elif status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-					if requested == loading_path and not progress.is_empty():
-						screen.set_progress(.9 * float(progress[0]))
-				elif requested != loading_path:
-					requested = ""   # an abandoned target failed: just load the new one
-					continue
-				else:
-					failed = true
-					break
-			elif Time.get_ticks_msec() - shown_at >= min_ms and screen.covered():
-				break
-			await tree.process_frame
-		if not failed:
-			_phase = "settle"
-			screen.set_progress(.95)
-			tree.paused = false
-			failed = tree.change_scene_to_packed(packed) != OK
-		if failed:
-			push_error("CHUBZ: could not load %s" % loading_path)
-			tree.paused = false
-			break
-		await tree.scene_changed
-		for i in SETTLE_FRAMES:
-			await tree.process_frame
-		if not headless:
-			await RenderingServer.frame_post_draw
-		screen.set_progress(1)
-		if _next == "":
-			break
-		loading_path = _next   # go() came while the new scene was settling
-		_next = ""
-	_phase = "reveal"
-	loading_path = ""
-	screen.reveal(headless)
-	while screen.active() and generation == _generation:
-		await tree.process_frame
-	if generation == _generation:
-		_phase = ""
+	return loader.loading()
 
 
 func leave(path: String) -> void:
@@ -447,39 +332,7 @@ func pause_game() -> void:
 	button(rows,"Exit Game",leave.bind(""))
 
 
-func _choice(parent: Container, caption: String, labels: Array, index: int, callback: Callable) -> OptionButton:
-	var row := HBoxContainer.new()
-	parent.add_child(row)
-	var title := SetDressing.label(row,caption,23)
-	title.custom_minimum_size.x = 228
-	var picker := OptionButton.new()
-	picker.focus_mode = Control.FOCUS_NONE
-	picker.custom_minimum_size = Vector2(220,46)
-	picker.add_theme_font_size_override("font_size",22)
-	picker.get_popup().add_theme_font_size_override("font_size",22)
-	for value in labels:
-		picker.add_item(str(value))
-	picker.select(index)
-	picker.item_selected.connect(callback)
-	row.add_child(picker)
-	return picker
-
-
-func _change(index: int, key: String) -> void:
-	if options[key] is bool:
-		options[key] = index == 1
-	else:
-		options[key] = index
-	if key in QUALITY:
-		_apply_quality()
-		preset_picker.select(_preset())
-	else:
-		_apply_display()
-	choices.resolution.disabled = options.fullscreen
-	_save()
-	changed.emit()
-
-
+## Index of the preset the options match, PRESETS.size() for a custom mix.
 func _preset() -> int:
 	for i in PRESETS.size():
 		var matches := true
@@ -492,57 +345,5 @@ func _preset() -> int:
 	return 4
 
 
-func _select_preset(index: int) -> void:
-	apply_preset(index)
-	for key in QUALITY:
-		choices[key].select(int(options[key]))
-
-
-func _volume(grid: Container, key: String, title: String) -> void:
-	var row := HBoxContainer.new()
-	grid.add_child(row)
-	var label := SetDressing.label(row,title,23)
-	label.custom_minimum_size.x = 228
-	var slider := HSlider.new()
-	slider.focus_mode = Control.FOCUS_NONE
-	slider.custom_minimum_size = Vector2(220,46)
-	slider.value = sound.get(key)
-	label.text = "%s   %d%%" % [title,slider.value]
-	row.add_child(slider)
-	slider.value_changed.connect(func(value):
-		label.text = "%s   %d%%" % [title,value]
-		sound.volume_changed(key,value)
-		_save()
-	)
-
-
 func settings() -> void:
-	var rows := _panel("settings","Settings")
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation",56)
-	grid.add_theme_constant_override("v_separation",14)
-	rows.add_child(grid)
-	preset_picker = _choice(grid,"Preset",PRESETS+["Custom"],_preset(),_select_preset)
-	preset_picker.set_item_disabled(4,true)
-	_choice(grid,"Set Time",TIMES,roundi(day_phase()*4)%4,set_time).disabled = Session.is_client()
-	var flags := ["Off","On"]
-	var specs := {
-		"sensitivity":["Mouse Speed",["Slow","Normal","Fast","Very fast"]],"invert":["Invert Y",flags],
-		"resolution":["Resolution",["1280 × 720","1600 × 900","1920 × 1080","2560 × 1440","3840 × 2160"]],
-		"fullscreen":["Display",["Windowed","Fullscreen"]],
-		"vsync":["VSync",flags],"fps":["FPS Limit",["Unlimited"]+LIMITS.slice(1)],
-		"scale":["Render Scale",["50%","67%","75%","85%","100%"]],
-		"msaa":["Anti-Aliasing",["Off","MSAA 2×","MSAA 4×","MSAA 8×"]],
-		"shadows":["Shadow Quality",LEVELS],"ao":["Ambient Occlusion",flags],
-		"reflections":["Reflections",flags],"gi":["Global Illumination",flags],
-		"fog":["Volumetric Fog",flags],"bloom":["Bloom",flags],
-		"vegetation":["Vegetation Density",LEVELS],"particles":["Particle Quality",PRESETS]
-	}
-	for key in specs:
-		choices[key] = _choice(grid,specs[key][0],specs[key][1],int(options[key]),_change.bind(key))
-	_volume(grid,"music","Music")
-	_volume(grid,"effects","Effects")
-	choices.resolution.disabled = options.fullscreen
-	var in_menu := get_tree().current_scene.scene_file_path == MENU
-	button(rows,"Back",resume if in_menu else pause_game,true)
+	page_controls = SettingsPage.new(self,_panel("settings","Settings"))

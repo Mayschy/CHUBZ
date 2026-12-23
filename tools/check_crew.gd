@@ -38,7 +38,7 @@ func run():
 	check(panel.faces.size()==2 and panel.faces.has(22) and panel.faces.has(33) and not panel.faces.has(44),"Three portraits at most")
 	var rider: SubViewport = panel.faces[22].view
 	var watcher: SubViewport = panel.faces[33].view
-	check(rider.size==Vector2i(256,256) and rider.render_target_update_mode==SubViewport.UPDATE_WHEN_VISIBLE and rider.get_child_count()>0,"Extra portraits are 256 px, update when visible")
+	check(rider.size==Vector2i(256,256) and rider.render_target_update_mode!=SubViewport.UPDATE_ALWAYS and rider.get_child_count()>0,"Extra portraits are 256 px, drawn in turns")
 	check(not panel.main_label.visible and panel.main_caption.visible and panel.main_caption.get_child(0).text=="PILOT" and panel.main_caption.get_child(1).text=="PILOT","Own caption: nick + seat")
 	check(panel.faces[22].name.text=="RIDER" and panel.faces[22].seat.text=="PASSENGER" and panel.faces[33].seat.text=="WATCHING","Crew captions")
 	check(panel.faces[22].name.get_theme_color("font_color")==Color("#6ad1ff"),"Caption in player colour")

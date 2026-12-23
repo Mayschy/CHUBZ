@@ -18,10 +18,13 @@ var accent: Color = SetDressing.ORANGE
 var body_size: Vector2
 var open: bool = true
 var openness: float = 1.0
-var summary: String = ""         # shown in the tab while collapsed
+var summary: String = "":        # shown in the tab while collapsed
+	set(value):
+		if value==summary: return
+		summary = value
+		if openness<1: queue_redraw()
 var body := Control.new()        # clips the sliding content
 var content := Control.new()     # instruments are drawn / placed here
-var painter: Callable            # painter.call(content)
 var hover: bool = false
 var flash: float = 0.0
 
@@ -44,7 +47,6 @@ func _ready() -> void:
 	add_child(body)
 	content.mouse_filter = MOUSE_FILTER_IGNORE
 	content.size = body_size
-	content.draw.connect(_paint)
 	body.add_child(content)
 	var header := Control.new()
 	header.name = "Header"
@@ -100,18 +102,6 @@ func _layout() -> void:
 	body.visible = h>.5
 	size = Vector2(body_size.x,HEADER+(body_size.y+LIP)*eased)
 	queue_redraw()
-
-
-func refresh() -> void:
-	if body.visible:
-		content.queue_redraw()
-	if openness<1:
-		queue_redraw()
-
-
-func _paint() -> void:
-	if painter.is_valid():
-		painter.call(content)
 
 
 func _draw() -> void:

@@ -86,11 +86,11 @@ func terrain_checks() -> void:
 		check(t.biome(pos.x,pos.y,pos.z) == expected[station.id] and t.elevation(pos.x,pos.y,pos.z) == station.level, "%s plateau in the correct biome" % station.title)
 		var a := PackedFloat64Array([pos.x,pos.y,pos.z])
 		var frame := Basis(Quaternion(Vector3.UP,pos.normalized()))
-		var grass: Dictionary = view._grass(a,frame,Vector2i.ZERO,1.0)
+		var grass: Dictionary = view.flora.grass(a,frame,Vector2i.ZERO,1.0)
 		var clear := true
 		for data in grass.buffers.values():
 			clear = clear and data.is_empty()
-		for data in view._scatter(a,frame,Vector2i.ZERO).buffers.values():
+		for data in view.flora.scatter(a,frame,Vector2i.ZERO).buffers.values():
 			for i in range(0,data.size(),16):
 				clear = clear and Vector3(data[i+3],data[i+7],data[i+11]).length()>100
 		check(clear, "%s free of ground cover, rocks and trees" % station.title)

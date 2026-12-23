@@ -52,9 +52,7 @@ func _roster() -> void:
 
 
 func _sender() -> int:
-	if not is_inside_tree() or not Session.is_host():
-		return 0
-	var peer := multiplayer.get_remote_sender_id()
+	var peer := Session.caller(self)
 	return peer if Session.players.has(peer) else 0
 
 
@@ -113,8 +111,7 @@ func beam(uid: int, slot: int, inward: bool, from: Vector3, id: int) -> void:
 	if not Session.is_host():
 		return
 	var point: PackedFloat64Array = yard.pack_point(from)
-	for peer in ready_peers:
-		Session.send(rpc_id.bind(peer, "cargo_beam", uid, slot, inward, point, id), 48)
+	Session.to_peers(self, ready_peers, "cargo_beam", [uid, slot, inward, point, id], 48)
 	# The new state right away, so the hand-over and the cells change together.
 	_send_state()
 
@@ -178,8 +175,7 @@ func _send_state(always := true) -> void:
 	sent_at = now
 	var size := (ints.size() * 4 + coords.size() * 8)
 	var method := "cargo_state_big" if size > MTU_SAFE else "cargo_state"
-	for peer in ready_peers:
-		Session.send(rpc_id.bind(peer, method, ints, coords), size)
+	Session.to_peers(self, ready_peers, method, [ints, coords], size)
 
 
 @rpc("authority", "reliable")

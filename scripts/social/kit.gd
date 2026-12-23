@@ -12,32 +12,35 @@ const GOLD := Color("ff993b")
 const ICE := Color("72f4f1")
 const WHITE := Color("eefaff")
 
+static var _paints := {}
+static var _forms := []
+
+## One box, ball or rod. Meshes and paints are shared, so a snowball costs no new resources.
 static func bit(parent: Node3D, size: Vector3, pos: Vector3, color: Color, roundness := 0) -> MeshInstance3D:
+	if _forms.is_empty():
+		var ball := SphereMesh.new()
+		ball.radius=.5
+		ball.height=1
+		ball.radial_segments=16
+		ball.rings=8
+		var rod := CylinderMesh.new()
+		rod.height=1
+		rod.radial_segments=20
+		_forms=[BoxMesh.new(),ball,rod]
+	if not _paints.has(color):
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color=color
+		mat.roughness=.38
+		if color==STEEL: mat.metallic=.6
+		if color==ICE:
+			mat.emission_enabled=true
+			mat.emission=color
+		_paints[color]=mat
 	var m := MeshInstance3D.new()
-	if roundness==1:
-		var s := SphereMesh.new()
-		s.radius=.5
-		s.height=1
-		s.radial_segments=16
-		s.rings=8
-		m.mesh=s
-	elif roundness==2:
-		var c := CylinderMesh.new()
-		c.height=1
-		c.radial_segments=20
-		m.mesh=c
-	else:
-		m.mesh=BoxMesh.new()
+	m.mesh=_forms[roundness]
 	m.position=pos
 	m.scale=size
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color=color
-	mat.roughness=.38
-	if color==STEEL: mat.metallic=.6
-	if color==ICE:
-		mat.emission_enabled=true
-		mat.emission=color
-	m.material_override=mat
+	m.material_override=_paints[color]
 	parent.add_child(m)
 	return m
 

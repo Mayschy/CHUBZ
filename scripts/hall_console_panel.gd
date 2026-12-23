@@ -93,12 +93,9 @@ func refresh() -> void:
 	var fuel := 0.0
 	var thrust := 0.0
 	var liftoff := 0.0
-	var moment := Vector3.ZERO
 	for entry in Workshop.layout:
 		var part := Workshop.part(entry)
-		var wet := part.dry_mass + part.propellant + Cargo.row_mass(entry)
-		moment += entry.pos * wet
-		mass += wet
+		mass += Cargo.wet_mass(part,entry)
 		fuel += part.propellant
 		thrust += part.thrust * entry.limit / 100.0
 		if entry.stage == 0:

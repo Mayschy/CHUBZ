@@ -216,7 +216,7 @@ func owner_complaint() -> void:
 	await ticks(2)
 	aim(lamp.global_position)
 	await ticks(2)
-	var focus: Dictionary = yard._find_focus(hall.player)
+	var focus: Dictionary = yard.aim.find_focus(hall.player)
 	check(focus.get("action", "") != "unload", "Open bay: a part in the line of sight is not a crate request (%s)" % focus.get("action", "none"))
 	eaten = press_lmb()
 	check(not eaten and hall.carried == lamp, "Open bay: LMB on the part grips the part")
@@ -230,7 +230,7 @@ func owner_complaint() -> void:
 	# Looking at the open bay itself still takes a crate out.
 	aim(bay.slot_global(1))
 	await ticks(2)
-	focus = yard._find_focus(hall.player)
+	focus = yard.aim.find_focus(hall.player)
 	check(focus.get("action", "") == "unload", "Looking at the open bay still offers a crate (%s)" % focus.get("action", "none"))
 	yard.real_aim = false
 
@@ -262,7 +262,7 @@ func crate_in_the_way() -> void:
 	await ticks(30)
 	aim(tank.global_position + Vector3.UP * .3)
 	await ticks(2)
-	var focus: Dictionary = yard._find_focus(player)
+	var focus: Dictionary = yard.aim.find_focus(player)
 	check(focus.get("action", "") != "take", "A crate behind a tank is not offered while aiming at the tank (%s)" % focus.get("action", "none"))
 	var eaten := press_lmb()
 	check(not eaten and hall.carried == tank, "LMB grips the tank in front of the crate")
@@ -273,7 +273,7 @@ func crate_in_the_way() -> void:
 	await ticks(10)
 	aim(crate.global_position)
 	await ticks(2)
-	focus = yard._find_focus(player)
+	focus = yard.aim.find_focus(player)
 	check(focus.get("action", "") == "take" and focus.get("crate") == crate, "With a clear view the crate is offered (%s)" % focus.get("action", "none"))
 
 

@@ -7,6 +7,7 @@ extends Node3D
 ## online clients from the synced per-engine power), `power`, `steam` and
 ## particles(true) for one-shot dust bursts.
 
+const Props = preload("res://scripts/props.gd")
 const Kit = preload("res://scripts/fx/fx_kit.gd")
 const FLAME = preload("res://scripts/fx/flame.gdshader")
 const BODY = preload("res://scripts/fx/flame_body.gdshader")
@@ -18,7 +19,7 @@ const DUST_RANGE := 900.0
 const TRAIL_RANGE := 2500.0
 const LIGHTS_PER_BODY := 3
 const RATIO: Array[float] = [.35,.6,.85,1.0]
-const SNAP := .42            # s from the relay click to the discharge, as in aurora_start.ogg
+const SNAP := .42            # s from ignition to the flash of the plasma
 const FLASH := .9            # s until nothing of the ignition is left
 const PLASMA = preload("res://scripts/fx/aurora.gdshader")
 static var _rings: ArrayMesh
@@ -178,13 +179,9 @@ func _plasma() -> void:
 	add_child(glow)
 	if quality>=2:
 		for i in 3:
-			var rim := OmniLight3D.new()
-			rim.light_color = Color("#3fb4ff")
-			rim.omni_range = 6.5
+			var rim := Props.lamp(self,Vector3(3.1,-.9,0).rotated(Vector3.UP,TAU*i/3.+.5),Color("#3fb4ff"),6.5)
 			rim.omni_attenuation = 1.2
 			rim.light_specular = .4
-			rim.position = Vector3(3.1,-.9,0).rotated(Vector3.UP,TAU*i/3.+.5)
-			add_child(rim)
 			rims.append(rim)
 	arcs = _ions()
 	visible = false

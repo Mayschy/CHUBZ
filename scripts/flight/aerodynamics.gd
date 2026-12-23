@@ -36,7 +36,7 @@ func _init(stack: RocketStack) -> void:
 				if pos.y>stack.positions[column.top].y: column.top = i
 				column.area = maxf(column.area,1.65 if part.radius>1.0 else .75)
 				columns[key] = column
-				if part.id=="shield": shield_area = PI*part.radius*part.radius
+				if part.ablative(): shield_area = maxf(shield_area,PI*part.radius*part.radius)
 				if part.id in ["fairing","capsule","engine","heavy","quad"]: area *= .7
 		broadside += area
 		side_moment += pos*area

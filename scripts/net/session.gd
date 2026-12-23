@@ -9,7 +9,7 @@ signal status_changed(text: String)
 enum Mode {SOLO, HOST, CLIENT}
 
 const NetCode := preload("res://scripts/net/net_code.gd")
-const GAME_VERSION := "0.0.35"
+const GAME_VERSION := "0.0.36"
 const PROTOCOL := 2                   # 2: online flight (v0.0.14)
 const PORT := 7777
 const MAX_PLAYERS := 3
@@ -199,6 +199,21 @@ func _addressed(call: Callable) -> bool:
 		return true
 	var peer: int = bound[0]
 	return peer == 0 or peer in multiplayer.get_peers()
+
+
+## `node.method(args...)` on every peer in `peers` (ids, or a dictionary by id).
+func to_peers(node: Node, peers: Variant, method: String, args: Array, size: int, skip := 0) -> void:
+	for peer in peers:
+		if peer != skip:
+			send(Callable(node, "rpc_id").bindv([peer, method] + args), size)
+
+
+## Host: the peer whose RPC `node` is handling, 0 when it cannot answer (not the
+## host, or its scene is being closed and it already left the tree).
+func caller(node: Node) -> int:
+	if not node.is_inside_tree() or not is_host():
+		return 0
+	return node.multiplayer.get_remote_sender_id()
 
 
 # ---------------------------------------------------------------- scene calls

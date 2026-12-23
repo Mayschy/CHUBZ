@@ -3,6 +3,7 @@ extends Node3D
 ## v0.0.22 flora: the spots, sizes and turns are the pre-v22 ones (same seed,
 ## same draws, tools/check_flora.gd); only the models changed (scripts/flight/flora.gd).
 
+const Scatter = preload("res://scripts/flight/flora_scatter.gd")
 var rng := RandomNumberGenerator.new()
 ## Placement per group, kept for tools/check_flora.gd.
 var poses: Dictionary = {}
@@ -44,8 +45,8 @@ func _ready() -> void:
 		var kind := "spruce" if r < .5 else ("fir" if r < .8 else ("broadleaf" if r < .94 else "birch"))
 		var fit := .84 if kind in ["spruce","fir"] else .98
 		var stretch := look.randf_range(.92,1.1)
-		var b := Basis(Vector3.UP,look.randf()*TAU)*_lean(look,.05)*Basis.from_scale(Vector3(1,stretch,1)*size*fit)
-		_add(groups,kind,Transform3D(b,ground-Vector3.UP*.1),_tint(look,.07))
+		var b := Basis(Vector3.UP,look.randf()*TAU)*Scatter.lean(look,.05)*Basis.from_scale(Vector3(1,stretch,1)*size*fit)
+		_add(groups,kind,Transform3D(b,ground-Vector3.UP*.1),Scatter.shade(look.randf_range(.92,1.08),look,.07))
 	for t: Transform3D in shrubs:
 		var size := t.basis.x.x
 		var ground := t.origin-Vector3.UP*.43*size
@@ -53,7 +54,7 @@ func _ready() -> void:
 		var kind := "bush" if r < .7 else ("bush_berry" if r < .85 else "hummock")
 		var shape := Vector3(1,.9,.8) if kind != "hummock" else Vector3.ONE*1.2
 		var b := Basis(Vector3.UP,look.randf()*TAU)*Basis.from_scale(shape*size)
-		_add(groups,kind,Transform3D(b,ground-Vector3.UP*.05),_tint(look,.06))
+		_add(groups,kind,Transform3D(b,ground-Vector3.UP*.05),Scatter.shade(look.randf_range(.92,1.08),look,.06))
 	for t: Transform3D in blades:
 		var scale_factor := t.basis.get_scale().x
 		var kind := "tuft_flower" if look.randf() < .08 else "tuft"
@@ -61,7 +62,7 @@ func _ready() -> void:
 		# Keep the original seeded patches, moving stray tufts to the verge.
 		if Terrain.port_paving(ground.x,ground.z):
 			ground.z = 16.0+absf(ground.z)*.67
-		_add(groups,kind,Transform3D(t.basis,ground),_tint(look,.05))
+		_add(groups,kind,Transform3D(t.basis,ground),Scatter.shade(look.randf_range(.92,1.08),look,.05))
 	for kind in groups:
 		var distance := 250.0
 		if kind in ["bush","bush_berry","hummock"]:
@@ -69,17 +70,6 @@ func _ready() -> void:
 		elif kind in ["tuft","tuft_flower"]:
 			distance = 70.0
 		_scatter(kind,groups[kind],distance)
-
-
-static func _tint(look: RandomNumberGenerator, hue: float) -> Color:
-	var k := look.randf_range(.92,1.08)
-	var h := look.randf_range(-hue,hue)
-	return Color(k*(1.0+h),k*(1.0+h*.25),k*(1.0-h*.9))
-
-
-static func _lean(look: RandomNumberGenerator, most: float) -> Basis:
-	var ang := look.randf()*TAU
-	return Basis(Vector3(cos(ang),0,sin(ang)),look.randf_range(0,most))
 
 
 static func _add(groups: Dictionary, kind: String, t: Transform3D, tint: Color) -> void:

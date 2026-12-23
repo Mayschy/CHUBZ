@@ -1,5 +1,6 @@
 extends Node3D
 ## Parts counter and pneumatic drop station. Only loose stock is dispensed.
+const Props = preload("res://scripts/props.gd")
 const DESK := Vector3(-10,0,15)
 const DROP := Vector3(-15,0,15)
 const SHEET := preload("res://assets/order_sheet.png")
@@ -9,7 +10,7 @@ signal close_requested
 var hall: HallSession
 var ui := CanvasLayer.new()
 var status: Label
-var beacon := StandardMaterial3D.new()
+var beacon := Props.lit(Props.paint(Color("#54e2c3")),Color("#54e2c3"))
 var busy: float = 0.0
 var pending: String = ""
 var aim_left: float = 0.0
@@ -46,15 +47,8 @@ func _ready() -> void:
 	add_child(ui)
 
 func pipe() -> void:
-	var steel := StandardMaterial3D.new()
-	steel.albedo_color = Color("#405363")
-	steel.metallic = .58
-	var rim := StandardMaterial3D.new()
-	rim.albedo_color = Color("#ee8b2f")
-	rim.metallic = .25
-	beacon.emission_enabled = true
-	beacon.emission = Color("#54e2c3")
-	beacon.albedo_color = beacon.emission
+	var steel := Props.paint(Color("#405363"),1.0,.58)
+	var rim := Props.paint(Color("#ee8b2f"),1.0,.25)
 	cylinder(2.46,2.46,38.85,26.075,steel,false)
 	for y in range(9,45,6):
 		cylinder(2.55,2.55,.18,y,rim,false)
@@ -62,52 +56,29 @@ func pipe() -> void:
 	cylinder(2.69,2.69,.2,5.55,steel,false)
 	cylinder(2.665,2.665,.09,5.73,beacon,false)
 	cylinder(2.73,2.73,.12,5.37,rim,false)
-	var lip := MeshInstance3D.new()
 	var torus := TorusMesh.new()
 	torus.inner_radius = 2.44
 	torus.outer_radius = 2.74
-	lip.mesh = torus
-	lip.position = DROP+Vector3.UP*5.36
-	lip.material_override = rim
-	add_child(lip)
-	var throat := StandardMaterial3D.new()
-	throat.albedo_color = Color("#060f19")
+	Props.mesh(self,torus,DROP+Vector3.UP*5.36,rim)
+	var throat := Props.paint(Color("#060f19"))
 	throat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	cylinder(2.395,2.395,5.6,8.16,throat,false)
 	cylinder(2.46,2.46,.1,11,throat)
 	for n in 16:
-		var lock := MeshInstance3D.new()
-		var bolt := BoxMesh.new()
-		bolt.size = Vector3(.21,.56,.14)
-		lock.mesh = bolt
+		var lock := Props.box(self,Vector3(.21,.56,.14),Vector3.ZERO,steel)
 		lock.rotation.y = TAU*n/16.
 		lock.position = DROP+Vector3.UP*6.14+lock.basis.z*2.56
-		lock.material_override = steel
-		add_child(lock)
 	hall.legend(self,DROP+Vector3(0,7.53,2.49),"SUPPLY   /   02",.44,Color.WHITE)
-	var zone := MeshInstance3D.new()
 	var stripe := TorusMesh.new()
 	stripe.inner_radius = 2.64
 	stripe.outer_radius = 2.8
-	zone.mesh = stripe
-	zone.scale.y = .12
-	zone.position = DROP+Vector3.UP*.014
-	zone.material_override = rim
-	add_child(zone)
+	Props.mesh(self,stripe,DROP+Vector3.UP*.014,rim).scale.y = .12
 
 func cylinder(bottom: float, top: float, height: float, y: float, mat: Material, closed := true) -> void:
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = top
-	mesh.bottom_radius = bottom
-	mesh.height = height
-	mesh.radial_segments = 64
+	var mesh := Props.tube(bottom,top,height)
 	mesh.cap_bottom = closed
 	mesh.cap_top = closed
-	var section := MeshInstance3D.new()
-	section.position = DROP+Vector3.UP*y
-	section.mesh = mesh
-	section.material_override = mat
-	add_child(section)
+	Props.mesh(self,mesh,DROP+Vector3.UP*y,mat)
 
 func nearby() -> bool:
 	return hall.player.global_position.distance_to(DESK)<3.8

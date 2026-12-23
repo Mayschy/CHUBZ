@@ -61,9 +61,9 @@ func update_sky() -> void:
 		if not globe_ready and DisplayServer.get_name()!="headless":
 			var globe := preload("res://scripts/fx/globe_bake.gd").poll()
 			if globe:
-				flight.site.sky_mat.set_shader_parameter("planet_map",globe)
-				flight.site.sky_mat.set_shader_parameter("polar_map",preload("res://scripts/fx/globe_bake.gd").poles)
-				flight.site.sky_mat.set_shader_parameter("map_ready",true)
+				flight.site.sky_mat.set_shader_parameter(&"planet_map",globe)
+				flight.site.sky_mat.set_shader_parameter(&"polar_map",preload("res://scripts/fx/globe_bake.gd").poles)
+				flight.site.sky_mat.set_shader_parameter(&"map_ready",true)
 				globe_ready = true
 		if globe_ready and not relief_ready:
 			# Heights, slopes and clouds follow the colours, possibly a few frames later.
@@ -73,12 +73,12 @@ func update_sky() -> void:
 				var keys := ["relief_map","polar_relief","cloud_map","deep_map","kryos_map"]
 				for i in keys.size():
 					flight.site.sky_mat.set_shader_parameter(keys[i],sheets[i])
-				flight.site.sky_mat.set_shader_parameter("relief_ready",sheets[0]!=null and sheets[1]!=null and sheets[2]!=null)
-				flight.site.sky_mat.set_shader_parameter("deep_ready",sheets[3]!=null and sheets[4]!=null)
-				flight.relief.ground.set_shader_parameter("kryos_map",sheets[4])
+				flight.site.sky_mat.set_shader_parameter(&"relief_ready",sheets[0]!=null and sheets[1]!=null and sheets[2]!=null)
+				flight.site.sky_mat.set_shader_parameter(&"deep_ready",sheets[3]!=null and sheets[4]!=null)
+				flight.relief.ground.set_shader_parameter(&"kryos_map",sheets[4])
 				var vents := PackedVector3Array()
 				for v in Terrain.main().volcanoes: vents.append(v[0])
-				flight.site.sky_mat.set_shader_parameter("vents",vents)
+				flight.site.sky_mat.set_shader_parameter(&"vents",vents)
 		var origin: Vector3 = eye.global_position if eye else flight.camera.global_position
 		var observer := flight.world.radial(origin)/flight.world.radius
 		var altitude := maxf(0,flight.world.altitude(origin))
@@ -100,14 +100,14 @@ func update_sky() -> void:
 		var lit := smoothstep(horizon-.025,horizon+.025,light.dot(up))
 		var kryos := System.position(System.KRYOS, Navigation.world_seconds)
 		var radius := float(System.KRYOS.get_meta("radius"))
-		flight.site.sky_mat.set_shader_parameter("icy",flight.world.icy)
+		flight.site.sky_mat.set_shader_parameter(&"icy",flight.world.icy)
 		if flight.world.icy:
 			kryos = -kryos
 			radius = Terrain.RADIUS
-		flight.site.sky_mat.set_shader_parameter("kryos",Vector4(kryos.x,kryos.y,kryos.z,radius)/flight.world.radius)
-		flight.site.sky_mat.set_shader_parameter("observer",observer)
-		flight.site.sky_mat.set_shader_parameter("solar",light)
-		flight.site.sky_mat.set_shader_parameter("space",blend)
+		flight.site.sky_mat.set_shader_parameter(&"kryos",Vector4(kryos.x,kryos.y,kryos.z,radius)/flight.world.radius)
+		flight.site.sky_mat.set_shader_parameter(&"observer",observer)
+		flight.site.sky_mat.set_shader_parameter(&"solar",light)
+		flight.site.sky_mat.set_shader_parameter(&"space",blend)
 		flight.site.environment.fog_sky_affect = .03*(1-blend)
 		flight.site.environment.fog_density = .00014*air   # v0.0.22: lighter, far mountains and deserts stay readable
 		flight.site.environment.volumetric_fog_density = .00030*air
@@ -118,8 +118,8 @@ func update_sky() -> void:
 		sun.light_color = sun.light_color.lerp(Color.WHITE,blend)
 		var beam := sun.light_color.srgb_to_linear()*sun.light_energy
 		var fill := env.ambient_light_color.srgb_to_linear()*env.ambient_light_energy
-		flight.site.sky_mat.set_shader_parameter("beam",Vector3(beam.r,beam.g,beam.b))
-		flight.site.sky_mat.set_shader_parameter("fill",Vector3(fill.r,fill.g,fill.b))
+		flight.site.sky_mat.set_shader_parameter(&"beam",Vector3(beam.r,beam.g,beam.b))
+		flight.site.sky_mat.set_shader_parameter(&"fill",Vector3(fill.r,fill.g,fill.b))
 		if flight.relief.visible:
 			# The mesh takes on the haze of the globe before it fades into it (10-24 km).
 			var height := light.dot(up)
@@ -129,14 +129,14 @@ func update_sky() -> void:
 				# Frost haze: the ground surfaces out of it during the descent.
 				haze = Vector3(.006,.014,.032).lerp(Vector3(.34,.47,.64),smoothstep(-.12,.75,height))
 				strength = smoothstep(1800,11000,altitude)
-			flight.relief.ground.set_shader_parameter("murk",.66 if flight.world.icy else .05)
-			flight.relief.ground.set_shader_parameter("air",Vector4(haze.x,haze.y,haze.z,strength))
-			flight.relief.ground.set_shader_parameter("solar",light)
+			flight.relief.ground.set_shader_parameter(&"murk",.66 if flight.world.icy else .05)
+			flight.relief.ground.set_shader_parameter(&"air",Vector4(haze.x,haze.y,haze.z,strength))
+			flight.relief.ground.set_shader_parameter(&"solar",light)
 		for i in 2:
 			var fronts := Navigation.sand.fronts
 			flight.site.sky_mat.set_shader_parameter("dust%d"%i,fronts[i] if not flight.world.icy and i<fronts.size() else Vector4.ZERO)
 		if flight.world.icy:
-			flight.site.sky_mat.set_shader_parameter("space",.68+.32*blend)
+			flight.site.sky_mat.set_shader_parameter(&"space",.68+.32*blend)
 			env.ambient_light_energy = .29-.15*blend
 			sun.light_color = sun.light_color.lerp(Color("#eef5ff"),.85)
 			env.fog_light_color = Color("#99bad6")

@@ -105,8 +105,6 @@ func rebuild(reset := false) -> void:
 		hall.rocket.global_position = Vector3(0,-20,0)
 		after_rebuild(loose)
 		return
-	var mass := 0.0
-	var moment := Vector3.ZERO
 	for entry in Workshop.layout:
 		var part := Workshop.part(entry)
 		var local := local_of(entry)
@@ -127,14 +125,10 @@ func rebuild(reset := false) -> void:
 		collider.basis = holder.basis
 		collider.set_meta("uid",entry.uid)
 		hall.rocket.add_child(collider)
-		var wet := part.dry_mass + part.propellant + Cargo.row_mass(entry)
-		mass += wet
-		moment += local * wet
-	hall.rocket.mass = mass
+	var mass := weigh()
 	var load_factor := sqrt(mass/1500.)
 	hall.rocket.angular_damp = minf(6.,1.35+1.25*load_factor)
 	hall.rocket.linear_damp = minf(2.,.36+.44*load_factor)
-	hall.rocket.center_of_mass = moment / mass
 	hall.rocket.collision_layer = hall.ATTACHED_LAYER
 	if reset or hall.rocket.freeze or cap.uid != last_capsule:
 		var need := hall.crane.needed_hook()
@@ -155,6 +149,20 @@ func rebuild(reset := false) -> void:
 	joint.node_a = joint.get_path_to(hall.hook)
 	joint.node_b = joint.get_path_to(hall.rocket)
 	after_rebuild(loose)
+
+
+## Mass and balance of the hanging rocket, crates included.
+func weigh() -> float:
+	var mass := 0.0
+	var moment := Vector3.ZERO
+	for entry in Workshop.layout:
+		var wet := Cargo.wet_mass(Workshop.part(entry),entry)
+		mass += wet
+		moment += local_of(entry) * wet
+	if mass > 0.0:
+		hall.rocket.mass = mass
+		hall.rocket.center_of_mass = moment / mass
+	return mass
 
 
 func after_rebuild(loose: Array) -> void:

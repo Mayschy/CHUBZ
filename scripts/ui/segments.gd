@@ -28,14 +28,17 @@ static func width(text: String, h: float) -> float:
 ## Draws `text` with its top-left corner at `at`; returns the width used.
 ## `cells` pads on the left with ghost digits (right aligned readout).
 static func draw(canvas: CanvasItem, at: Vector2, text: String, h: float, on: Color, cells := 0, ghost := true) -> float:
-	var off := Color(on.darkened(.55),.13)
 	var count := 0
 	for ch in text:
 		if ch!="." and ch!=":": count += 1
+	var glow := PackedVector2Array()
+	var lit := PackedVector2Array()
+	var dim := PackedVector2Array()
 	var x := at.x
 	if cells>count:
+		var blank: Array = _strokes("")
 		for i in cells-count:
-			if ghost: _digit(canvas,Vector2(x,at.y),"",h,on,off)
+			dim.append_array(Transform2D(0,Vector2(h,h),0,Vector2(x,at.y))*blank[2])
 			x += h*(RATIO+GAP)
 	for ch in text:
 		if ch==".":
@@ -49,8 +52,16 @@ static func draw(canvas: CanvasItem, at: Vector2, text: String, h: float, on: Co
 			canvas.draw_circle(Vector2(x-h*.02,at.y+h*.72),r,on,true,-1,true)
 			x += h*.2
 			continue
-		_digit(canvas,Vector2(x,at.y),GLYPHS.get(ch,"g"),h,on,off if ghost else Color.TRANSPARENT)
+		var strokes: Array = _strokes(GLYPHS.get(ch,"g"))
+		var place := Transform2D(0,Vector2(h,h),0,Vector2(x,at.y))
+		glow.append_array(place*strokes[0])
+		lit.append_array(place*strokes[1])
+		dim.append_array(place*strokes[2])
 		x += h*(RATIO+GAP)
+	# One call per colour: a readout is up to 84 strokes.
+	if not glow.is_empty(): canvas.draw_multiline(glow,Color(on,.12),h*THICKNESS*1.6,true)
+	if ghost and not dim.is_empty(): canvas.draw_multiline(dim,Color(on.darkened(.55),.13),h*THICKNESS,true)
+	if not lit.is_empty(): canvas.draw_multiline(lit,on,h*THICKNESS,true)
 	return x-at.x
 
 
@@ -59,18 +70,21 @@ const STROKES := [
 	Vector4(0,0,1,0), Vector4(1,0,1,.5), Vector4(1,.5,1,1),
 	Vector4(0,1,1,1), Vector4(0,.5,0,1), Vector4(0,0,0,.5), Vector4(0,.5,1,.5)
 ]
+const THICKNESS := .11
+static var _glyphs := {}      # lit segments -> [glow, lit, dim] line ends, digit height 1
 
 
-static func _digit(canvas: CanvasItem, at: Vector2, lit: String, h: float, on: Color, off: Color) -> void:
-	var thickness := h*.11
-	var transform := Transform2D(Vector2(RATIO*h,0), Vector2(-SLANT*h,h), at+Vector2(SLANT*h,0))
-	for i in STROKES.size():
-		var active := lit.contains("abcdefg"[i])
-		if not active and off.a<=0: continue
-		var line: Vector4 = STROKES[i]
-		var start := transform*Vector2(line.x,line.y)
-		var end := transform*Vector2(line.z,line.w)
-		var inset := (end-start).normalized()*thickness*.59
-		if active:
-			canvas.draw_line(start,end,Color(on,.12),thickness*1.6,true)
-		canvas.draw_line(start+inset,end-inset,on if active else off,thickness,true)
+static func _strokes(on: String) -> Array:
+	if not _glyphs.has(on):
+		var shear := Transform2D(Vector2(RATIO,0), Vector2(-SLANT,1), Vector2(SLANT,0))
+		var sets := [PackedVector2Array(),PackedVector2Array(),PackedVector2Array()]
+		for i in STROKES.size():
+			var line: Vector4 = STROKES[i]
+			var start := shear*Vector2(line.x,line.y)
+			var end := shear*Vector2(line.z,line.w)
+			var inset := (end-start).normalized()*THICKNESS*.59
+			var active := on.contains("abcdefg"[i])
+			if active: sets[0].append_array([start,end])
+			sets[1 if active else 2].append_array([start+inset,end-inset])
+		_glyphs[on] = sets
+	return _glyphs[on]

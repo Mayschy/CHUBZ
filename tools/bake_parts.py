@@ -30,7 +30,7 @@ TEXTURES = ROOT/"assets/textures/parts"
 
 BIG = "tank wide titan capsule passenger lounge horizon booster heavy quad cargo_bay engine".split()
 SMALL = ("adapter aurora battery brace chute collar crate_large crate_small dispatch drogue ejector engine_cover fairing fin "
-         "heavy_cover hoist jetpack ladder lamp leaf leg ring shield shoulder solar sunbook sunframe sunleaf taper titan_ring wide_ring wing").split()
+         "heavy_cover hoist jetpack ladder lamp leaf leg ring shield shoulder solar sunbook sunframe sunleaf taper titan_ring titan_shield wide_ring wing").split()
 # Lights, glass, solar cells and printed labels keep their own materials: code
 # switches some of them by name (worklight.gd, daylight.gd).
 KEEP = re.compile(r"LED|Nav(Port|Starboard)|LampLens|lamp$|screen$|[Gg]lazing|silicon|indicator|Discharge|Dial face|beacon|Crate code|Hazard|Ready|Standby|status|Tractor|Stencil")

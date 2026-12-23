@@ -17,9 +17,7 @@ extends Node3D
 ## active and only those the rocket does not carry already.
 
 const Crate := preload("res://scripts/cargo/cargo_crate.gd")
-## Hangar cargo corner (right of the spawn, behind the assembly console).
-const SIGN_AT := Vector3(23.5, 0, 17.5)
-const BAY_PALLETS := [Vector3(21.6, 0, 24.0), Vector3(25.8, 0, 24.0)]
+const Corner := preload("res://scripts/cargo/cargo_corner.gd")
 const THROW := 5.5                    # m/s at Chubz scale 1 (the planet Chubz is .5)
 
 var hall: HallSession = null
@@ -28,6 +26,7 @@ var k: float = 1.0                    # hall K = 2, pad and planet 1
 var crates: Dictionary = {}           # id -> CargoCrate
 var next_id: int = 1
 var net: Node = null                  # cargo_net.gd when online
+var aim := preload("res://scripts/cargo/cargo_aim.gd").new()
 var focus: Dictionary = {}            # local player's possible action: {action, crate, bay, slot}
 var prompt: Label
 var notice_text: String = ""
@@ -51,9 +50,10 @@ func _ready() -> void:
 	name = "CargoYard"
 	physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
 	k = hall.K if hall else 1.0
+	aim.yard = self
 	_build_prompt()
 	if hall:
-		_build_corner()
+		Corner.build(self, hall, authority())
 	if Session.online():
 		net = preload("res://scripts/cargo/cargo_net.gd").new()
 		net.yard = self
@@ -360,62 +360,6 @@ func pad_spot(n: int, kind: String) -> Transform3D:
 	return Transform3D(Basis(Quaternion(Vector3.UP, up)) * Basis(Vector3.UP, .15 * float(n)), spot + up * (half + .03))
 
 
-# ---------------------------------------------------------------- hangar corner
-
-
-func _build_corner() -> void:
-	var wood := StandardMaterial3D.new()
-	wood.albedo_color = Color("#a77b4c")
-	wood.roughness = .85
-	var frame := StandardMaterial3D.new()
-	frame.albedo_color = Color("#2c3c46")
-	frame.metallic = .5
-	frame.roughness = .45
-	var stripe := StandardMaterial3D.new()
-	stripe.albedo_color = Color("#42d3c4")
-	stripe.emission_enabled = true
-	stripe.emission = Color("#0d3b36")
-	var support := StaticBody3D.new()
-	support.name = "CargoCorner"
-	support.collision_layer = hall.FLOOR_LAYER
-	add_child(support)
-	var pads := []
-	for spot in BAY_PALLETS:
-		pads.append([spot, Vector3(3.5, .295, 3.5)])
-	for pad in pads:
-		var at: Vector3 = pad[0]
-		var size: Vector3 = pad[1]
-		hall.solid(support, at + Vector3.UP * .1475, size)
-		for n in 5:
-			SetDressing.box(self, Vector3(size.x, .05, size.z / 5 - .12), at + Vector3(0, .27, -size.z / 2 + size.z / 10 + n * size.z / 5), wood.albedo_color)
-		for n in 3:
-			SetDressing.box(self, Vector3(.18, .22, size.z), at + Vector3(-size.x / 2 + .2 + n * (size.x - .4) / 2, .12, 0), frame.albedo_color)
-	# Floor marking around the corner.
-	SetDressing.box(self, Vector3(9.6, .012, .14), Vector3(23.7, .012, 14.9), stripe.albedo_color)
-	SetDressing.box(self, Vector3(9.6, .012, .14), Vector3(23.7, .012, 26.6), stripe.albedo_color)
-	var sign := Label3D.new()
-	sign.text = "CARGO   /   S 30 kg   L 80 kg\nCrates wait at the pad with a contract"
-	sign.font_size = 96
-	sign.pixel_size = .005
-	sign.outline_size = 14
-	sign.visibility_range_end = 22
-	sign.position = SIGN_AT + Vector3(0, 3.4, 0)
-	sign.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-	add_child(sign)
-	var bay_sign := Label3D.new()
-	bay_sign.text = Workshop.CATALOG[Cargo.BAY_ID].title
-	bay_sign.font_size = 96
-	bay_sign.pixel_size = .005
-	bay_sign.outline_size = 14
-	bay_sign.visibility_range_end = 22
-	bay_sign.position = (BAY_PALLETS[0] + BAY_PALLETS[1]) * .5 + Vector3(0, Workshop.CATALOG[Cargo.BAY_ID].height * k + 1.8, 0)
-	bay_sign.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-	add_child(bay_sign)
-	if authority():
-		for spot in BAY_PALLETS:
-			hall.spawn_part(Cargo.BAY_ID, spot + Vector3.UP * .3)
-
-
 # ---------------------------------------------------------------- local player
 
 
@@ -425,10 +369,10 @@ func _process(delta: float) -> void:
 	var text := ""
 	door_target = null
 	if player and _free_hands_ok():
-		focus = _find_focus(player)
-		text = _describe(focus)
+		focus = aim.find_focus(player)
+		text = aim.describe(focus)
 	if player and _doors_ok():
-		door_target = _door_bay(torso(player))
+		door_target = aim.door_bay(torso(player))
 		if door_target:
 			var title: String = Workshop.CATALOG[Cargo.BAY_ID].title
 			var line := ""
@@ -445,151 +389,25 @@ func _process(delta: float) -> void:
 
 
 func _free_hands_ok() -> bool:
-	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not hall_tests():
+	if not _hands_free():
 		return false
-	if hall:
-		return not hall.console_open and hall.carried == null and not hall.towing
-	return not flight.mission.open and not flight.chart.visible
+	return hall != null or not flight.mission.open and not flight.chart.visible
 
 
 ## R is free for the doors: not on a console or map, not holding a part.
 func _doors_ok() -> bool:
+	return _free_hands_ok() and (hall != null or flight.boarding.outside and not flight.boarding.eva.active)
+
+
+## The mouse steers the Chubz and, in the hangar, no part or console is in hand.
+func _hands_free() -> bool:
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not hall_tests():
 		return false
-	if hall:
-		return not hall.console_open and hall.carried == null and not hall.towing
-	return flight.boarding.outside and not flight.boarding.eva.active and not flight.mission.open and not flight.chart.visible
+	return hall == null or not hall.console_open and hall.carried == null and not hall.towing
 
 
 func hall_tests() -> bool:
 	return hall != null and hall.tests
-
-
-func _find_focus(player: CharacterBody3D) -> Dictionary:
-	var me := Session.me()
-	var held := carried_by(me)
-	var chest := torso(player)
-	if held:
-		var best := _bay_near(chest, true)
-		if not best.is_empty():
-			return {"action": "load", "crate": held, "bay": best.bay, "slot": best.slot}
-		var shut := _bay_near(chest, true, true)
-		if not shut.is_empty():
-			return {"action": "drop", "crate": held, "bay": shut.bay, "slot": -1}
-		return {"action": "drop", "crate": held}
-	var aimed := _aimed_crate(player)
-	if aimed:
-		return {"action": "take", "crate": aimed}
-	var bay := _bay_near(chest, false)
-	if not bay.is_empty() and _looking_at(player, bay.bay) and not _part_in_view(player, bay.bay):
-		return {"action": "unload", "bay": bay.bay, "slot": bay.slot}
-	return {}
-
-
-## v19: hangar, a free part between the eye and the bay: LMB is for the part.
-func _part_in_view(player: CharacterBody3D, bay: CargoBay) -> bool:
-	if not hall:
-		return false
-	var hit: Dictionary = player.ray(hall.FREE_LAYER | hall.GANTRY_LAYER, hall.REACH + 2.0)
-	if hit.is_empty() or not (hit.collider == hall.gantry or hit.collider.get_parent() == hall.free_parts):
-		return false
-	var eye: Vector3 = player.camera.global_position
-	var gap := INF
-	for i in Cargo.SLOTS:
-		gap = minf(gap, eye.distance_to(bay.mouth_global(i)))
-	return eye.distance_to(hit.position) < gap
-
-
-## v19: the camera points at the bay's open front (within ~22 degrees of a cell).
-func _looking_at(player: CharacterBody3D, bay: CargoBay) -> bool:
-	if hall_tests() and not real_aim:
-		return true
-	var eye: Camera3D = player.camera
-	var ahead := -eye.global_basis.z
-	for i in Cargo.SLOTS:
-		var to := bay.slot_global(i) - eye.global_position
-		if to.length() > .001 and ahead.dot(to.normalized()) > .925:
-			return true
-	return false
-
-
-## v19: nearest bay in reach whose front faces this Chubz, open or shut.
-func _door_bay(chest: Vector3) -> CargoBay:
-	var best: CargoBay = null
-	var gap := Cargo.REACH
-	for bay: CargoBay in bays():
-		var distance := bay.reach(chest)
-		if distance < gap and bay.to_local(chest).z >= -.15:
-			best = bay
-			gap = distance
-	return best
-
-
-## The nearest bay this Chubz can use: loading needs a free cell, unloading a
-## full one. `any` also returns a bay in reach whose doors cannot open (slot -1).
-func _bay_near(chest: Vector3, loading: bool, any := false) -> Dictionary:
-	var best := {}
-	var gap := Cargo.REACH
-	for bay: CargoBay in bays():
-		var distance := bay.reach(chest)
-		if distance >= gap:
-			continue
-		# In front of the doors (a little to the side is fine).
-		var local: Vector3 = bay.to_local(chest)
-		if local.z < -.15:
-			continue
-		var ready := allowed(bay) and bay.open > .55
-		if any:
-			if not ready or (bay.free_slot(chest) < 0 if loading else bay.full_slot(chest) < 0):
-				best = {"bay": bay, "slot": -1}
-				gap = distance
-			continue
-		if not ready:
-			continue
-		var slot := bay.free_slot(chest) if loading else bay.full_slot(chest)
-		if slot < 0:
-			continue
-		best = {"bay": bay, "slot": slot}
-		gap = distance
-	return best
-
-
-func _aimed_crate(player: CharacterBody3D) -> CargoCrate:
-	var reach := Cargo.PICK_REACH * k
-	var mask := Cargo.CRATE_LAYER | 1
-	if hall:
-		# v19: free parts block the view too, so a crate behind a part is not grabbed.
-		mask |= hall.ATTACHED_LAYER | hall.GANTRY_LAYER | hall.FREE_LAYER
-	var hit: Dictionary = player.ray(mask, reach)
-	if hit.is_empty() or not hit.collider is CargoCrate:
-		return null
-	var crate: CargoCrate = hit.collider
-	return crate if crate.carrier == 0 else null
-
-
-func _describe(f: Dictionary) -> String:
-	if f.is_empty():
-		return ""
-	var bay_title: String = Workshop.CATALOG[Cargo.BAY_ID].title
-	match f.action:
-		"take":
-			var c: CargoCrate = f.crate
-			return "%s   %d kg      LMB / E   pick up" % [Cargo.TITLE[c.kind], Cargo.MASS[c.kind]]
-		"load":
-			return "LMB / E   load into %s      RMB   throw" % bay_title
-		"unload":
-			return "LMB / E   take a crate from %s" % bay_title
-		"drop":
-			var c: CargoCrate = f.crate
-			var line := "%s   %d kg      LMB   put down      RMB   throw" % [Cargo.TITLE[c.kind], Cargo.MASS[c.kind]]
-			if f.has("bay"):
-				var bay: CargoBay = f.bay
-				if not allowed(bay):
-					line = "%s doors stay shut in flight\n" % bay_title + line
-				elif bay.free_slot(Vector3.ZERO) < 0 and not bay.busy(0) and not bay.busy(1):
-					line = "%s is full\n" % bay_title + line
-			return line
-	return ""
 
 
 func _input(event: InputEvent) -> void:
@@ -649,7 +467,7 @@ func _drop_local(throw: bool) -> void:
 	var crate := carried_by(Session.me())
 	if not player or not crate:
 		return
-	var at := _free_spot(player, crate)
+	var at: Transform3D = aim.free_spot(player, crate)
 	if at == Transform3D():
 		say("No room to put it down here")
 		return
@@ -659,27 +477,6 @@ func _drop_local(throw: bool) -> void:
 		velocity += (-player.camera.global_basis.z + player.global_basis.y.normalized() * .35).normalized() * THROW * s
 	actions.append("throw" if throw else "drop")
 	request("drop", [_pack(at), velocity / maxf(s, .01), throw])
-
-
-## The carried crate's pose, or a nearby free one; Transform3D() when blocked.
-func _free_spot(body: Node3D, crate: CargoCrate) -> Transform3D:
-	var at := hold_transform(body, crate)
-	var s := body.global_basis.get_scale().x
-	var space := get_world_3d().direct_space_state
-	var query := PhysicsShapeQueryParameters3D.new()
-	var box := BoxShape3D.new()
-	box.size = Vector3.ONE * Cargo.SIZE[crate.kind] * k * .96
-	query.shape = box
-	query.collision_mask = (hall.FLOOR_LAYER | hall.ATTACHED_LAYER | hall.GANTRY_LAYER | hall.RAIL_LAYER) if hall else (1 | 16)
-	query.collision_mask |= Cargo.CRATE_LAYER
-	query.exclude = [crate.get_rid(), body.get_rid()]
-	var up := body.global_basis.y.normalized()
-	for step in [Vector3.ZERO, up * .12 * s, -body.global_basis.z.normalized() * -.25 * s + up * .12 * s, up * .35 * s]:
-		var test := at.translated(step)
-		query.transform = test
-		if space.intersect_shape(query, 1).is_empty():
-			return test
-	return Transform3D()
 
 
 func say(text: String) -> void:
@@ -766,6 +563,11 @@ func do_drop(peer: int, at: Transform3D, velocity: Vector3, throw: bool) -> Stri
 	return ""
 
 
+## A guest is drawn a little behind: allow it more.
+func _in_reach(peer: int, body: Node3D, bay: CargoBay) -> bool:
+	return bay.reach(torso(body)) <= Cargo.REACH * (1.6 if peer != Session.me() else 1.15)
+
+
 ## v19: R at a bay toggles its doors (host / Solo).
 func do_doors(peer: int, uid: int) -> String:
 	var bay := bay_by_uid(uid)
@@ -774,8 +576,7 @@ func do_doors(peer: int, uid: int) -> String:
 		return "The bay is gone"
 	if not allowed(bay):
 		return "The doors stay shut in flight"
-	var slack := 1.6 if peer != Session.me() else 1.15
-	if bay.reach(torso(body)) > Cargo.REACH * slack:
+	if not _in_reach(peer, body, bay):
 		return "Get closer to the bay"
 	if door_open.has(uid):
 		door_open.erase(uid)
@@ -799,8 +600,7 @@ func do_load(peer: int, uid: int, slot: int) -> String:
 		slot = bay.free_slot(crate.global_position)
 		if slot < 0:
 			return "%s is full" % Workshop.CATALOG[Cargo.BAY_ID].title
-	var slack := 1.6 if peer != Session.me() else 1.15
-	if bay.reach(torso(body)) > Cargo.REACH * slack:
+	if not _in_reach(peer, body, bay):
 		return "Get closer to the bay"
 	var from := crate.global_position
 	var kind := crate.kind
@@ -828,8 +628,7 @@ func do_unload(peer: int, uid: int, slot: int) -> String:
 		if slot < 0:
 			return "The bay is empty"
 		kind = Cargo.contents(bay.row)[slot]
-	var slack := 1.6 if peer != Session.me() else 1.15
-	if bay.reach(torso(body)) > Cargo.REACH * slack:
+	if not _in_reach(peer, body, bay):
 		return "Get closer to the bay"
 	Cargo.set_slot(bay.row, slot, "")
 	var from := bay.slot_global(slot)
@@ -847,16 +646,7 @@ func do_unload(peer: int, uid: int, slot: int) -> String:
 ## Crates in or out of a bay change the vehicle's mass and centre of mass.
 func _mass_changed(bay: CargoBay) -> void:
 	if hall:
-		var mass := 0.0
-		var moment := Vector3.ZERO
-		for entry in Workshop.layout:
-			var part := Workshop.part(entry)
-			var wet := part.dry_mass + part.propellant + Cargo.row_mass(entry)
-			mass += wet
-			moment += hall.local_of(entry) * wet
-		if mass > 0.0:
-			hall.rocket.mass = mass
-			hall.rocket.center_of_mass = moment / mass
+		hall.assembly.weigh()
 		hall.refresh()
 		return
 	var body := vehicle_of(bay) as RocketBody
@@ -897,19 +687,15 @@ func show_beam(uid: int, slot: int, inward: bool, from: Vector3, id: int) -> voi
 # ---------------------------------------------------------------- network form
 
 
-## Hall coordinates as they are; flight coordinates in planet float64.
 func _pack(at: Transform3D) -> Array:
-	var q := at.basis.get_rotation_quaternion()
-	var p: PackedFloat64Array = flight.world.planet(at.origin) if flight else PackedFloat64Array([at.origin.x, at.origin.y, at.origin.z])
-	return [p, q]
+	return [pack_point(at.origin), at.basis.get_rotation_quaternion()]
 
 
 func _unpack(data: Array) -> Transform3D:
-	var p: PackedFloat64Array = data[0]
-	var origin: Vector3 = flight.world.local(p) if flight else Vector3(p[0], p[1], p[2])
-	return Transform3D(Basis((data[1] as Quaternion).normalized()), origin)
+	return Transform3D(Basis((data[1] as Quaternion).normalized()), unpack_point(data[0]))
 
 
+## Hall coordinates as they are; flight coordinates in planet float64.
 func pack_point(point: Vector3) -> PackedFloat64Array:
 	return flight.world.planet(point) if flight else PackedFloat64Array([point.x, point.y, point.z])
 

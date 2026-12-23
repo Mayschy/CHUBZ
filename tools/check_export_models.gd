@@ -9,7 +9,7 @@ func _initialize() -> void:
 		if not FileAccess.file_exists(path) and not ResourceLoader.exists(path):
 			push_error("Missing export: "+path)
 			failed = true
-	var soundtrack = load("res://scripts/audio.gd")
+	var soundtrack = load("res://scripts/sound/jukebox.gd")
 	for path in soundtrack.TRACKS.values():
 		var stream = load(path)
 		if not stream is AudioStreamOggVorbis or stream.get_length()<=0:

@@ -222,7 +222,8 @@ func refresh(t: FlightSession.Telemetry, delta: float) -> void:
 	if t.heat>90 or t.has_shield: lines.append("Heat load   %.0f%%" % (t.heat_load*100))
 	if t.warning and t.warning!=t.status: lines.append(t.warning)
 	flight.conditions.text = "\n".join(lines)
-	flight.stage_info.text = "Stage %d / %d    Engines %d\n%s" % [flight.stage,Workshop.stages,t.active_engines,flight.staging.remaining()]
+	# One assignment: every change of a label lays its text out again.
+	var info := "Stage %d / %d    Engines %d\n" % [flight.stage,Workshop.stages,t.active_engines]
 	if flight.express == &"kryos":
 		var system = preload("res://scripts/flight/celestial_system.gd")
 		var k: Vector3 = system.position(system.KRYOS,Navigation.world_seconds)
@@ -234,11 +235,15 @@ func refresh(t: FlightSession.Telemetry, delta: float) -> void:
 			hint = flight.pilot.mode+"    X  Cut"
 		if flight.pilot.mode=="Kryos orbit":
 			hint = "Kryos orbit    X  Hold"
-		flight.stage_info.text = "Stage %d / %d    Engines %d\n%s   %.1f km\nG   %s"%[flight.stage,Workshop.stages,t.active_engines,destination,distance*.001,hint]
-	elif flight.hopper:
-		var hop_text: String = flight.pilot.status if flight.pilot.status else "Hop autopilot"
-		flight.stage_info.text += "\nG   "+(("HOP " + flight.pilot.mode.to_upper()) if flight.pilot.mode else hop_text)+"     X   Cut"
-	elif flight.guided_design and (flight.stage==0 or flight.pilot.mode or (flight.stage==2 and t.altitude_asl>t.air_top)): flight.stage_info.text += "\nG   "+(flight.pilot.mode if flight.pilot.mode else "Guidance")+"     X   Cut"
+		info += "%s   %.1f km\nG   %s"%[destination,distance*.001,hint]
+	else:
+		info += flight.staging.remaining()
+		if flight.hopper:
+			var hop_text: String = flight.pilot.status if flight.pilot.status else "Hop autopilot"
+			info += "\nG   "+(("HOP " + flight.pilot.mode.to_upper()) if flight.pilot.mode else hop_text)+"     X   Cut"
+		elif flight.guided_design and (flight.stage==0 or flight.pilot.mode or (flight.stage==2 and t.altitude_asl>t.air_top)):
+			info += "\nG   "+(flight.pilot.mode if flight.pilot.mode else "Guidance")+"     X   Cut"
+	flight.stage_info.text = info
 	flight.ignition.disabled = flight.eva_busy() or t.outside or flight.stage>=Workshop.stages or t.broken
 	flight.ignition.text = "Stage %d [Space]" % (flight.stage+1) if flight.stage<Workshop.stages else "Sequence complete"
 	flight.portrait.stable = t.orbit.get("pe",-1)>t.air_top

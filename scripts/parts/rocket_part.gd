@@ -28,8 +28,12 @@ func action() -> String:
 	return ""
 
 
+func ablative() -> bool:
+	return id in ["shield","titan_shield"]
+
+
 func diameter(top: bool) -> String:
-	if id in ["titan","quad","aurora","titan_ring","horizon"] or (id in ["taper","shoulder"] and not top):
+	if id in ["titan","quad","aurora","titan_ring","titan_shield","horizon"] or (id in ["taper","shoulder"] and not top):
 		return "XL"
 	if id in ["wide","heavy","wide_ring","lounge","taper"] or (id in ["adapter","collar"] and not top):
 		return "Large"
@@ -55,7 +59,7 @@ func sockets(entry: Dictionary) -> Array:
 	var radial := id in ["solar","sunbook","drogue","lamp","fin","wing","brace","ejector","ladder","leg"]
 	if not radial:
 		# Plain cylindrical couplings are reversible. The adapter swaps diameters.
-		var reversed: bool = entry.get("flipped",false) and id in ["titan","taper","collar","wide","tank","adapter","shield","ring","wide_ring","titan_ring","capsule","passenger","lounge","horizon","shoulder","battery","cargo"]
+		var reversed: bool = entry.get("flipped",false) and id in ["titan","taper","collar","wide","tank","adapter","shield","titan_shield","ring","wide_ring","titan_ring","capsule","passenger","lounge","horizon","shoulder","battery","cargo"]
 		var up := Vector3.DOWN if reversed else Vector3.UP
 		var bottom := "bell" if thrust else "base"
 		result.append(port(entry,"bottom",-up,height/2,bottom,diameter(reversed),

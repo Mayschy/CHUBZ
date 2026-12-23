@@ -157,12 +157,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		contact_speed = maxf(contact_speed,hit)
 		impact_speed = maxf(impact_speed,hit)
 		if impact_speed >= crash_speed:
-			impact_point = point
-			broken = true
-			throttle = 0
-			delivered_thrust = 0
-			steering = Vector3.ZERO
-			shattered.emit.call_deferred()
+			_break_up(point)
 			return
 	incoming = state.linear_velocity
 	incoming_spin = state.angular_velocity
@@ -209,6 +204,15 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		state.apply_torque(-state.angular_velocity * mass * 1.8)
 	if on_ground and wet<=0:
 		_settle(state)
+
+
+func _break_up(point: Vector3) -> void:
+	impact_point = point
+	broken = true
+	throttle = 0
+	delivered_thrust = 0
+	steering = Vector3.ZERO
+	shattered.emit.call_deferred()
 
 
 ## Holds a slow, nearly upright hull on its base (critically damped about the
@@ -264,12 +268,7 @@ func _water(state: PhysicsDirectBodyState3D) -> bool:
 			# Only a breaking entry counts as impact: impact_speed persists and any
 			# later contact compares it against crash_speed (12 m/s < WATER_CRASH).
 			impact_speed = maxf(impact_speed,entry)
-			impact_point = origin
-			broken = true
-			throttle = 0
-			delivered_thrust = 0
-			steering = Vector3.ZERO
-			shattered.emit.call_deferred()
+			_break_up(origin)
 			wet = fraction
 			return true
 	wet = fraction
@@ -308,7 +307,8 @@ func _update_mass() -> void:
 		var part := stack.parts[i]
 		var propellant: float = stack.entries[i].remaining if priority else part.propellant*fraction
 		moment += stack.positions[i]*(part.dry_mass+stack.load_of(i)+propellant)
-	center_of_mass = moment/mass
+	var centre := moment/mass
+	if centre!=center_of_mass: center_of_mass = centre
 
 
 func _process(delta: float) -> void:

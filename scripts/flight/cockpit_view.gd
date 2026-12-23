@@ -23,13 +23,14 @@ const YAW_LIMIT := {"pilot": 1.45, "passenger": 1.95, "horizon":2.55,"lounge": 2
 const PITCH_LIMIT := Vector2(-.95,.85)
 const FOV := 74.0
 ## [position, colour, energy, range] of the lamps inside each cabin.
+const Props = preload("res://scripts/props.gd")
 const LIGHTS := {
 	"pilot": [[Vector3(0,.36,.05),"ffd9a8",.62,1.35],[Vector3(0,-.28,-.1),"8fe8ff",.16,.8]],
 	"passenger": [[Vector3(0,.33,.05),"ffd9a8",.62,1.35],[Vector3(0,-.28,-.1),"ffb48a",.18,.8]],
 	"lounge": [[Vector3(0,.48,0),"ffdcae",.80,2.1],[Vector3(0,-.42,0),"8fe8ff",.18,1.2]],
 	# Dome, arcade and greenhouse each colour their own side of the room.
-	"horizon": [[Vector3(0,1.15,0),"ffe2bd",1.25,3.9],[Vector3(0,-.75,0),"ffe9d2",.55,2.6],
-		[Vector3(.82,.18,0),"ff7fd0",.38,1.3],[Vector3(-.85,.62,0),"ff9ae0",.34,1.1]],
+	"horizon": [[Vector3(0,1.15,0),"ffe2bd",.38,3.9],[Vector3(0,-.75,0),"ffe9d2",.12,2.6],
+		[Vector3(.82,.18,0),"ff7fd0",.28,1.3],[Vector3(-.85,.62,0),"ff9ae0",.26,1.1]],
 }
 
 var flight: Node
@@ -159,16 +160,10 @@ func enable() -> bool:
 ## Cabin lights reach the interior only: the sun and the hull lamps stay outside.
 static func light_cabin(cabin: Node3D, module: String) -> void:
 	for row in LIGHTS[module]:
-		var lamp := OmniLight3D.new()
-		lamp.position = row[0]
-		lamp.light_color = Color(row[1])
-		lamp.light_energy = row[2]
-		lamp.omni_range = row[3]
+		var lamp := Props.lamp(cabin,row[0],Color(row[1]),row[3],row[2])
 		lamp.omni_attenuation = .8
 		lamp.light_cull_mask = INTERIOR_LAYER
-		lamp.shadow_enabled = false
 		lamp.light_specular = .35
-		cabin.add_child(lamp)
 
 
 ## Leave the view. The flight camera becomes current again unless a Chubz

@@ -126,7 +126,7 @@ func visit(spot: Vector3, biome: int, ground, eye: float, hero: String, reach: f
 	b.position = up*(Terrain.RADIUS+e+2.0)-Vector3(f.world.origin)-Vector3.UP*Terrain.RADIUS
 	b.reset_physics_interpolation()
 	await ticks(10)
-	f.relief.force_biome = biome
+	f.relief.flora.force_biome = biome
 	f.relief.grass_cell = Vector2i(1<<30,0)
 	f.relief.scatter_cell = Vector2i(1<<30,0)
 	for level in f.relief.levels:

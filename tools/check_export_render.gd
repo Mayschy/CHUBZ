@@ -19,7 +19,7 @@ func frames(count: int) -> void:
 
 func settle(path: String) -> bool:
 	for i in 3000:
-		if current_scene and current_scene.scene_file_path == path and nav._phase == "":
+		if current_scene and current_scene.scene_file_path == path and nav.loader.phase == "":
 			return true
 		await process_frame
 	return false

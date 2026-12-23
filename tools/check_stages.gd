@@ -133,7 +133,7 @@ func simulate(speed: float,wake: Vector3,spent: bool) -> float:
 	var model := preload("res://scripts/flight/reentry.gd").new()
 	model.wake = wake
 	for i in 120:
-		model._heat_step(stack,speed,1.225,7,8,1.0/60)
+		model._heat_step(stack,speed,1.225,1.0/60)
 		if spent:
 			stack.entries[7].thermal.ablator = 0.0
 	var temperature: float = stack.entries[8].thermal.temperature

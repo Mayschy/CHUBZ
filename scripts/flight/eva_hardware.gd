@@ -1,5 +1,6 @@
 extends RefCounted
 ## Local +Z points away from the hull. The root sits at the centre of the grab bar.
+const Props = preload("res://scripts/props.gd")
 const STEEL := Color("#405666")
 const EDGE := Color("#f39230")
 const GRIP := Color("#102533")
@@ -50,22 +51,9 @@ static func outlet(rail: Node3D) -> Vector3:
 
 
 static func _axle(parent: Node3D, pos: Vector3, radius: float, length: float, color: Color, front := false) -> void:
-	var part := MeshInstance3D.new()
-	var cylinder := CylinderMesh.new()
-	cylinder.radial_segments = 12
+	var cylinder := Props.tube(radius,radius,length,12)
 	cylinder.rings = 0
-	cylinder.top_radius = radius
-	cylinder.bottom_radius = radius
-	cylinder.height = length
-	part.mesh = cylinder
-	part.position = pos
-	part.rotation = (Vector3.RIGHT if front else Vector3.FORWARD)*PI*.5
-	var paint := StandardMaterial3D.new()
-	paint.albedo_color = color
-	paint.metallic = .21
-	paint.roughness = .44
+	var paint := Props.paint(color,.44,.21)
 	if color == MINT:
-		paint.emission_enabled = true
-		paint.emission = MINT
-	part.material_override = paint
-	parent.add_child(part)
+		Props.lit(paint,MINT)
+	Props.mesh(parent,cylinder,pos,paint).rotation = (Vector3.RIGHT if front else Vector3.FORWARD)*PI*.5

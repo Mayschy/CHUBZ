@@ -1500,7 +1500,7 @@ func client_command(command: String, args: Array):
 			var crate = y.carried_by(session.me()) if y else null
 			var player = flight_player(f) if f else (hall().player if hall() else null)
 			if crate and player:
-				var at: Transform3D = y._free_spot(player, crate)
+				var at: Transform3D = y.aim.free_spot(player, crate)
 				if at == Transform3D():
 					at = y.hold_transform(player, crate)
 				y.request("drop", [y._pack(at), Vector3.ZERO, false])

@@ -177,7 +177,7 @@ func client_command(command: String, args: Array):
 		"drop":
 			var crate: CargoCrate = y.carried_by(session.me())
 			if crate:
-				var at: Transform3D = y._free_spot(hall().player, crate)
+				var at: Transform3D = y.aim.free_spot(hall().player, crate)
 				if at == Transform3D():
 					at = y.hold_transform(hall().player, crate)
 				y.request("drop", [y._pack(at), Vector3.ZERO, false])

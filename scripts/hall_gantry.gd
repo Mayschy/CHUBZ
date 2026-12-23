@@ -6,6 +6,7 @@ extends RigidBody3D
 ## (telescopes) so the stair never gets steeper than ~44 degrees and Chubz
 ## (floor_max_angle 52) keeps walking up; the tow bar stays at FOOT.
 
+const Props = preload("res://scripts/props.gd")
 const FOOT := -7.25               # chassis front and tow bar; the stair foot up to ~11 m
 const DECK_START := 4.25
 const DECK_END := 7.25
@@ -34,10 +35,10 @@ var foot_plate: MeshInstance3D
 var outriggers: Array[MeshInstance3D] = []
 var uprights: Array = []
 var midrails: Array = []
-var amber := StandardMaterial3D.new()
-var steel := StandardMaterial3D.new()
-var navy := StandardMaterial3D.new()
-var rubber := StandardMaterial3D.new()
+var amber := Props.paint(Color("#ffad38"),.45,.25)
+var steel := Props.paint(Color("#3c4d58"),.4,.6)
+var navy := Props.paint(Color("#23384a"),.5,.35)
+var rubber := Props.paint(Color("#151d24"),.9)
 
 
 func _ready() -> void:
@@ -53,91 +54,41 @@ func _ready() -> void:
 	var grip := PhysicsMaterial.new()
 	grip.friction = .35
 	physics_material_override = grip
-	amber.albedo_color = Color("#ffad38")
-	amber.roughness = .45
-	amber.metallic = .25
-	steel.albedo_color = Color("#3c4d58")
-	steel.metallic = .6
-	steel.roughness = .4
-	navy.albedo_color = Color("#23384a")
-	navy.metallic = .35
-	navy.roughness = .5
-	rubber.albedo_color = Color("#151d24")
-	rubber.roughness = .9
 	for paint in [steel,amber,navy]:
 		site.finish_surface(paint)
 		paint.uv1_world_triplanar = false
 		paint.uv1_scale = Vector3.ONE*.72
 	for side in [-1,1]:
 		for k in 10:
-			uprights.append(add_box(Vector3.ZERO,Vector3(.059,1.1,.059),amber))
+			uprights.append(Props.box(self,Vector3(.059,1.1,.059),Vector3.ZERO,amber))
 		for k in 2:
-			midrails.append(add_box(Vector3.ZERO,Vector3.ONE,amber))
+			midrails.append(Props.box(self,Vector3.ONE,Vector3.ZERO,amber))
 		for k in 7:
-			add_box(Vector3(-2.2+k*1.44,.45,side*1.41),Vector3(.42,.095,.03),amber)
+			Props.box(self,Vector3(.42,.095,.03),Vector3(-2.2+k*1.44,.45,side*1.41),amber)
 	# chassis (only under the deck end, the stair foot rests on the floor)
-	var chassis := CollisionShape3D.new()
-	var chassis_box := BoxShape3D.new()
-	chassis_box.size = Vector3(DECK_END + 3.0,.6,WIDTH)
-	chassis.shape = chassis_box
-	chassis.position = Vector3((DECK_END - 3.0) / 2,.3,0)
-	add_child(chassis)
-	add_box(Vector3((DECK_END - 3.0) / 2,.45,0),Vector3(DECK_END + 3.0,.3,WIDTH - .2),navy)
-	add_box(Vector3((DECK_END - 3.0) / 2,.62,0),Vector3(DECK_END + 3.1,.05,WIDTH - .1),amber)
+	Props.collider(self,Vector3(DECK_END + 3.0,.6,WIDTH),Vector3((DECK_END - 3.0) / 2,.3,0))
+	Props.box(self,Vector3(DECK_END + 3.0,.3,WIDTH - .2),Vector3((DECK_END - 3.0) / 2,.45,0),navy)
+	Props.box(self,Vector3(DECK_END + 3.1,.05,WIDTH - .1),Vector3((DECK_END - 3.0) / 2,.62,0),amber)
 	for x in [-2.4,DECK_END - .6]:
 		for z in [-1.25,1.25]:
-			var wheel := MeshInstance3D.new()
-			var cyl := CylinderMesh.new()
-			cyl.top_radius = .3
-			cyl.bottom_radius = .3
-			cyl.height = .22
-			wheel.mesh = cyl
+			var wheel := Props.drum(self,.3,.22,Vector3(x,.3,z * 1.08),rubber)
 			wheel.rotation.x = PI / 2
-			wheel.position = Vector3(x,.3,z * 1.08)
-			wheel.material_override = rubber
-			add_child(wheel)
 			for r in [.206,.119,.054]:
-				var hub := MeshInstance3D.new()
-				hub.mesh = CylinderMesh.new()
-				hub.mesh.top_radius = r
-				hub.mesh.bottom_radius = r
-				hub.mesh.height = .38-r*.64
-				hub.material_override = amber if r==.119 else steel
-				wheel.add_child(hub)
+				Props.drum(wheel,r,.38-r*.64,Vector3.ZERO,amber if r==.119 else steel)
 	# tow bar at the foot
 	var bar := Vector3(FOOT+.5,.9,WIDTH/2+.35)
-	var handle := CollisionShape3D.new()
-	handle.position = bar
-	handle.shape = BoxShape3D.new()
-	handle.shape.size = Vector3(1.43,.16,.16)
-	add_child(handle)
+	Props.collider(self,Vector3(1.43,.16,.16),bar)
 	for side in [-1,1]:
-		add_box(bar+Vector3(side*.53,-.154,-.198),Vector3(.086,.38,.42),steel)
+		Props.box(self,Vector3(.086,.38,.42),bar+Vector3(side*.53,-.154,-.198),steel)
 		for j in 6:
-			var grip_band := MeshInstance3D.new()
-			var tube := CylinderMesh.new()
-			tube.height = .12
-			tube.top_radius = .074 if j in [1,4] else .066
-			tube.bottom_radius = tube.top_radius
-			grip_band.mesh = tube
-			grip_band.rotation.z = PI/2
-			grip_band.position = bar+Vector3(side*(.06+j*.12),0,0)
-			grip_band.material_override = rubber if j in [2,3] else amber if j in [1,4] else steel
-			add_child(grip_band)
+			Props.drum(self,.074 if j in [1,4] else .066,.12,bar+Vector3(side*(.06+j*.12),0,0),
+				rubber if j in [2,3] else amber if j in [1,4] else steel).rotation.z = PI/2
 	# moving parts
 	plate.mesh = BoxMesh.new()
-	var dark := StandardMaterial3D.new()
-	dark.albedo_color = Color("#2b353c")
-	dark.metallic = .6
-	dark.roughness = .5
-	plate.material_override = dark
+	plate.material_override = Props.paint(Color("#2b353c"),.5,.6)
 	add_child(plate)
 	for i in 2:
-		var beam := MeshInstance3D.new()
-		beam.mesh = BoxMesh.new()
-		beam.material_override = navy
-		add_child(beam)
-		stringers.append(beam)
+		stringers.append(Props.mesh(self,BoxMesh.new(),Vector3.ZERO,navy))
 	front_mesh.mesh = BoxMesh.new()
 	front_mesh.material_override = amber
 	add_child(front_mesh)
@@ -149,11 +100,7 @@ func _ready() -> void:
 		rail.shape = BoxShape3D.new()
 		add_child(rail)
 		rails.append(rail)
-		var mesh := MeshInstance3D.new()
-		mesh.mesh = BoxMesh.new()
-		mesh.material_override = amber
-		add_child(mesh)
-		rail_meshes.append(mesh)
+		rail_meshes.append(Props.mesh(self,BoxMesh.new(),Vector3.ZERO,amber))
 	var step_mesh := BoxMesh.new()
 	step_mesh.size = Vector3(.3,.06,WIDTH - .3)
 	var tread := steel.duplicate() as StandardMaterial3D
@@ -182,43 +129,17 @@ func _ready() -> void:
 	deck_mesh.material_override = tread
 	add_child(deck_mesh)
 	for i in 4:
-		var post := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = .09
-		cyl.bottom_radius = .13
-		cyl.height = 1.0
-		post.mesh = cyl
-		post.material_override = navy
-		add_child(post)
-		posts.append(post)
-	var sign := Label3D.new()
-	sign.text = "MOBILE STAIR\nQ / E height"
-	sign.font_size = 48
-	sign.pixel_size = .0038
-	sign.visibility_range_end = 12
-	sign.position = Vector3(FOOT - .2,1.4,0)
-	sign.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-	sign.position = Vector3(FOOT + .5,1.6,WIDTH / 2 + .4)
-	add_child(sign)
+		posts.append(Props.mesh(self,Props.tube(.13,.09,1.0),Vector3.ZERO,navy))
+	Props.tag(self,"MOBILE STAIR\nQ / E height",Vector3(FOOT + .5,1.6,WIDTH / 2 + .4),48,.0038,12,
+		BaseMaterial3D.BILLBOARD_FIXED_Y).visibility_range_end = 12
 	# v19 telescoping lower flight: a foot plate on the floor and two struts from
 	# the chassis front up to the stair, shown only while the foot is slid out.
-	foot_plate = add_box(Vector3.ZERO,Vector3(.7,.14,WIDTH + .2),navy)
+	foot_plate = Props.box(self,Vector3(.7,.14,WIDTH + .2),Vector3.ZERO,navy)
 	for side in [-1,1]:
-		var strut := add_box(Vector3.ZERO,Vector3(.12,1.0,.12),steel)
+		var strut := Props.box(self,Vector3(.12,1.0,.12),Vector3.ZERO,steel)
 		strut.set_meta("side",side)
 		outriggers.append(strut)
 	set_height(height)
-
-
-func add_box(pos: Vector3,size: Vector3,mat: Material) -> MeshInstance3D:
-	var mesh := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = size
-	mesh.mesh = box
-	mesh.position = pos
-	mesh.material_override = mat
-	add_child(mesh)
-	return mesh
 
 
 ## Places a box whose top face runs from a to b (both at the box centre line).

@@ -5,6 +5,8 @@ extends Node
 ## planet coordinates every frame, so the floating origin can move freely.
 ## Only the online flight code creates this node; Solo never sees it.
 
+const Props = preload("res://scripts/props.gd")
+const Snapshots = preload("res://scripts/net/snapshots.gd")
 const Avatar := preload("res://scripts/hall_player.gd")
 const World := preload("res://scripts/flight/world.gd")
 const Jetpack := preload("res://scripts/flight/jetpack.gd")   # v18 jetpack
@@ -27,7 +29,7 @@ static func pose_of(world: World, body: Node3D) -> Array:
 
 
 func now() -> float:
-	return Time.get_ticks_usec()/1000000.0
+	return Snapshots.now()
 
 
 ## `stamp` (optional): sender time in seconds on any steady clock. Without it
@@ -35,7 +37,7 @@ func now() -> float:
 func update(peer: int, planet: PackedFloat64Array, yaw: float, look: float, emotion: int, outside: bool, stamp := -1.0) -> void:
 	if planet.size()<3: return
 	var a: Dictionary = avatars[peer] if avatars.has(peer) else _make(peer)
-	var t := now()
+	var t := Snapshots.now()
 	if stamp>=0.0:
 		a.offset = minf(a.offset,t-stamp) if a.offset!=INF else t-stamp
 		t = stamp
@@ -43,16 +45,13 @@ func update(peer: int, planet: PackedFloat64Array, yaw: float, look: float, emot
 		a.offset = 0.0
 	if outside and not a.outside:
 		a.history.clear()            # appear at the new spot instead of gliding there
-		a.offset = now() - stamp if stamp >= 0.0 else 0.0
+		a.offset = Snapshots.now() - stamp if stamp >= 0.0 else 0.0
 	a.outside = outside
 	a.emotion = emotion
 	if not outside:
 		a.frame.visible = false
 		return
-	var list: Array = a.history
-	if not list.is_empty() and list.back()[0]>=t: return
-	list.append([t,planet,yaw,look])
-	if list.size()>HISTORY: list.pop_front()
+	Snapshots.push(a.history,[t,planet,yaw,look],HISTORY)
 
 
 const EVA = preload("res://scripts/flight/eva.gd")
@@ -129,15 +128,8 @@ func _make(peer: int) -> Dictionary:
 	for mesh in chubz.suit.find_children("*","MeshInstance3D",true,false):
 		mesh.layers = 1
 	Jetpack.attach(chubz,false)   # v18 jetpack: flame and sound from the owner's pose flags
-	var tag := Label3D.new()
-	tag.text = Session.player_name(peer)
+	var tag := Props.tag(chubz,Session.player_name(peer),Vector3(0,2.3,0),56,.008,12,BaseMaterial3D.BILLBOARD_ENABLED)
 	tag.modulate = Session.player_color(peer)
-	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	tag.font_size = 56
-	tag.pixel_size = .008
-	tag.outline_size = 12
-	tag.position.y = 2.3
-	chubz.add_child(tag)
 	var a := {"frame": frame, "body": chubz, "tag": tag, "history": [], "outside": false,
 		"emotion": 0, "offset": INF, "speed": Vector3.ZERO}
 	avatars[peer] = a
@@ -163,11 +155,11 @@ func _process(delta: float) -> void:
 			a.frame.visible = false
 			continue
 		if a.offset!=0.0: a.offset += delta*.01   # creep back after one early packet
-		var pair := _around(list,now()-a.offset-DELAY)
+		var pair := Snapshots.around(list,Snapshots.now()-a.offset-DELAY)
 		var s: Array = pair[0]
 		var e: Array = pair[1]
 		var w: float = pair[2]
-		var planet := _mix(s[1],e[1],w)
+		var planet := Snapshots.mix(s[1],e[1],w)
 		var pos := world.local(planet)
 		var chubz: CharacterBody3D = a.body
 		if a.has("rail") and is_instance_valid(a.rail):
@@ -198,19 +190,3 @@ func _process(delta: float) -> void:
 			chubz.emotion = a.emotion
 			chubz.mood_time = maxf(chubz.mood_time,.5)
 		a.frame.visible = true
-
-
-## [a, b, weight] around time t; a == b outside the samples.
-static func _around(list: Array, t: float) -> Array:
-	if t<=list[0][0]: return [list[0],list[0],0.0]
-	for k in range(list.size()-1,-1,-1):
-		if list[k][0]<=t:
-			if k==list.size()-1: return [list[k],list[k],0.0]
-			var a: Array = list[k]
-			var b: Array = list[k+1]
-			return [a,b,(t-a[0])/maxf(b[0]-a[0],.0001)]
-	return [list[0],list[0],0.0]
-
-
-static func _mix(a: PackedFloat64Array, b: PackedFloat64Array, w: float) -> PackedFloat64Array:
-	return PackedFloat64Array([a[0]+(b[0]-a[0])*w,a[1]+(b[1]-a[1])*w,a[2]+(b[2]-a[2])*w])

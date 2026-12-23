@@ -1,6 +1,7 @@
 extends Node
 ## A private Jolt space for each occupied Horizon. Only the host simulates it.
 ## Seats stay reserved while the crew move, and all poses stay in module metres.
+const Props = preload("res://scripts/props.gd")
 const Seats=preload("res://scripts/flight/seats.gd")
 const MIN_ALT:=70000.
 const FLOOR:=-1.57
@@ -29,8 +30,8 @@ func _ready():
 	hint.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	hint.offset_left=-450
 	hint.offset_right=450
-	hint.offset_top=82
-	hint.offset_bottom=112
+	hint.offset_top=120
+	hint.offset_bottom=150
 	hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_font_size_override("font_size",19)
 	hint.add_theme_color_override("font_outline_color",Color("071823"))
@@ -79,12 +80,7 @@ func _input(e):
 		get_viewport().set_input_as_handled()
 
 func block(parent:Node,center:Vector3,size:Vector3,angle:=0.):
-	var box:=CollisionShape3D.new()
-	box.shape=BoxShape3D.new()
-	box.shape.size=size
-	box.position=center
-	box.rotation.y=angle
-	parent.add_child(box)
+	Props.collider(parent,size,center).rotation.y=angle
 
 func room(uid:int) -> SubViewport:
 	if rooms.has(uid): return rooms[uid]
@@ -119,7 +115,8 @@ func room(uid:int) -> SubViewport:
 
 @rpc("any_peer","call_remote","reliable")
 func stand(up:bool):
-	if Session.is_host(): change(multiplayer.get_remote_sender_id(),up)
+	var peer:=Session.caller(self)
+	if peer: change(peer,up)
 
 func change(peer:int,up:bool):
 	if not up:
@@ -182,8 +179,8 @@ func positions(data:Dictionary):
 
 @rpc("any_peer","call_remote","unreliable_ordered")
 func steer(wish:Vector3,aim:Vector2):
-	var peer:=multiplayer.get_remote_sender_id()
-	if Session.is_host() and walkers.has(peer) and wish.is_finite() and aim.is_finite():
+	var peer:=Session.caller(self)
+	if walkers.has(peer) and wish.is_finite() and aim.is_finite():
 		controls[peer]=[wish.limit_length(1.),aim,Time.get_ticks_msec()]
 
 func intent() -> Vector3:

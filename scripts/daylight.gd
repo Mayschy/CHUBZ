@@ -2,6 +2,7 @@ extends WorldEnvironment
 ## Applies time of day and quality settings to the sky, lights and environment.
 
 # Zenith, horizon, cloud, sunlight, sun energy, ambient energy, fixtures.
+const Props = preload("res://scripts/props.gd")
 const TIMES = [
 	["456cb1","ffbc9b","ffd5ce","ffb897",1.3,.46,.54],
 	["16519d","c4e4fa","fffdf3","fff4df",1.19,.44,.0],
@@ -88,20 +89,11 @@ func _ready() -> void:
 		add_child(preload("res://scripts/landscape.gd").new())
 	for x in [-1,1]:
 		for z in [-1,1]:
-			var lamp := OmniLight3D.new()
-			lamp.position = Vector3(5*x,7,5*z)*hall_scale if indoor else Vector3(8*x,8,7*z)
-			lamp.omni_range = 23*hall_scale if indoor else 23
-			lamp.light_color = Color("#ceeaff") if x<0 else Color("#ffdfb6")
-			add_child(lamp)
-			fixtures.append(lamp)
+			fixtures.append(Props.lamp(self,Vector3(5*x,7,5*z)*hall_scale if indoor else Vector3(8*x,8,7*z),
+				Color("#ceeaff") if x<0 else Color("#ffdfb6"),23*hall_scale if indoor else 23))
 	if not indoor:
 		for i in range(1,6):
-			var lamp := OmniLight3D.new()
-			lamp.position = Vector3(-8*i,5,-12*i)
-			lamp.light_color = Color("#ffd299")
-			lamp.omni_range = 16
-			add_child(lamp)
-			fixtures.append(lamp)
+			fixtures.append(Props.lamp(self,Vector3(-8*i,5,-12*i),Color("#ffd299"),16))
 	if indoor:
 		probe = ReflectionProbe.new()
 		probe.size = Vector3(31,20,31)*hall_scale

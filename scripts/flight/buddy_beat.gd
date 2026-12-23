@@ -127,11 +127,13 @@ func ask(what:String):
 
 @rpc("any_peer","call_remote","reliable")
 func door(what:String):
-	if Session.is_host(): enter(multiplayer.get_remote_sender_id(),what)
+	var peer:=Session.caller(self)
+	if peer: enter(peer,what)
 
 @rpc("any_peer","call_remote","reliable")
 func hit(index:int,grade:int):
-	if Session.is_host(): count(multiplayer.get_remote_sender_id(),index,clampi(grade,0,2))
+	var peer:=Session.caller(self)
+	if peer: count(peer,index,clampi(grade,0,2))
 
 func enter(peer:int,what:String):
 	var game:=playing(peer)
@@ -163,7 +165,7 @@ func count(peer:int,index:int,grade:int):
 	tell(["hit",game.uid,peer,index,grade,game.score+points+(DOUBLE if together else 0),combo,together])
 
 func tell(event:Array):
-	for peer in told: Session.send(rpc_id.bind(peer,"news",event),32,self)
+	Session.to_peers(self,told,"news",[event],32)
 	news(event)
 
 ## Only pads that are up get news; one that opens mid-song gets the whole game.

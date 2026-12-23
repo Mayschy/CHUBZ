@@ -96,8 +96,12 @@ func raise_hand(peer: int, up: bool) -> bool:
 ## telemetry. Shared flags come from the local portrait.
 func react(t: Telemetry, delta: float) -> void:
 	var main = flight.portrait
+	var turn := Engine.get_process_frames()
 	for peer in faces:
 		var view = faces[peer].view
+		# The small portraits take turns: each is drawn every second frame.
+		turn += 1
+		view.render_target_update_mode = SubViewport.UPDATE_ONCE if turn%2 and faces[peer].frame.is_visible_in_tree() else SubViewport.UPDATE_DISABLED
 		view.stable = main.stable
 		view.landed = main.landed
 		view.separation = main.separation
@@ -125,7 +129,6 @@ func _make(peer: int) -> Dictionary:
 	view.name = "Crew_%d" % peer
 	view.size = Vector2i(PIXELS,PIXELS)
 	view.msaa_3d = Viewport.MSAA_2X
-	view.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	view.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(view)
 	view.suit.clock = randf()*7.0          # blink and bob out of step with the others

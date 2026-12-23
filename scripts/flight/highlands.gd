@@ -1,5 +1,6 @@
 extends Node3D
 ## Planet-anchored distress beacon and volcanic vents, driven by the host clock.
+const Props = preload("res://scripts/props.gd")
 const Kit := preload("res://scripts/fx/fx_kit.gd")
 const World := preload("res://scripts/flight/world.gd")
 var flight: Node
@@ -117,12 +118,9 @@ func _plume(large: bool) -> GPUParticles3D:
 
 ## Glow over the lake, its light, and sparks thrown up by it.
 func _fire() -> void:
-	fire = OmniLight3D.new()
-	fire.light_color = Color("#ff6a1f")
-	fire.omni_range = 1300
+	fire = Props.lamp(vents,Vector3.ZERO,Color("#ff6a1f"),1300)
 	fire.omni_attenuation = .9
 	fire.light_specular = 0
-	vents.add_child(fire)
 	halo = MeshInstance3D.new()
 	halo.mesh = QuadMesh.new()
 	halo.mesh.size = Vector2(2000,1100)

@@ -5,26 +5,7 @@ extends RefCounted
 
 const PILOT := "pilot"
 const PASSENGER := "passenger"
-const POD_ID := "passenger"
-
-
-## [{uid, kind}]: the pilot first, then passengers bottom to top. Uses
-## RocketStack.seat_rows when the part catalogue provides it.
-static func rows(entries: Array) -> Array:
-	var shared: GDScript = RocketStack
-	if shared.has_method("seat_rows"):
-		return shared.call("seat_rows",entries)
-	var pilots := []
-	var pods := []
-	for row in entries:
-		if row.id=="capsule":
-			pilots.append({"uid":int(row.uid),"kind":PILOT})
-		elif row.id==POD_ID:
-			pods.append(row)
-	pods.sort_custom(func(a,b): return a.pos.y<b.pos.y)
-	for row in pods:
-		pilots.append({"uid":int(row.uid),"kind":PASSENGER})
-	return pilots
+const SEAT_PARTS := ["capsule","passenger","lounge","horizon"]
 
 
 ## The body that holds the seat part and the part's index in its stack, or {}.
@@ -61,13 +42,13 @@ static func hatches(bodies: Array) -> Array:
 			continue
 		for i in stack.entries.size():
 			var row: Dictionary = stack.entries[i]
-			if row.id=="capsule" or row.id in [POD_ID,"lounge","horizon"]:
+			if row.id in SEAT_PARTS:
 				found[int(row.uid)] = {"body":body,"index":i}
 				entries.append(row)
 	var result := []
 	if not anonymous.is_empty():
 		result.append(_hatch(-1,PILOT,anonymous))
-	for seat in rows(entries):
+	for seat in RocketStack.seat_rows(entries):
 		var part_uid: int = seat.uid & ~RocketStack.OPPOSITE
 		if found.has(part_uid):
 			result.append(_hatch(seat.uid,seat.kind,found[part_uid]))

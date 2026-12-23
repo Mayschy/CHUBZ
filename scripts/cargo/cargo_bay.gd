@@ -10,6 +10,7 @@ extends Node3D
 ## (cargo_yard.gd) decides want_open and starts transfers; this node only shows.
 
 ## Door swing around the model's Y axis when open (contract: DoorL +105, DoorR -105).
+const Props = preload("res://scripts/props.gd")
 const DOOR_ANGLE := {"DoorL": 1.8326, "DoorR": -1.8326}
 const OPEN_TIME := .8
 const TRANSFER := .5                  # seconds the beam needs to move a crate
@@ -84,24 +85,24 @@ func busy(i: int) -> bool:
 
 ## Free cell nearest to a point, or -1.
 func free_slot(point: Vector3) -> int:
-	var best := -1
-	var gap := INF
-	var list := contents()
-	for i in Cargo.SLOTS:
-		if list[i] == "" and not busy(i) and mouth_global(i).distance_to(point) < gap:
-			gap = mouth_global(i).distance_to(point)
-			best = i
-	return best
+	return _nearest_slot(point, true)
 
 
 ## Loaded cell nearest to a point, or -1.
 func full_slot(point: Vector3) -> int:
+	return _nearest_slot(point, false)
+
+
+func _nearest_slot(point: Vector3, empty: bool) -> int:
 	var best := -1
 	var gap := INF
 	var list := contents()
 	for i in Cargo.SLOTS:
-		if list[i] != "" and not busy(i) and mouth_global(i).distance_to(point) < gap:
-			gap = mouth_global(i).distance_to(point)
+		if (list[i] == "") != empty or busy(i):
+			continue
+		var distance := mouth_global(i).distance_to(point)
+		if distance < gap:
+			gap = distance
 			best = i
 	return best
 
@@ -208,27 +209,13 @@ func _build_beam(i: int) -> Dictionary:
 	var shell := _cone(stretch, .1, .3, 0.0)
 	var core := _cone(stretch, .035, .075, 1.0)
 	# The lens on the back wall glows while the beam runs.
-	var glow := MeshInstance3D.new()
-	var disk := CylinderMesh.new()
-	disk.top_radius = .11
-	disk.bottom_radius = .11
-	disk.height = .012
-	glow.mesh = disk
-	glow.rotation.x = PI / 2
-	glow.position.z = .04
-	var lit := StandardMaterial3D.new()
+	var lit := Props.paint(Color("#9ffff0"))
 	lit.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	lit.albedo_color = Color("#9ffff0")
-	glow.material_override = lit
+	var glow := Props.drum(node, .11, .012, Vector3(0, 0, .04), lit)
+	glow.rotation.x = PI / 2
 	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	node.add_child(glow)
-	var light := OmniLight3D.new()
-	light.light_color = Color("#5ff5dc")
-	light.shadow_enabled = false
-	light.light_energy = 0.0
+	var light := Props.lamp(self, slots[i] + Vector3(0, 0, .1), Color("#5ff5dc"), 5.0, 0.0)
 	light.visible = false              # _drive_beam skips dark beams: start dark
-	add_child(light)
-	light.position = slots[i] + Vector3(0, 0, .1)
 	var motes := GPUParticles3D.new()
 	motes.amount = 22
 	motes.lifetime = 1.1
@@ -270,23 +257,14 @@ func _build_beam(i: int) -> Dictionary:
 
 
 func _cone(parent: Node3D, bottom: float, top: float, core: float) -> ShaderMaterial:
-	var mesh := MeshInstance3D.new()
-	var cone := CylinderMesh.new()
-	cone.bottom_radius = bottom
-	cone.top_radius = top
-	cone.height = 1.0
-	cone.radial_segments = 28
+	var cone := Props.tube(bottom, top, 1.0, 28)
 	cone.rings = 1
 	cone.cap_top = false
 	cone.cap_bottom = false
-	mesh.mesh = cone
-	mesh.position.y = .5
-	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var material := ShaderMaterial.new()
 	material.shader = BEAM_SHADER
 	material.set_shader_parameter("core", core)
-	mesh.material_override = material
-	parent.add_child(mesh)
+	Props.mesh(parent, cone, Vector3(0, .5, 0), material).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return material
 
 

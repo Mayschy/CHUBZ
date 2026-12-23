@@ -16,10 +16,8 @@ var top_stop: bool = false            # held E stopped at the top hatch
 const PLAYER = preload("res://scripts/hall_player.gd")
 const Seats = preload("res://scripts/flight/seats.gd")
 const Jetpack = preload("res://scripts/flight/jetpack.gd")   # v18 jetpack
-const STEEL := Color("#405666")
-const EDGE := Color("#f39230")
-const GRIP := Color("#102533")
-const MINT := Color("#42d3c4")
+const CrewLift = preload("res://scripts/flight/crew_lift.gd")
+const HatchMarker = preload("res://scripts/flight/hatch_marker.gd")
 
 signal disembarking
 signal boarded
@@ -36,10 +34,8 @@ var wait_release := false
 var eva := preload("res://scripts/flight/eva.gd").new()
 var outside: bool = false
 var player: CharacterBody3D
-# The rider is carried manually. AnimatableBody3D would defer Jolt's
-# collision pose to the next step even after force_update_transform().
-var lift: StaticBody3D
-var rig: Node3D
+var lift: StaticBody3D            # the deck of `rig`
+var rig: CrewLift
 var bridge: StaticBody3D
 var label: Label
 var capsule: Vector3 = Vector3.ZERO
@@ -52,7 +48,7 @@ var repack_target: RocketBody
 var hatch_local: Vector3 = Vector3.ZERO
 var remote: bool = false           # outside away from the pad lift
 var frame: Node3D             # level frame under Chubz on remote ground
-var marker: Node3D
+var marker: HatchMarker
 var settle: float = 0.0             # seconds the vehicle has been at rest
 var flash: float = 0.0              # a refused exit attempt, for the badge
 ## Seats. A seat is the layout uid of its capsule (pilot) or passenger pod.
@@ -201,14 +197,18 @@ func near_hatch() -> bool:
 func near_seat() -> Dictionary:
 	if not outside or not player:
 		return {}
+	return _nearest(boardable().filter(_reaches))
+
+
+## A free seat wins over a taken one at the same distance.
+func _nearest(list: Array) -> Dictionary:
 	var best := {}
 	var gap := INF
-	for hatch in boardable():
-		if _reaches(hatch):
-			var d: float = player.global_position.distance_to(hatch.position)
-			if d<gap or (is_equal_approx(d,gap) and taken.has(best.uid) and not taken.has(hatch.uid)):
-				gap = d
-				best = hatch
+	for hatch in list:
+		var d: float = player.global_position.distance_to(hatch.position)
+		if d<gap or (is_equal_approx(d,gap) and taken.has(best.uid) and not taken.has(hatch.uid)):
+			gap = d
+			best = hatch
 	return best
 
 
@@ -223,21 +223,10 @@ func _reaches(hatch: Dictionary) -> bool:
 	return absf(torso.y-spot.y)<.69 and Vector2(torso.x-spot.x,torso.z-spot.z).length() < maxf(1.68,hatch.radius+1.0)
 
 
-## The hatch the marker points at: the one in reach, else the nearest
-## boardable one, else the exit hatch. Also refreshes `capsule`.
-func _target() -> Dictionary:
-	var near := near_seat()
-	if not near.is_empty():
-		capsule = near.position
-		return near
-	var best := {}
-	var gap := INF
-	var list := boardable()
-	for hatch in list:
-		var d: float = player.global_position.distance_to(hatch.position)
-		if d<gap or (is_equal_approx(d,gap) and taken.has(best.uid) and not taken.has(hatch.uid)):
-			gap = d
-			best = hatch
+## The hatch the marker points at: the one in reach (`near`), else the nearest of
+## the boardable `list`, else the exit hatch. Also refreshes `capsule`.
+func _target(list: Array, near: Dictionary) -> Dictionary:
+	var best := near if not near.is_empty() else _nearest(list)
 	if best.is_empty():
 		for hatch in hatches():
 			if hatch.uid==exit_uid:
@@ -346,11 +335,15 @@ func _physics_process(dt: float) -> void:
 		return
 	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED and not mission.open:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	_mark()
+	# Finding the hatches walks every part of every body: once per tick is enough.
+	var list := boardable()
+	var near := _nearest(list.filter(_reaches))
+	if marker and not list.is_empty():
+		marker.point(capsule,rocket.world.up(capsule),player.camera,not near.is_empty())
 	var target_chute := nearby_chute(player.global_position) if not mission.open and not chart.visible and not player.swimming else null
 	var repack_hint := _repack_tick(dt, target_chute, Input.is_physical_key_pressed(KEY_R))
 	if remote:
-		_roam()
+		_roam(list,near)
 		if repack_hint:
 			label.text = repack_hint + "\n" + label.text
 		return
@@ -359,10 +352,8 @@ func _physics_process(dt: float) -> void:
 	var riding := above and absf(here.y-deck_height)<.08 and player.velocity.y<=.01
 	var nearby := absf(here.x)<2.6 and absf(here.z)<2.1
 	var docked := is_equal_approx(deck_height,high)
-	var parked := -1
-	for uid in levels:
-		if is_equal_approx(deck_height,levels[uid]): parked = uid
-	var target := _target()
+	var parked := _parked()
+	var target := _target(list,near)
 	if not shared_lift:
 		_update_levels()
 	var exit_level: float = levels.get(exit_uid,high)
@@ -377,7 +368,7 @@ func _physics_process(dt: float) -> void:
 		motion = 0.
 	if not shared_lift:
 		_drive_deck(motion,dt,docked,parked,riding)
-	var near := near_seat()
+	near = _nearest(list.filter(_reaches))   # the deck may have carried the rider
 	var prompt := _board_prompt(near) if not near.is_empty() else "Reach the %s hatch" % _noun(target)
 	if notice: prompt = notice
 	if nearby:
@@ -390,6 +381,14 @@ func _physics_process(dt: float) -> void:
 		label.text = repack_hint + "\n" + label.text
 	if player.position.y < -2 or player.position.distance_to(capsule)>maxf(56,high+20):
 		place_player()
+
+
+## Hatch the deck stands at, or -1.
+func _parked() -> int:
+	var found := -1
+	for uid in levels:
+		if is_equal_approx(deck_height,levels[uid]): found = uid
+	return found
 
 
 ## Moves the deck one tick: Q/E `motion` (-1..1), docking at the top hatch,
@@ -440,25 +439,7 @@ func lift_wanted() -> bool:
 		return false
 	if outside and not remote:
 		return true
-	return net != null and net.has_method("anyone_outside") and net.anyone_outside()
-
-
-func _show_lift(on: bool) -> void:
-	if not rig or rig.visible==on:
-		return
-	rig.visible = on
-	# v21: the mask too. Layer 0 alone still lets the rocket (layer 1) hit the
-	# hidden bridge: Jolt collides when either side's mask has the other's
-	# layer. The Hopper's wide tanks touched it 3 m up -> on_ground -> _finish()
-	# cut the hop autopilot in co-op (owner's bug, v0.0.20).
-	for body in [lift,bridge]:
-		if is_instance_valid(body):
-			body.collision_layer = 16 if on else 0
-			body.collision_mask = 1 if on else 0
-	for child in rig.get_children():
-		if child is StaticBody3D:
-			child.collision_layer = 16 if on else 0
-			child.collision_mask = 1 if on else 0
+	return net != null and net.anyone_outside()
 
 
 ## Online: FlightNet turns the shared pad lift on (see shared_lift).
@@ -483,11 +464,9 @@ func _shared_lift(dt: float) -> void:
 		deck_height = high
 		lift_target = high
 		build_lift(anchor.body.stack)
-	_show_lift(lift_wanted())
+	rig.show_lift(lift_wanted())
 	var docked := is_equal_approx(deck_height,high)
-	var parked := -1
-	for uid in levels:
-		if is_equal_approx(deck_height,levels[uid]): parked = uid
+	var parked := _parked()
 	if not launched:
 		_update_levels()
 	var mine := 0.0
@@ -548,7 +527,7 @@ func disembark() -> void:
 		player.camera.far = 60000
 	elif shared_lift and rig:
 		# The shared lift stays where the others left it: step onto its deck.
-		_show_lift(true)
+		rig.show_lift(true)
 		add_child(player)
 	else:
 		_update_levels()
@@ -558,7 +537,8 @@ func disembark() -> void:
 	player.platform_floor_layers = 0
 	Jetpack.attach(player)   # v18 jetpack: on the planet only, never in the hangar
 	place_player()
-	_build_marker()
+	marker = HatchMarker.new()
+	add_child(marker)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	label.visible = true
 	if net and left>=0:
@@ -664,79 +644,12 @@ func enter_seat(uid: int, kind: String) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
-func block(parent: Node3D, size: Vector3, pos: Vector3, tint: Color, solid := false) -> void:
-	SetDressing.box(parent,size,pos,tint)
-	if solid:
-		var shape := CollisionShape3D.new()
-		shape.shape = BoxShape3D.new()
-		shape.shape.size = size
-		shape.position = pos
-		parent.add_child(shape)
-
-
 func build_lift(stack: RocketStack) -> void:
-	rig = Node3D.new()
+	rig = CrewLift.new()
 	add_child(rig)
-	# Choose the least obstructed side for asymmetric boosters.
-	var gap := INF
-	for k in 24:
-		var axis := Vector3.BACK.rotated(Vector3.UP,k*TAU/24)
-		var clearance := .78
-		for i in stack.parts.size():
-			var offset := stack.positions[i]-Vector3(hatch_local.x,0,hatch_local.z)
-			var radius := stack.parts[i].radius
-			if absf(offset.dot(axis.cross(Vector3.UP))) < radius+.74:
-				clearance = maxf(clearance,offset.dot(axis)+radius+.035)
-		if clearance < gap-.0001:
-			gap = clearance
-			rig.rotation.y = k*TAU/24 - PI/2
-	rig.position = Vector3(capsule.x,0,capsule.z)+rig.basis.x*(gap+1.25)
-	# On rockets with wide booster clusters, bridge the remaining distance
-	# at hatch height rather than moving the lift through the boosters.
-	if gap>1.17:
-		bridge = StaticBody3D.new()
-		bridge.collision_layer = 16
-		bridge.position = Vector3(-1.25-(gap-.78)*.5,levels.get(exit_uid,high),0)
-		rig.add_child(bridge)
-		block(bridge,Vector3(gap-.78,.075,.86),Vector3.DOWN*.038,STEEL,true)
-		for side in [-1,1]:
-			block(bridge,Vector3(gap-.78,.035,.038),Vector3(0,0,.42*side),EDGE)
-	var mast := StaticBody3D.new()
-	mast.collision_layer = 16
-	rig.add_child(mast)
-	var length := top()+2.55
-	block(mast,Vector3(.68,.16,1.56),Vector3(1.58,.08,0),GRIP,true)
-	for side in [-1,1]:
-		block(mast,Vector3(.19,length,.17),Vector3(1.53,length*.5,side*.56),STEEL,true)
-		block(mast,Vector3(.05,length,.07),Vector3(1.414,length*.5,side*.56),MINT)
-		for j in 4:
-			block(mast,Vector3(.23,.045,.206),Vector3(1.53,.22+j*.1,side*.56),EDGE)
-	block(mast,Vector3(.48,.22,1.46),Vector3(1.53,length,0),EDGE,true)
-	for i in range(1,ceili(length)):
-		block(mast,Vector3(.1,.085,1.08),Vector3(1.53,i,0),STEEL,true)
-	lift = StaticBody3D.new()
-	lift.collision_layer = 16
-	lift.position.y = deck_height
-	rig.add_child(lift)
-	block(lift,Vector3(2.5,.14,1.48),Vector3(0,-.07,0),STEEL,true)
-	for j in 12:
-		block(lift,Vector3(.055,.007,1.32),Vector3(-1.1+.2*j,0,0),GRIP)
-	for side in [-1,1]:
-		block(lift,Vector3(2.5,.055,.05),Vector3(0,-.026,side*.725),EDGE)
-		for x in [-1.12,-.23,1.15]:
-			block(lift,Vector3(.045,.5,.045),Vector3(x,.25,side*.7),STEEL)
-		block(lift,Vector3(1.1,.048,.05),Vector3(-.68,.5,side*.7),EDGE,true)
-		block(lift,Vector3(.28,.29,.26),Vector3(1.25,.04,side*.56),GRIP)
-	block(lift,Vector3(.12,.91,1.27),Vector3(1.2,.455,0),STEEL,true)
-	block(lift,Vector3(.045,.5,.92),Vector3(1.12,.54,0),GRIP)
-	var sign := Label3D.new()
-	sign.text = "CREW LIFT\nQ  DOWN    E  UP"
-	sign.rotation.y = -PI/2
-	sign.position = Vector3(1.087,.54,0)
-	sign.pixel_size = .00135
-	sign.font_size = 64
-	sign.modulate = Color("#99ffe6")
-	lift.add_child(sign)
+	rig.build(stack,hatch_local,capsule,deck_height,levels.get(exit_uid,high),top())
+	lift = rig.deck
+	bridge = rig.bridge
 
 
 # --- remote ground -------------------------------------------------------------
@@ -794,13 +707,12 @@ func _place_frame() -> void:
 	frame.global_transform = Transform3D(Basis(side,up,side.cross(up)),foot)
 
 
-func _roam() -> void:
-	var target := _target()
-	if boardable().is_empty():
+func _roam(list: Array, near: Dictionary) -> void:
+	var target := _target(list,near)
+	if list.is_empty():
 		marker.visible = false
 		label.text = "The rocket is gone. %s watched it from outside.\nWASD   Walk     Esc   Menu" % Session.nick
 		return
-	var near := near_seat()
 	var prompt := _board_prompt(near) if not near.is_empty() else _noun(target).left(1).to_upper()+_noun(target).substr(1)+" hatch"
 	var away := player.global_position.distance_to(capsule)
 	if near.is_empty():
@@ -815,69 +727,3 @@ func _roam() -> void:
 	if away>ROAM or sunk:
 		place_player()
 		label.text = "%s found the way back to the rocket.\n" % Session.nick + label.text
-
-
-func _build_marker() -> void:
-	marker = Node3D.new()
-	marker.top_level = true
-	add_child(marker)
-	var ring := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = .27
-	torus.outer_radius = .33
-	torus.rings = 32
-	torus.ring_segments = 6
-	ring.mesh = torus
-	ring.rotation.x = PI/2
-	var glow := StandardMaterial3D.new()
-	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	glow.no_depth_test = true
-	glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glow.albedo_color = MINT
-	glow.render_priority = 2
-	ring.material_override = glow
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	marker.add_child(ring)
-	var key := Label3D.new()
-	key.text = "F"
-	key.font_size = 96
-	key.pixel_size = .0032
-	key.outline_size = 18
-	key.no_depth_test = true
-	key.render_priority = 3
-	key.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	marker.add_child(key)
-	var caption := Label3D.new()
-	caption.font_size = 52
-	caption.pixel_size = .0026
-	caption.outline_size = 14
-	caption.no_depth_test = true
-	caption.render_priority = 3
-	caption.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	caption.position.y = -.5
-	marker.add_child(caption)
-
-
-## The hatch ring: green and pulsing when F will board, pale with a distance
-## when Chubz still has to get there. Drawn through the hull.
-func _mark() -> void:
-	if not marker or boardable().is_empty():
-		return
-	var eye: Vector3 = player.camera.global_position
-	var ring: MeshInstance3D = marker.get_child(0)
-	var key: Label3D = marker.get_child(1)
-	var caption: Label3D = marker.get_child(2)
-	var ready := near_hatch()
-	var distance: float = eye.distance_to(capsule)
-	var scale_by := clampf(distance*.16,.55,7.0)
-	var pulse := 1.0+(.12*sin(Time.get_ticks_msec()*.008) if ready else 0.0)
-	var up: Vector3 = rocket.world.up(capsule)
-	var toward: Vector3 = (eye-capsule).normalized()
-	if absf(toward.dot(up))>.98: up = player.camera.global_basis.y
-	marker.global_transform = Transform3D(Basis.looking_at(-toward,up).scaled(Vector3.ONE*scale_by*pulse),capsule)
-	var tint := SetDressing.HATCH_OPEN if ready else Color(MINT,.8)
-	ring.material_override.albedo_color = tint
-	key.modulate = tint
-	key.text = "F" if ready else ""
-	caption.modulate = tint
-	caption.text = "BOARD" if ready else "HATCH  %.0f m" % distance

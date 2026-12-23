@@ -86,30 +86,39 @@ func finish_turn() -> void:
 		hall.carried.set_meta("turn",fposmod(hall.carried.get_meta("turn")+1.,4.))
 		grip_yaw += PI/2
 		hall.carried.rotation.y += PI/2
-	var model: Node3D = hall.carried.get_child(0)
-	model.rotation = Vector3(PI if hall.carried.get_meta("flipped") else 0.,0,0)
-	model.position = Vector3.ZERO
+	animate(hall.carried,0,false,false)
+
+
+## The toss of a part at t = 0..1: spin in the air, regrip, land in the hands.
+static func animate(part: Node3D, t: float, flip: bool, caught: bool) -> void:
+	var model: Node3D = part.get_child(0)
+	var pitch := PI if part.get_meta("flipped", false) else 0.0
+	if t <= 0:
+		model.rotation = Vector3(pitch, 0, 0)
+		model.position = Vector3.ZERO
+		return
+	if caught:
+		model.rotation = Vector3(pitch, 0, 0)
+	else:
+		var spin := smoothstep(.16, .76, t)
+		model.rotation = Vector3(pitch + PI * spin if flip else pitch, 0. if flip else PI * .5 * spin, 0.)
+	model.position = Vector3(0, .76 * 4 * t * (1. - t) - .15 * sin(PI * minf(1., t / .22)), 0)
 
 
 func toss_step(dt: float) -> void:
 	hall.toss = minf(hall.toss+dt,hall.TOSS_TIME)
 	var t := hall.toss/hall.TOSS_TIME
-	var model: Node3D = hall.carried.get_child(0)
-	if not hall.caught:
-		var spin := smoothstep(.16,.76,t)
-		var pitch := PI if hall.carried.get_meta("flipped") else 0.
-		model.rotation = Vector3(pitch+PI*spin if toss_flip else pitch,0. if toss_flip else PI*.5*spin,0.)
-		if t>=.76:
-			finish_turn()
-			# Recast from the player's side after rotation, avoiding crossed arms.
-			var aim := hall.carried.global_position
-			aim.y += grip_centre.y
-			hall.contacts = surface_contacts(hall.carried,aim)
-			grip_centre = (hall.contacts[0]+hall.contacts[1])*.5
-	model.position.y = .76*4*t*(1.-t)-.15*sin(PI*minf(1.,t/.22))
+	if not hall.caught and t>=.76:
+		finish_turn()
+		# Recast from the player's side after rotation, avoiding crossed arms.
+		var aim := hall.carried.global_position
+		aim.y += grip_centre.y
+		hall.contacts = surface_contacts(hall.carried,aim)
+		grip_centre = (hall.contacts[0]+hall.contacts[1])*.5
+	animate(hall.carried,t,toss_flip,hall.caught)
 	if t>=1.:
 		hall.toss = 0.
-		model.position = Vector3.ZERO
+		animate(hall.carried,0,false,false)
 		if pending_turn:
 			var flip := pending_turn==2
 			pending_turn = 0
@@ -141,7 +150,7 @@ func end_carry() -> void:
 	hall.ghost.visible = false
 	body.gravity_scale = 1.0
 	body.collision_mask = hall.FLOOR_LAYER | hall.ATTACHED_LAYER | hall.FREE_LAYER | hall.RAIL_LAYER | hall.GANTRY_LAYER | 8
-	if hall.net and hall.net.held(body):
+	if hall.net and hall.net.carry.held(body):
 		return
 	var hit := hall.assembly.best_snap(body)
 	if not hit.is_empty():

@@ -3,6 +3,7 @@ extends RefCounted
 ## (or spray) cloud at the impact, sparks and embers, and smoke trails behind
 ## the flying pieces. Visual only: no physics, signals or counted nodes.
 
+const Props = preload("res://scripts/props.gd")
 const Kit = preload("res://scripts/fx/water_kit.gd")
 
 
@@ -158,13 +159,7 @@ static func impact(host: Node3D, point: Vector3, up: Vector3, fire: float, speed
 
 
 static func _flash(root: Node3D, fire: float, hit: float) -> void:
-	var lamp := OmniLight3D.new()
-	root.add_child(lamp)
-	lamp.position = Vector3.UP*1.5
-	lamp.light_color = Color("#ffb566")
-	lamp.light_energy = 10+8*fire
-	lamp.omni_range = 18+14*fire
-	lamp.shadow_enabled = false
+	var lamp := Props.lamp(root,Vector3.UP*1.5,Color("#ffb566"),18+14*fire,10+8*fire)
 	var fade := root.create_tween()
 	fade.tween_property(lamp,"light_energy",2.0+2*fire,.25)
 	fade.tween_property(lamp,"light_energy",0.0,.9)

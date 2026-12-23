@@ -39,7 +39,7 @@ func build():
 		var model: Node3D = workshop.CATALOG[ids[i]].model.instantiate()
 		viewport.add_child(model)
 		model.rotation_degrees = Vector3(26,-34,-10)
-		if ids[i]=="aurora": model.rotation_degrees = Vector3(-42,-34,-10)
+		if ids[i] in ["aurora","shield","titan_shield"]: model.rotation_degrees = Vector3(-42,-34,-10)
 		if showcase:
 			model.rotation_degrees = Vector3(-32 if ids[i]=="quad" else 19,-53 if ids[i]=="lounge" else -22,-9)
 		var bounds := AABB()

@@ -188,8 +188,8 @@ func hall_checks() -> void:
 	player.look_x = -.35
 	player.head.rotation.x = player.look_x
 	await ticks(3)
-	var f: Dictionary = yard._find_focus(player)
-	check(f.get("action") == "take" and f.get("crate") != null, "Aiming at a crate offers pick up (%s)" % yard._describe(f).replace("\n", " / "))
+	var f: Dictionary = yard.aim.find_focus(player)
+	check(f.get("action") == "take" and f.get("crate") != null, "Aiming at a crate offers pick up (%s)" % yard.aim.describe(f).replace("\n", " / "))
 	var large_id := large.net_id
 	yard.request("take", [large_id])
 	await ticks(2)
@@ -214,8 +214,8 @@ func hall_checks() -> void:
 	check(door != null and absf(door.basis.get_euler().y) > 1.5, "Doors swing ~105 degrees")
 	stand_at(player, bay, 0)
 	await ticks(2)
-	f = yard._find_focus(player)
-	check(f.get("action") == "load", "Carrying near the open bay offers loading (%s)" % yard._describe(f).replace("\n", " / "))
+	f = yard.aim.find_focus(player)
+	check(f.get("action") == "load", "Carrying near the open bay offers loading (%s)" % yard.aim.describe(f).replace("\n", " / "))
 	if f.get("action") == "load":
 		yard.focus = f
 		yard.act(false)
@@ -228,8 +228,8 @@ func hall_checks() -> void:
 	check(not bay.busy(f.slot) and bay.shown[f.slot] != null and bay.shown[f.slot][1].position.distance_to(bay.slots[f.slot]) < .05, "Crate floats in its cell")
 	check(player.carry_slow == 1.0 and player.cargo_hands.is_empty(), "Hands free again")
 	# Empty hands: the beam hands it back.
-	f = yard._find_focus(player)
-	check(f.get("action") == "unload", "Empty hands at the bay offer taking a crate (%s)" % yard._describe(f))
+	f = yard.aim.find_focus(player)
+	check(f.get("action") == "unload", "Empty hands at the bay offer taking a crate (%s)" % yard.aim.describe(f))
 	yard.request("unload", [bay.uid(), f.get("slot", 0)])
 	await ticks(2)
 	var back: CargoCrate = yard.carried_by(1)
@@ -253,7 +253,7 @@ func hall_checks() -> void:
 	# Put down, away from the stack.
 	player.global_position += Vector3(-4.0, 0, 0)
 	await ticks(2)
-	var at: Transform3D = yard._free_spot(player, small)
+	var at: Transform3D = yard.aim.free_spot(player, small)
 	yard.request("drop", [yard._pack(at), Vector3.ZERO, false])
 	await ticks(90)
 	check(small.carrier == 0 and absf(small.global_position.y - small.half()) < .12, "Put down: the crate rests on the floor (%.2f)" % small.global_position.y)
@@ -495,7 +495,7 @@ func planet_checks() -> void:
 	var crate: CargoCrate = yard.carried_by(1)
 	check(crate != null and crate.kind == "L", "Unload L on the planet (reach %.2f)" % bay.reach(yard.torso(player)))
 	if crate == null: return
-	var at: Transform3D = yard._free_spot(player, crate)
+	var at: Transform3D = yard.aim.free_spot(player, crate)
 	yard.request("drop", [yard._pack(at), Vector3.ZERO, false])
 	await ticks(200)
 	var agl: float = f.ground.agl(crate.global_position)

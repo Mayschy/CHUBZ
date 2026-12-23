@@ -12,6 +12,7 @@ const HOOK_MAX := 43.0
 const SLING := 3.0                # hook point above the capsule centre
 const CRANE_SPEED := 3.0
 const TOSS_TIME := .48
+const Props = preload("res://scripts/props.gd")
 const REACH := 8.0
 const SNAP := 3.2                 # world metres
 const DETACH_TIME := .6
@@ -167,12 +168,7 @@ func _ready() -> void:
 
 
 func solid(body: StaticBody3D,center: Vector3,size: Vector3) -> void:
-	var shape := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = size
-	shape.shape = box
-	shape.position = center
-	body.add_child(shape)
+	Props.collider(body,size,center)
 
 
 func build_collisions() -> void:
@@ -257,13 +253,8 @@ func build_lights() -> void:
 
 
 func build_dressing() -> void:
-	var pallet := StandardMaterial3D.new()
-	pallet.albedo_color = Color("#a77b4c")
-	pallet.roughness = .85
-	var frame := StandardMaterial3D.new()
-	frame.albedo_color = Color("#2c3c46")
-	frame.metallic = .5
-	frame.roughness = .45
+	var pallet := Props.paint(Color("#a77b4c"),.85)
+	var frame := Props.paint(Color("#2c3c46"),.45,.5)
 	var supports := StaticBody3D.new()
 	supports.collision_layer = FLOOR_LAYER
 	add_child(supports)
@@ -285,17 +276,11 @@ func build_dressing() -> void:
 				for k in 3:
 					runners.append(Transform3D(Basis.from_scale(Vector3(.18,.22,size.z)),
 						Vector3(x - size.x / 2 + .2 + k * (size.x - .4) / 2,.12,ROW_Z[r])))
-			var sign := Label3D.new()
-			var id: String = ROWS[r][i]
-			sign.text = Workshop.CATALOG[id].title
-			sign.font_size = 96
-			sign.pixel_size = .005
+			var part: RocketPart = Workshop.CATALOG[ROWS[r][i]]
+			var sign := Props.tag(self,part.title,Vector3(slot_x(i,0.5,r),(part.height*K + 1.8) if r < 2 else 4.2,ROW_Z[r]),
+				96,.005,14,BaseMaterial3D.BILLBOARD_FIXED_Y)
 			sign.visibility_range_end = 19
 			sign.visibility_range_end_margin = 3
-			sign.outline_size = 14
-			sign.position = Vector3(slot_x(i,0.5,r),(Workshop.CATALOG[id].height * K + 1.8) if r < 2 else 4.2,ROW_Z[r])
-			sign.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-			add_child(sign)
 	for batch in [[planks,pallet],[runners,frame]]:
 		var list: Array = batch[0]
 		var multi := MultiMesh.new()
@@ -328,14 +313,8 @@ func slot_position(row: int,i: int,copy: int) -> Vector3:
 
 
 func legend(parent: Node3D, at: Vector3, caption: String, size: float, color := SetDressing.SIGN_TEXT) -> Label3D:
-	var text := Label3D.new()
-	text.position = at
-	text.text = caption
+	var text := Props.tag(parent,caption,at,72,size/72,0)
 	text.modulate = color
-	text.font_size = 72
-	text.pixel_size = size/72
-	text.outline_size = 0
-	parent.add_child(text)
 	return text
 
 

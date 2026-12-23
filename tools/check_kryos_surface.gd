@@ -39,7 +39,7 @@ func run():
 		await physics_frame
 		if i%60==0: print("Rise ",p.global_position-start," climbing ",p.climbing," ",reached)
 		var hatch = f.boarding.near_seat()
-		if f.cargo._door_bay(f.cargo.torso(p)): reached["cargo"]=true
+		if f.cargo.aim.door_bay(f.cargo.torso(p)): reached["cargo"]=true
 		if hatch.is_empty(): continue
 		reached[hatch.kind]=true
 		if reached.size()==3:

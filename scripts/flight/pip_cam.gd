@@ -3,6 +3,7 @@ extends SubViewport
 
 const Telemetry = preload("res://scripts/flight/telemetry.gd")
 
+const Props = preload("res://scripts/props.gd")
 const Kit = preload("res://scripts/social/kit.gd")
 const Chubz = preload("res://scripts/chubz/chubz.gd")
 var space_time: float = 0.0
@@ -48,13 +49,7 @@ func _ready() -> void:
 	# Warm key over the camera, cool rim behind the seat, soft glow on the set.
 	for row in [[Vector3(-1.0,1.85,1.7),"ffe4cc",.55,5.],[Vector3(1.0,1.75,-.35),"58dbff",.85,3.],
 			[Vector3(-.35,2.15,-.35),"ffd2a0",.40,2.6],[Vector3(.75,.55,-.2),"ffb27a",.30,2.]]:
-		var lamp := OmniLight3D.new()
-		lamp.position = row[0]
-		lamp.light_color = Color(row[1])
-		lamp.light_energy = row[2]
-		lamp.omni_range = row[3]
-		lamp.light_specular = .4
-		room.add_child(lamp)
+		Props.lamp(room,row[0],Color(row[1]),row[3],row[2]).light_specular = .4
 	var camera := Camera3D.new()
 	camera.position = Vector3(0,1.20,2.62)
 	camera.fov = 38

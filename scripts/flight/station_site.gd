@@ -17,6 +17,7 @@ const MAST_HEIGHT := 16.0
 const SIGN := Vector3(18.0, 0, 47.0)
 const HUT := Vector3(-24.0, 0, 50.0)
 const BEAM_HEIGHT := 700.0
+const Props = preload("res://scripts/props.gd")
 const ASPHALT := Color("#3b3d40")
 const PAINT := Color("#ecebe3")
 const YELLOW := Color("#f2c230")
@@ -60,32 +61,11 @@ func build(info: Dictionary) -> void:
 # ---------------------------------------------------------------- helpers
 
 
-func _mat(color: Color, rough := .6, metal := 0.0) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = rough
-	m.metallic = metal
-	return m
-
-
-func _glow(color: Color, energy := 2.0) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.emission_enabled = true
-	m.emission = color
-	m.emission_energy_multiplier = energy
-	return m
-
-
 func _mesh(mesh: Mesh, at: Vector3, mat: Material, far := 4000.0, parent: Node3D = null) -> MeshInstance3D:
-	var node := MeshInstance3D.new()
-	node.mesh = mesh
-	node.position = at
-	node.material_override = mat
+	var node := Props.mesh(parent if parent else self, mesh, at, mat)
 	if far > 0.0:
 		node.visibility_range_end = far
 		node.visibility_range_end_margin = far * .1
-	(parent if parent else self).add_child(node)
 	return node
 
 
@@ -94,16 +74,12 @@ func _box(size: Vector3, at: Vector3, mat: Material, collide := false, far := 40
 	mesh.size = size
 	var node := _mesh(mesh, at, mat, far)
 	if collide:
-		_collider(BoxShape3D.new(), at, Basis(), size)
+		Props.collider(solid, size, at)
 	return node
 
 
 func _cylinder(radius: float, height: float, at: Vector3, mat: Material, collide := false, top := -1.0, far := 4000.0) -> MeshInstance3D:
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = radius if top < 0.0 else top
-	mesh.bottom_radius = radius
-	mesh.height = height
-	mesh.radial_segments = 20
+	var mesh := Props.tube(radius, radius if top < 0.0 else top, height, 20)
 	var node := _mesh(mesh, at, mat, far)
 	if collide:
 		var shape := CylinderShape3D.new()
@@ -113,9 +89,7 @@ func _cylinder(radius: float, height: float, at: Vector3, mat: Material, collide
 	return node
 
 
-func _collider(shape: Shape3D, at: Vector3, basis: Basis, size := Vector3.ZERO) -> void:
-	if shape is BoxShape3D:
-		shape.size = size
+func _collider(shape: Shape3D, at: Vector3, basis: Basis) -> void:
 	var holder := CollisionShape3D.new()
 	holder.shape = shape
 	holder.transform = Transform3D(basis, at)
@@ -123,19 +97,13 @@ func _collider(shape: Shape3D, at: Vector3, basis: Basis, size := Vector3.ZERO) 
 
 
 func _text(text: String, at: Vector3, px: float, color: Color, yaw := 0.0, flat := false) -> Label3D:
-	var label := Label3D.new()
-	label.text = text
+	var label := Props.tag(self, text, at, 128, px, 0)
 	label.font = SetDressing.font("bold")
-	label.font_size = 128
-	label.pixel_size = px
 	label.modulate = color
-	label.outline_size = 0
-	label.position = at
 	label.rotation = Vector3(-PI / 2 if flat else 0.0, yaw, 0)
 	label.double_sided = false
 	label.shaded = true
 	label.visibility_range_end = 3000.0
-	add_child(label)
 	return label
 
 
@@ -160,7 +128,7 @@ static func grain() -> NoiseTexture2D:
 
 func _pad() -> void:
 	var half: float = Stations.PAD
-	var tar := _mat(ASPHALT, .93)
+	var tar := Props.paint(ASPHALT, .93)
 	tar.albedo_texture = grain()
 	tar.uv1_triplanar = true
 	tar.uv1_scale = Vector3.ONE * .35
@@ -169,12 +137,12 @@ func _pad() -> void:
 	# 1 cm above the collision surface, its skirt hides below the ground.
 	_box(Vector3(half * 2, .3, half * 2), Vector3(0, -.14, 0), tar, false, 0.0)
 	# Concrete apron strip around the asphalt.
-	var kerb := _mat(Color("#8d8a82"), .9)
+	var kerb := Props.paint(Color("#8d8a82"), .9)
 	for side in [-1, 1]:
 		_box(Vector3(half * 2 + 3, .28, 1.5), Vector3(0, -.13, side * (half + .75)), kerb, false, 0.0)
 		_box(Vector3(1.5, .28, half * 2), Vector3(side * (half + .75), -.13, 0), kerb, false, 0.0)
-	var paint := _mat(PAINT, .7)
-	var yellow := _mat(YELLOW, .65)
+	var paint := Props.paint(PAINT, .7)
+	var yellow := Props.paint(YELLOW, .65)
 	var line := .022
 	# Edge line and corner chevrons.
 	for side in [-1, 1]:
@@ -208,16 +176,13 @@ func _pad() -> void:
 
 func _lights() -> void:
 	var half: float = Stations.PAD
-	lamps = _glow(Color("#ffcf6a"), 3.0)
-	var green := _glow(Color("#5dff9a"), 3.0)
-	var post := _mat(Color("#2a3138"), .5, .4)
+	lamps = Props.lit(Props.paint(Color("#ffcf6a")), Color("#ffcf6a"), 3.0)
+	var green := Props.lit(Props.paint(Color("#5dff9a")), Color("#5dff9a"), 3.0)
+	var post := Props.paint(Color("#2a3138"), .5, .4)
 	var cap := SphereMesh.new()
 	cap.radius = .22
 	cap.height = .44
-	var stem := CylinderMesh.new()
-	stem.top_radius = .07
-	stem.bottom_radius = .1
-	stem.height = .5
+	var stem := Props.tube(.1, .07, .5)
 	for k in 9:
 		var t := -half + k * half / 4.0
 		for spot in [Vector3(t, 0, -half - .1), Vector3(t, 0, half + .1), Vector3(-half - .1, 0, t), Vector3(half + .1, 0, t)]:
@@ -226,13 +191,8 @@ func _lights() -> void:
 			var corner: bool = absf(spot.x) > half - .5 and absf(spot.z) > half - .5
 			_mesh(cap, spot + Vector3.UP * .55, green if corner else lamps, 8000.0)
 	for at in [Vector3(-38, 7, -6), Vector3(20, 7, 44)]:
-		var lamp := OmniLight3D.new()
-		lamp.position = at
-		lamp.omni_range = 28
-		lamp.light_color = Color("#ffd9a0")
-		lamp.light_energy = 0.0
+		var lamp := Props.lamp(self, at, Color("#ffd9a0"), 28, 0.0)
 		lamp.visible = false
-		add_child(lamp)
 		night_lights.append(lamp)
 
 
@@ -240,10 +200,10 @@ func _lights() -> void:
 
 
 func _fuel() -> void:
-	var white := _mat(WHITE, .45, .15)
-	var orange := _mat(ORANGE, .5, .1)
-	var steel := _mat(STEEL, .4, .55)
-	var dark := _mat(Color("#1d262d"), .5, .2)
+	var white := Props.paint(WHITE, .45, .15)
+	var orange := Props.paint(ORANGE, .5, .1)
+	var steel := Props.paint(STEEL, .4, .55)
+	var dark := Props.paint(Color("#1d262d"), .5, .2)
 	# Tank on two saddles, axis along z.
 	var tank := _cylinder(1.4, 8.0, TANK + Vector3(0, 2.15, 0), white, false)
 	tank.rotation.x = PI / 2
@@ -267,13 +227,13 @@ func _fuel() -> void:
 	pipe.rotation.z = PI / 2
 	_box(Vector3(.3, .35, .3), TANK + Vector3(1.45, .3, 0), steel)
 	# Pump stand: base, body, screen, nozzle holster, hose coil, roof.
-	_box(Vector3(2.0, .15, 1.6), PUMP + Vector3(0, .075, 0), _mat(Color("#9a968d"), .85), true)
+	_box(Vector3(2.0, .15, 1.6), PUMP + Vector3(0, .075, 0), Props.paint(Color("#9a968d"), .85), true)
 	_box(Vector3(.7, 1.5, 1.0), PUMP + Vector3(0, .9, 0), orange, true)
 	_box(Vector3(.72, .3, 1.02), PUMP + Vector3(0, 1.55, 0), white)
 	_box(Vector3(.05, .42, .62), PUMP + Vector3(.36, 1.12, 0), dark)
 	screen = _text("FREE\nFUEL", PUMP + Vector3(.39, 1.12, 0), .0032, Color("#7dffcf"), PI / 2)
 	screen.shaded = false
-	pump_lamp = _glow(TEAL, 2.5)
+	pump_lamp = Props.lit(Props.paint(TEAL), TEAL, 2.5)
 	var bulb := SphereMesh.new()
 	bulb.radius = .09
 	bulb.height = .18
@@ -296,10 +256,10 @@ func _fuel() -> void:
 
 
 func _mast() -> void:
-	var red := _mat(Color("#d8432f"), .5)
-	var white := _mat(WHITE, .5)
-	var steel := _mat(STEEL, .4, .6)
-	_box(Vector3(2.0, .3, 2.0), MAST + Vector3(0, .15, 0), _mat(Color("#8d8a82"), .9), true)
+	var red := Props.paint(Color("#d8432f"), .5)
+	var white := Props.paint(WHITE, .5)
+	var steel := Props.paint(STEEL, .4, .6)
+	_box(Vector3(2.0, .3, 2.0), MAST + Vector3(0, .15, 0), Props.paint(Color("#8d8a82"), .9), true)
 	var count := 8
 	var piece := MAST_HEIGHT / count
 	for k in count:
@@ -313,7 +273,7 @@ func _mast() -> void:
 		guy.rotation.z = side * .62
 	# Strobe: a lamp, a halo with a fixed screen size and a light column above
 	# the mast that cuts through fog, so the station can be found from the air.
-	strobe = _glow(RED, 6.0)
+	strobe = Props.lit(Props.paint(RED), RED, 6.0)
 	var lamp := SphereMesh.new()
 	lamp.radius = .45
 	lamp.height = .9
@@ -385,9 +345,9 @@ static func _fade() -> GradientTexture2D:
 
 
 func _sign() -> void:
-	var steel := _mat(STEEL, .4, .5)
-	var board := _mat(Color("#123c4a"), .55)
-	var trim := _mat(ORANGE, .5)
+	var steel := Props.paint(STEEL, .4, .5)
+	var board := Props.paint(Color("#123c4a"), .55)
+	var trim := Props.paint(ORANGE, .5)
 	for x in [-3.6, 3.6]:
 		_box(Vector3(.22, 4.2, .22), SIGN + Vector3(x, 2.1, 0), steel, true)
 	_box(Vector3(8.2, 2.3, .2), SIGN + Vector3(0, 3.3, 0), board, true)
@@ -403,9 +363,9 @@ func _sign() -> void:
 
 
 func _hut() -> void:
-	var wall := _mat(Color("#c9b58f"), .85)
-	var roof := _mat(Color("#7a3b2c"), .7)
-	var glass := _glow(Color("#ffd99a"), .6)
+	var wall := Props.paint(Color("#c9b58f"), .85)
+	var roof := Props.paint(Color("#7a3b2c"), .7)
+	var glass := Props.lit(Props.paint(Color("#ffd99a")), Color("#ffd99a"), .6)
 	_box(Vector3(6.0, 3.0, 4.0), HUT + Vector3(0, 1.5, 0), wall, true)
 	var top := _box(Vector3(6.6, .25, 2.5), HUT + Vector3(0, 3.4, -1.0), roof)
 	top.rotation.x = .45
@@ -413,13 +373,13 @@ func _hut() -> void:
 	back.rotation.x = -.45
 	_box(Vector3(1.2, .8, .05), HUT + Vector3(-1.4, 1.8, -2.01), glass)
 	_box(Vector3(1.2, .8, .05), HUT + Vector3(1.4, 1.8, -2.01), glass)
-	_box(Vector3(.9, 2.0, .05), HUT + Vector3(0, 1.0, -2.01), _mat(Color("#2f4a57"), .6))
+	_box(Vector3(.9, 2.0, .05), HUT + Vector3(0, 1.0, -2.01), Props.paint(Color("#2f4a57"), .6))
 	_text(String(station.id).to_upper()+"\nOFFICE", HUT + Vector3(0, 2.6, -2.04), .0026, Color("#20303a"), PI)
 	# A kettle-shaped chimney, because of course.
-	_cylinder(.35, .6, HUT + Vector3(2.0, 3.9, .6), _mat(Color("#b8c2c8"), .3, .7))
+	_cylinder(.35, .6, HUT + Vector3(2.0, 3.9, .6), Props.paint(Color("#b8c2c8"), .3, .7))
 	# Windsock.
-	_cylinder(.06, 6.0, HUT + Vector3(-5.0, 3.0, 0), _mat(STEEL, .4, .5), true)
-	var sock := _cylinder(.35, 1.8, HUT + Vector3(-4.1, 5.7, 0), _mat(ORANGE, .6), false, .15)
+	_cylinder(.06, 6.0, HUT + Vector3(-5.0, 3.0, 0), Props.paint(STEEL, .4, .5), true)
+	var sock := _cylinder(.35, 1.8, HUT + Vector3(-4.1, 5.7, 0), Props.paint(ORANGE, .6), false, .15)
 	sock.rotation.z = PI / 2 - .25
 
 

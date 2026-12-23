@@ -6,7 +6,7 @@ signal lighting(enabled: bool)
 ## Shop cards and atlas slots share this order. Append new parts and rerun tools/build_order_sheet.gd.
 const SHOP_ORDER := ["capsule","chute","shield","lamp","adapter",
 	"tank","wide","engine","heavy","ring","wide_ring","brace","ejector","fin","wing","ladder","leg","passenger","cargo","booster","fairing",
-	"collar","lounge","taper","titan","quad","titan_ring","aurora","horizon","shoulder","battery","solar","drogue","sunbook"]
+	"collar","lounge","taper","titan","quad","titan_ring","aurora","horizon","shoulder","battery","solar","drogue","sunbook","titan_shield"]
 const CATALOG = {
 	"battery":preload("res://data/parts/battery.tres"),
 	"sunbook":preload("res://data/parts/sunbook.tres"),
@@ -21,6 +21,7 @@ const CATALOG = {
 	"collar":preload("res://data/parts/collar.tres"),
 	"lounge":preload("res://data/parts/lounge.tres"),
 	"titan_ring":preload("res://data/parts/titan_ring.tres"),
+	"titan_shield":preload("res://data/parts/titan_shield.tres"),
 	"booster":preload("res://data/parts/booster.tres"),
 	"fairing":preload("res://data/parts/fairing.tres"),
 	"ladder":preload("res://data/parts/ladder.tres"),

@@ -75,13 +75,8 @@ func track(bodies: Array, player: Node3D = null) -> void:
 		var height := agl(at)
 		if height>PREPARE:
 			continue
-		var best := -1
-		var best_offset := INF
-		for i in patches.size():
-			var offset := _offset(patches[i],at)
-			if offset<best_offset:
-				best_offset = offset
-				best = i
+		var best := _nearest(at)
+		var best_offset := _offset(patches[best],at) if best>=0 else INF
 		if best<0 or best_offset>COVER:
 			# Prefer the worker; build here only if the body is about to need it.
 			if task<0:

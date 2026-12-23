@@ -30,19 +30,3 @@ func hand_point(index: int) -> Vector3:
 	if toss_caught:
 		point.y += body.get_child(0).position.y
 	return palm.lerp(point, smoothstep(.76, 1., toss_t))
-
-
-## Same arc as hall_grip.toss_step: spin in the air, regrip, land in the hands.
-static func animate(part: Node3D, t: float, flip: bool, caught: bool) -> void:
-	var model: Node3D = part.get_child(0)
-	var pitch := PI if part.get_meta("flipped", false) else 0.0
-	if t <= 0:
-		model.rotation = Vector3(pitch, 0, 0)
-		model.position = Vector3.ZERO
-		return
-	if caught:
-		model.rotation = Vector3(pitch, 0, 0)
-	else:
-		var spin := smoothstep(.16, .76, t)
-		model.rotation = Vector3(pitch + PI * spin if flip else pitch, 0. if flip else PI * .5 * spin, 0.)
-	model.position = Vector3(0, .76 * 4 * t * (1. - t) - .15 * sin(PI * minf(1., t / .22)), 0)

@@ -108,16 +108,12 @@ func step(body: RocketBody, state: PhysicsDirectBodyState3D) -> void:
 	var density := RocketForces.air(altitude)
 	var q := .5 * density * velocity.length_squared()
 	var chute := -1
-	var shield := -1
-	var capsule := -1
 	canopies = 0
 	for i in stack.parts.size():
 		match stack.parts[i].id:
 			&"chute":
 				chute = i
 				canopies += 1
-			&"shield": shield = i
-			&"capsule": capsule = i
 	if chute >= 0 or packs:
 		if chute >= 0: outlet = stack.positions[chute] + Vector3.UP * stack.parts[chute].height * .5
 		_recover(state, density, q, body.on_ground)
@@ -126,7 +122,7 @@ func step(body: RocketBody, state: PhysicsDirectBodyState3D) -> void:
 		inflation = 0
 		chute_state = "Packed"
 	wake = -(state.transform.basis.inverse() * velocity.normalized())
-	_heat_step(stack, velocity.length(), density, shield, capsule, state.step)
+	_heat_step(stack, velocity.length(), density, state.step)
 
 
 func _recover(state: PhysicsDirectBodyState3D, density: float, q: float, grounded: bool) -> void:
@@ -196,6 +192,11 @@ func _material(id: StringName) -> Dictionary:
 			properties.limit = 1650.0
 			properties.ablator = 1.0
 			properties.cooling = .075
+		&"titan_shield":
+			properties.limit = 1650.0
+			properties.ablator = 1.0
+			properties.cooling = .06
+			properties.wear = .6      # thicker bricks
 		&"capsule", &"passenger":
 			properties.limit = 480.0
 			properties.cooling = .09
@@ -208,38 +209,38 @@ func _material(id: StringName) -> Dictionary:
 	return properties
 
 
-func _heat_step(stack: RocketStack, speed: float, density: float, shield: int, capsule: int, dt: float) -> void:
+func _heat_step(stack: RocketStack, speed: float, density: float, dt: float) -> void:
 	heat = 20
 	heat_load = 0
 	warning = ""
-	has_shield = shield >= 0
+	has_shield = false
 	shield_left = 0
 	# Game-scale convective heat flux. No lift or orbital heating model.
 	flux = 350 * sqrt(density / RocketForces.SEA_LEVEL_DENSITY) * pow(speed * .001, 3)
-	var cover := 0.0
-	if has_shield:
-		var entry: Dictionary = stack.entries[shield]
+	var incidence := smoothstep(.45, .96, wake.y)
+	var cover := PackedFloat32Array()
+	cover.resize(stack.parts.size())
+	for i in stack.parts.size():
+		if not stack.parts[i].ablative(): continue
+		var entry: Dictionary = stack.entries[i]
 		if not entry.has("thermal"):
-			entry.thermal = _material(&"shield")
-		var incidence := smoothstep(.45, .96, wake.y)
-		var spent := maxf(flux - 12, 0) * incidence * dt / 12800
+			entry.thermal = _material(entry.id)
+		var spent: float = maxf(flux - 12, 0) * incidence * dt / 12800 * entry.thermal.get("wear", 1.0)
 		entry.thermal.ablator = maxf(entry.thermal.ablator - spent, 0)
-		shield_left = entry.thermal.ablator
-		if capsule >= 0 and shield_left > 0:
-			var gap: Vector3 = stack.positions[capsule] - stack.positions[shield]
-			var spacing := (stack.parts[capsule].height + stack.parts[shield].height) * .5
-			if gap.distance_to(Vector3.UP * spacing) < .01:
-				cover = incidence
+		shield_left = minf(shield_left, entry.thermal.ablator) if has_shield else entry.thermal.ablator
+		has_shield = true
+		if entry.thermal.ablator > 0:
+			_shelter(stack, i, incidence, cover)
 	for i in stack.parts.size():
 		var entry: Dictionary = stack.entries[i]
 		if not entry.has("thermal"):
 			entry.thermal = _material(stack.parts[i].id)
 		var material: Dictionary = entry.thermal
 		var area := .65 + .35 * absf(wake.y)
-		if i == capsule:
-			area *= 1 - cover * .94
-		elif i == shield and shield_left > 0:
-			area *= 1 - cover * .55
+		if stack.parts[i].ablative():
+			area *= 1 - cover[i] * .55
+		elif cover[i] > 0:
+			area *= 1 - cover[i] * .94
 		elif stack.parts[i].id == &"chute":
 			area *= 1 - .75 * maxf(wake.y, 0)
 		var loss: float = material.cooling * (material.temperature - 20)
@@ -257,6 +258,21 @@ func _heat_step(stack: RocketStack, speed: float, density: float, shield: int, c
 		warning = "OVERHEATING"
 	if has_shield and shield_left <= 0:
 		warning += "  ABLATOR DEPLETED"
+
+
+## What stands in the wind shadow of shield k. H-1 covers the capsule on its seat,
+## the big H-3 everything stacked above it that is no wider than itself.
+func _shelter(stack: RocketStack, k: int, incidence: float, cover: PackedFloat32Array) -> void:
+	var big := stack.parts[k].radius > 1.0
+	for i in stack.parts.size():
+		var gap: Vector3 = stack.positions[i] - stack.positions[k]
+		var spacing := (stack.parts[i].height + stack.parts[k].height) * .5
+		var behind := gap.distance_to(Vector3.UP * spacing) < .01 and stack.parts[i].id == &"capsule"
+		if big:
+			behind = i != k and gap.y > spacing - .01 and Vector2(gap.x, gap.z).length() + stack.parts[i].radius <= stack.parts[k].radius + .02
+		if behind:
+			cover[i] = maxf(cover[i], incidence)
+			cover[k] = maxf(cover[k], incidence)
 
 
 func _process(delta: float) -> void:
@@ -323,7 +339,7 @@ func _update_heat(body: RocketBody) -> void:
 		var material: Dictionary = entry.thermal
 		var glow := smoothstep(150, 820, material.temperature)
 		var charred: float = material.damage
-		if entry.id == "shield":
+		if entry.id in ["shield", "titan_shield"]:
 			charred = 1 - material.ablator
 		if not effects.has(entry.uid) or not is_instance_valid(effects[entry.uid][0]):
 			if glow + charred <= 0:

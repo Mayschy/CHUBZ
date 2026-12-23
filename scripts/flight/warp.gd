@@ -71,11 +71,6 @@ func host() -> bool:
 	return not Session.is_client()
 
 
-## Real seconds (votes and notes do not run faster under warp).
-func _now() -> float:
-	return Time.get_ticks_msec() / 1000.0
-
-
 # ---------------------------------------------------------------- input
 
 
@@ -113,7 +108,7 @@ func ask(kind: String) -> void:
 
 ## Host: a guest's request (Session.scene_call).
 func warp_ask(kind: String) -> void:
-	var peer := multiplayer.get_remote_sender_id() if Session.is_host() else 0
+	var peer := Session.caller(self)
 	if peer != 0 and Session.players.has(peer):
 		_ask(peer, kind)
 
@@ -197,7 +192,7 @@ func _outside() -> bool:
 	if flight.cabin and not flight.cabin.poses.is_empty(): return true
 	if flight.eva_busy() or flight.boarding.outside:
 		return true
-	return flight.net != null and flight.net.has_method("anyone_outside") and flight.net.anyone_outside()
+	return flight.net != null and flight.net.anyone_outside()
 
 
 ## Why the warp may not go up now, or "".
@@ -308,7 +303,7 @@ func receive_state(data: Array) -> void:
 		factor = n
 		engine(n)
 		# The copy of the rocket follows the host's clock: start it again.
-		if flight.net and flight.net.has_method("resync_clock"):
+		if flight.net:
 			flight.net.resync_clock()
 	if int(data[1]) > 0:
 		var votes := {}

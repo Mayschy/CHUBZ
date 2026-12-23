@@ -1,5 +1,6 @@
 extends Node3D
 ## Static wreckage follows the flight origin. Only the salvage is a cargo body.
+const Props = preload("res://scripts/props.gd")
 const Kit := preload("res://scripts/fx/fx_kit.gd")
 const World := preload("res://scripts/flight/world.gd")
 const DIR := Terrain.CRATER_DIR
@@ -83,11 +84,6 @@ func _build() -> void:
 	var puff := QuadMesh.new()
 	puff.size = Vector2.ONE*3.4
 	puff.material = Kit.sprite(Kit.smoke(),false,true,false,.6)
-	var embers := OmniLight3D.new()
-	embers.position = Vector3(-1,1.5,-.5)
-	embers.light_color = Color("#ff863a")
-	embers.light_energy = 4
-	embers.omni_range = 10
-	add_child(embers)
+	Props.lamp(self,Vector3(-1,1.5,-.5),Color("#ff863a"),10,4)
 	smoke.draw_pass_1 = puff
 	add_child(smoke)

@@ -15,6 +15,7 @@ extends Node3D
 ## send "I hold E" (Session.to_host -> station_hold); the host answers with
 ## Session.station_state (10 Hz) and Session.station_event (completion).
 
+const Props = preload("res://scripts/props.gd")
 const World := preload("res://scripts/flight/world.gd")
 const FILL_SECONDS := 7.0
 const PUMP_REACH := 2.4          # metres from the pump front to a planet Chubz
@@ -76,16 +77,12 @@ func _ready() -> void:
 		var center := PackedFloat64Array([dir.x * r, dir.y * r, dir.z * r])
 		sites.append({"station": info, "center": center, "basis": World.tangent(center), "node": site})
 	_place()
-	var hose_mat := StandardMaterial3D.new()
-	hose_mat.albedo_color = Color("#1d262d")
-	hose_mat.roughness = .5
+	var hose_mat := Props.paint(Color("#1d262d"), .5)
 	hose_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	hose = MeshInstance3D.new()
-	hose.mesh = hose_mesh
-	hose.material_override = hose_mat
+	hose = Props.mesh(self, hose_mesh, Vector3.ZERO, hose_mat)
 	hose.top_level = true
+	hose.visible = false
 	hose.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(hose)
 	_build_ui()
 
 
@@ -120,11 +117,6 @@ func site_at(p: Vector3, reach := Stations.FLAT) -> int:
 func distance_to(i: int, p: Vector3) -> float:
 	var q := flight.world.planet(p)
 	return Stations.distance(sites[i].station, Vector3(q[0], q[1], q[2]))
-
-
-## Pump stand of station i in scene coordinates (front face, ground level).
-func pump_front(i: int) -> Vector3:
-	return sites[i].node.to_global(StationSite.PUMP + Vector3(1.0, 0, 0))
 
 
 ## Station whose pump `body` (a Chubz) can reach, or -1.
@@ -205,7 +197,7 @@ func _local_hold(delta: float) -> void:
 
 ## Host: a guest holds (or let go of) E at a pump.
 func station_hold(on: bool) -> void:
-	var peer := multiplayer.get_remote_sender_id() if Session.is_host() else 0
+	var peer := Session.caller(self)
 	if peer == 0:
 		return
 	if on:
@@ -344,7 +336,7 @@ func _process(delta: float) -> void:
 
 ## A sagging hose from the pump to the rocket base while fuel flows.
 func _hose() -> void:
-	hose_mesh.clear_surfaces()
+	if hose.visible: hose_mesh.clear_surfaces()
 	if not pumping or pump_site < 0 or pump_site >= sites.size() or not is_instance_valid(target):
 		hose.visible = false
 		return

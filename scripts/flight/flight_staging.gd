@@ -8,9 +8,22 @@ const CONTACT_DELAY := .45
 signal separated(cuts: Array, bodies: Array, old: RocketBody)
 
 var flight: FlightSession
+var _listed: String
+var _listed_rocket: RocketBody
+var _listed_stage := -1
 
 
+## Actions still ahead, for the HUD. The rows never change in flight, only the
+## stage counter and, after a separation, the rocket.
 func remaining() -> String:
+	if _listed_rocket!=flight.rocket or _listed_stage!=flight.stage:
+		_listed_rocket = flight.rocket
+		_listed_stage = flight.stage
+		_listed = _pending()
+	return _listed
+
+
+func _pending() -> String:
 	var pending := []
 	for row in flight.rocket.stack.entries:
 		var action := Workshop.part(row).action()

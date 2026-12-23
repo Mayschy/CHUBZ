@@ -2,6 +2,7 @@ class_name SetDressing
 extends RefCounted
 ## Shares environment setup, scene props and UI styles across the game.
 
+const Props = preload("res://scripts/props.gd")
 const WARNING := Color("#ffc574")
 const READY := Color("#81ead8")
 const BLOCKED := Color("#ff8a70")
@@ -13,12 +14,6 @@ const HOLD_RING := Color("#4df0df")
 const SIGN_TEXT := Color("#94ffdf")
 const HATCH_OPEN := Color("#5dff9a")
 const PANEL_FILL := Color("#091c27e9")
-const PRIMARY := Color("#167e77")
-const PRIMARY_ACTIVE := Color("#289993")
-const BUTTON_COLORS := {
-	"normal": Color("#203d49"), "hover": Color("#296069"),
-	"pressed": Color("#147a77"), "disabled": Color("#172933")
-}
 
 ## UI theme hub (v0.0.15): painted-metal plates, sunken displays, lamps and
 ## bevelled buttons. Textures come from assets/ui (assets/ui/make_ui.py).
@@ -32,10 +27,10 @@ const LAMP_BLUE := Color("#7fd8ff")
 const TEXT := Color("#e8f3f0")
 const ENGRAVE := Color("#a7cfcc")
 const SHADOW := Color("#06121699")
-const DIM := Color("#7c9396")
 static var _textures := {}
 static var _fonts := {}
 static var _theme: Theme
+static var _paints := {}   # box() colours; never edited after creation
 
 
 static func texture(id: String) -> Texture2D:
@@ -240,17 +235,9 @@ static func sky(parent: Node3D, indoor: bool, hall_scale := 1.0, hall_model := "
 
 
 static func box(parent: Node3D, dimensions: Vector3, origin: Vector3, color: Color) -> void:
-	var mesh := BoxMesh.new()
-	mesh.size = dimensions
-	var panel := MeshInstance3D.new()
-	panel.mesh = mesh
-	panel.position = origin
-	var paint := StandardMaterial3D.new()
-	paint.albedo_color = color
-	paint.roughness = 0.44
-	paint.metallic = 0.21
-	panel.material_override = paint
-	parent.add_child(panel)
+	if not _paints.has(color):
+		_paints[color] = Props.paint(color,.44,.21)
+	Props.box(parent,dimensions,origin,_paints[color])
 
 
 static func ground(parent: Node3D, width: float, color: Color) -> void:
@@ -259,11 +246,7 @@ static func ground(parent: Node3D, width: float, color: Color) -> void:
 	box(parent, size, origin, color)
 	var body := StaticBody3D.new()
 	body.position = origin
-	var shape := BoxShape3D.new()
-	shape.size = size
-	var collider := CollisionShape3D.new()
-	collider.shape = shape
-	body.add_child(collider)
+	Props.collider(body,size)
 	parent.add_child(body)
 
 

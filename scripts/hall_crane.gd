@@ -1,6 +1,7 @@
 extends Node
 ## Builds the hoist and advances the crane and mobile stair controls.
 
+const Props = preload("res://scripts/props.gd")
 const BEAM_Y := 46.0
 const DECK_SPEED := 1.6
 
@@ -17,35 +18,17 @@ func build_hoist() -> void:
 	station.position = hall.PANEL
 	readout = hall.legend(station,Vector3(0,1.326,.328),"",.059)
 	for i in 2:
-		var button := MeshInstance3D.new()
-		var cap := CylinderMesh.new()
-		cap.top_radius = .091
-		cap.bottom_radius = .102
-		cap.height = .076
-		button.mesh = cap
-		button.position = Vector3((i*2-1)*.201,1.076,.41)
+		var tint := Color("#008577") if i else Color("#bc3923")
+		var button := Props.mesh(station,Props.tube(.102,.091,.076),Vector3((i*2-1)*.201,1.076,.41),Props.lit(Props.paint(tint),tint,.38))
 		button.rotation.x = PI/2
-		var paint := StandardMaterial3D.new()
-		paint.albedo_color = Color("#008577") if i else Color("#bc3923")
-		paint.emission_enabled = true
-		paint.emission = paint.albedo_color
-		paint.emission_energy_multiplier = .38
-		button.material_override = paint
-		station.add_child(button)
 		hall.switches.append(button)
 		var key := hall.legend(button,Vector3(0,.039,0),"E  +" if i else "Q  -",.058,Color.WHITE)
 		key.rotation.x = -PI/2
 
 
 func build_crane() -> void:
-	var yellow := StandardMaterial3D.new()
-	yellow.albedo_color = Color("#ffad38")
-	yellow.metallic = .3
-	yellow.roughness = .45
-	var steel := StandardMaterial3D.new()
-	steel.albedo_color = Color("#2a3640")
-	steel.metallic = .7
-	steel.roughness = .35
+	var yellow := Props.paint(Color("#ffad38"),.45,.3)
+	var steel := Props.paint(Color("#2a3640"),.35,.7)
 	# hook block (kinematic, the rocket hangs from it)
 	hall.hook.sync_to_physics = true
 	hall.hook.collision_layer = 0
@@ -55,87 +38,30 @@ func build_crane() -> void:
 	tiny.radius = .1
 	dot.shape = tiny
 	hall.hook.add_child(dot)
-	var block := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(1.4,1.1,.7)
-	block.mesh = bm
-	block.position.y = 1.0
-	block.material_override = yellow
-	hall.hook.add_child(block)
-	var alloy := StandardMaterial3D.new()
-	alloy.albedo_color = Color("#a6bac2")
-	alloy.metallic = .72
+	Props.box(hall.hook,Vector3(1.4,1.1,.7),Vector3(0,1,0),yellow)
+	var alloy := Props.paint(Color("#a6bac2"),1.0,.72)
 	for paint in [yellow,steel,alloy]:
 		hall.site.finish_surface(paint)
 		paint.uv1_world_triplanar = false
 		paint.uv1_scale = Vector3.ONE*.65
 	for side in [-1,1]:
 		for i in 5:
-			var band := MeshInstance3D.new()
-			band.mesh = BoxMesh.new()
-			band.mesh.size = Vector3(.126,.38,.014)
-			band.position = Vector3((i-2)*.253,.69,side*.356)
-			band.rotation.z = -.48
-			band.material_override = steel
-			hall.hook.add_child(band)
+			Props.box(hall.hook,Vector3(.126,.38,.014),Vector3((i-2)*.253,.69,side*.356),steel).rotation.z = -.48
 		for radius in [.34,.19,.085]:
-			var hub := MeshInstance3D.new()
-			hub.mesh = CylinderMesh.new()
-			hub.mesh.top_radius = radius
-			hub.mesh.bottom_radius = radius
-			hub.mesh.height = .98-radius*.4
-			hub.rotation.x = PI/2
-			hub.position.y = 1.4
-			hub.material_override = yellow if radius==.19 else alloy
-			hall.hook.add_child(hub)
-	var sheave := MeshInstance3D.new()
-	var sm := CylinderMesh.new()
-	sm.top_radius = .45
-	sm.bottom_radius = .45
-	sm.height = .8
-	sheave.mesh = sm
-	sheave.rotation.x = PI / 2
-	sheave.position.y = 1.4
-	sheave.material_override = steel
-	hall.hook.add_child(sheave)
-	var shank := MeshInstance3D.new()
-	var shm := CylinderMesh.new()
-	shm.top_radius = .1
-	shm.bottom_radius = .1
-	shm.height = .5
-	shank.mesh = shm
-	shank.position.y = .25
-	shank.material_override = steel
-	hall.hook.add_child(shank)
-	var curl := MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	tm.inner_radius = .14
-	tm.outer_radius = .3
-	curl.mesh = tm
-	curl.rotation.x = PI / 2
-	curl.position.y = -.1
-	curl.material_override = steel
-	hall.hook.add_child(curl)
+			Props.drum(hall.hook,radius,.98-radius*.4,Vector3(0,1.4,0),yellow if radius==.19 else alloy).rotation.x = PI/2
+	Props.drum(hall.hook,.45,.8,Vector3(0,1.4,0),steel).rotation.x = PI/2   # sheave
+	Props.drum(hall.hook,.1,.5,Vector3(0,.25,0),steel)                      # shank
+	var curl := TorusMesh.new()
+	curl.inner_radius = .14
+	curl.outer_radius = .3
+	Props.mesh(hall.hook,curl,Vector3(0,-.1,0),steel).rotation.x = PI/2
 	hall.hook.position = Vector3(0,hall.hook_y,0)
 	hall.add_child(hall.hook)
-	for mesh in [cable] as Array[MeshInstance3D]:
-		var cm := CylinderMesh.new()
-		cm.top_radius = .05
-		cm.bottom_radius = .05
-		cm.height = 1.0
-		mesh.mesh = cm
-		mesh.material_override = steel
-		hall.add_child(mesh)
+	cable.mesh = Props.tube(.05,.05,1.0)
+	cable.material_override = steel
+	hall.add_child(cable)
 	for i in 2:
-		var line := MeshInstance3D.new()
-		var lm := CylinderMesh.new()
-		lm.top_radius = .035
-		lm.bottom_radius = .035
-		lm.height = 1.0
-		line.mesh = lm
-		line.material_override = steel
-		hall.add_child(line)
-		slings.append(line)
+		slings.append(Props.drum(hall,.035,1.0,Vector3.ZERO,steel))
 	build_hoist()
 	# the hanging rocket body
 	hall.rocket.collision_layer = hall.ATTACHED_LAYER
