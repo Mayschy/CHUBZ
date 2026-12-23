@@ -186,12 +186,12 @@ func carry_step(dt: float) -> void:
 	if not hall.snap_hit.is_empty():
 		hall.assembly.show_ghost(String(hall.carried.get_meta("id")),hall.snap_hit)
 
-# ---------------------------------------------------------------- stair (gantry)
+# ---------------------------------------------------------------- scissor lift (gantry)
 
 
 func begin_tow(hit := Vector3.INF) -> void:
 	if hall.crane.on_gantry():
-		notice_requested.emit("Step off the stair to pull it",SetDressing.WARNING)
+		notice_requested.emit("Step off the lift to pull it",SetDressing.WARNING)
 		return
 	hall.towing = true
 	var grip: Vector3 = hall.gantry.to_local(hit) if hit.is_finite() else Vector3.ZERO
@@ -204,15 +204,24 @@ func end_tow() -> void:
 
 
 func tow_step() -> void:
-	if not hall.towing:
+	hall.player.tow_slow = 1.0
+	if not hall.towing or hall.net and Session.is_client():
 		return
-	if hall.player.global_position.distance_to(hall.gantry.global_position) > 20.0:
+	if hall.player.global_position.distance_to(hall.gantry.global_position) > 16.0:
 		end_tow()
 		return
-	var goal: Transform3D = hall.player.global_transform * tow_offset
+	pull(hall.player,tow_offset)
+
+
+## `body` drags the lift along; with the deck up both go slowly.
+func pull(body: CharacterBody3D,offset: Transform3D) -> void:
+	var goal: Transform3D = body.global_transform * offset
+	var top: float = hall.gantry.tow_speed()
+	body.tow_slow = minf(1.0,top / body.WALK)
+	hall.gantry.towed = .3
 	var delta := goal.origin - hall.gantry.global_position
 	delta.y = 0.0
-	hall.gantry.linear_velocity = Vector3(delta.x * 7.0,hall.gantry.linear_velocity.y,delta.z * 7.0).limit_length(9.0)
+	hall.gantry.linear_velocity = Vector3(delta.x * 7.0,hall.gantry.linear_velocity.y,delta.z * 7.0).limit_length(top)
 	var yaw := wrapf(goal.basis.get_euler().y - hall.gantry.rotation.y,-PI,PI)
-	hall.gantry.angular_velocity = Vector3(0,yaw * 5.0,0)
+	hall.gantry.angular_velocity = Vector3(0,clampf(yaw * 5.0,-top * .45,top * .45),0)
 	hall.gantry.sleeping = false

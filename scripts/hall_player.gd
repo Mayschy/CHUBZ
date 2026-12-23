@@ -44,6 +44,7 @@ var puppet: bool = false
 var jetpack: Node3D = null
 # v18 cargo: a carried crate slows the walk and holds both gloves (scripts/cargo/cargo_yard.gd).
 var carry_slow: float = 1.0
+var tow_slow: float = 1.0         # v0.0.38: pulling the scissor lift with its deck up
 var cargo_hands: Array = []
 var holding_rail := false
 
@@ -281,7 +282,7 @@ func _move(delta: float, level: Basis) -> void:
 		if jump: velocity = level.transposed()*global_basis.z*3.0+Vector3.UP*JUMP*unit
 	var run := active and Input.is_physical_key_pressed(KEY_SHIFT) or remote and forced_run
 	# v0.0.21: on the planet (half speed scale) Shift runs twice as fast as before.
-	var wish := (transform.basis * Vector3(d.x,0,d.y)) * ((RUN*(1.0 if hall_mode else 2.0)) if run else WALK) * carry_slow   # v18 cargo
+	var wish := (transform.basis * Vector3(d.x,0,d.y)) * ((RUN*(1.0 if hall_mode else 2.0)) if run else WALK) * carry_slow * tow_slow   # v18 cargo
 	var flat := Vector2(velocity.x,velocity.z)
 	var goal := Vector2(wish.x,wish.z)
 	if swimming:
@@ -310,7 +311,7 @@ func _move(delta: float, level: Basis) -> void:
 
 
 func respawn() -> void:
-	position = Vector3(0,.2,17)
+	position = Vector3(0,.2,24)
 	velocity = Vector3.ZERO
 	rotation = Vector3.ZERO
 	look_x = 0.0

@@ -3,6 +3,7 @@ extends RefCounted
 ## SI units, absolute planet position for radial and interpolated rotation for pose.
 
 var electric:RefCounted
+var nitrogen := -1.0      # R-4 blocks, 0..1; -1 without any
 var velocity: Vector3
 var speed: float
 var radial: Vector3

@@ -47,6 +47,7 @@ class Site:
         self.group = "Base"
         self.stack = [np.eye(4)]
         self.data = {"boxes": [], "drums": [], "lamps": [], "spin": [], "smoke": []}
+        self.soft = False                                        # soft shapes can be walked through
         self.rng = np.random.default_rng(7)
 
     # ---- frames
@@ -84,7 +85,7 @@ class Site:
             c, rough, metal = np.asarray(color, float), .5, .05
         g = self.groups.setdefault(self.group, {"pivot": np.zeros(3), "sets": {}})
         s = g["sets"].setdefault(glow or "Paint", [])
-        s.append((V, N, np.asarray(F, int), c, np.tile([rough, metal], (len(V), 1))))
+        s.append((V, N, np.asarray(F, int), c, np.tile([rough, metal], (len(V), 1)), self.soft))
 
     def solid(self, at, size, yaw=0):
         m = self.stack[-1]
@@ -175,8 +176,8 @@ class Site:
         self.add(V, N, F, c, glow, local)
         s = self.groups[self.group]["sets"][glow or "Paint"]
         for i in range(n, len(s)):
-            v, nn, f, col, _ = s[i]
-            s[i] = (v, nn, f, col, np.tile(rm, (len(v), 1)))
+            v, nn, f, col, _, soft = s[i]
+            s[i] = (v, nn, f, col, np.tile(rm, (len(v), 1)), soft)
 
     def lathe(self, at, profile, color, seg=28, glow=None, yaw=0, pitch=0, roll=0, sharp=30, arc=360, squash=1.0, bands=None):
         """Turned shape: profile [(radius, y), ...] from bottom to top. Creases over `sharp` degrees stay hard."""
@@ -234,10 +235,10 @@ class Site:
         rot = mat((0, 0, 0), yaw, pitch, roll)[:3, :3]
         base = self.stack[-2][:3, :3]/np.cbrt(abs(np.linalg.det(self.stack[-2][:3, :3])))
         for i in range(count.get(glow or "Paint", 0), len(s)):
-            v, n, f, c, u = s[i]
+            v, n, f, c, u, soft = s[i]
             local = (v-self.stack[-1][:3, 3])@np.linalg.inv(self.stack[-1][:3, :3]).T
             n = local@inv.T@rot.T@base.T
-            s[i] = (v, n/np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9), f, c, u)
+            s[i] = (v, n/np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9), f, c, u, soft)
         self.stack.pop()
 
     def tube(self, pts, r, color, n=8, glow=None):
@@ -376,11 +377,53 @@ class Site:
             if out[q] < .14: out[q] = .62                        # buried in another shape: only tints what sticks out
         return out[back.ravel()]
 
+    def close_gaps(self):
+        """Half-metre boxes around everything at walking height that has no collider yet."""
+        q, n = .5, 256
+        top = np.zeros((n, n))
+        for g in self.groups.values():
+            for sets in g["sets"].values():
+                for V, _, F, _, _, soft in sets:
+                    if soft or V[:, 1].max() < .35: continue
+                    P = V[F]
+                    lo, hi = P.min(1), P.max(1)
+                    for a, b in zip(lo, hi):
+                        if a[1] > .8 or b[1] < .35 or max(b[0]-a[0], b[2]-a[2]) > 7: continue
+                        i0, i1, k0, k1 = (int(v//q)+n//2 for v in (a[0]+.12, b[0]-.12, a[2]+.12, b[2]-.12))
+                        i1, k1 = max(i0, i1), max(k0, k1)
+                        if i0 < 0 or k0 < 0 or i1 >= n or k1 >= n: continue
+                        top[i0:i1+1, k0:k1+1] = np.maximum(top[i0:i1+1, k0:k1+1], min(3., b[1]))
+        X, Z = np.meshgrid((np.arange(n)-n//2+.5)*q, (np.arange(n)-n//2+.5)*q, indexing="ij")
+        for (x, y, z), (w, h, l), yaw in self.data["boxes"]:
+            if y-h/2 > 1 or y+h/2 < .3: continue
+            a = math.radians(yaw); u = (X-x)*math.cos(a)-(Z-z)*math.sin(a); v = (X-x)*math.sin(a)+(Z-z)*math.cos(a)
+            top[(abs(u) < w/2+.35) & (abs(v) < l/2+.35)] = 0
+        for (x, y, z), r, h in self.data["drums"]:
+            if y-h/2 < 1: top[np.hypot(X-x, Z-z) < r+.35] = 0
+        for a, b, w, _ in self.data.get("ramps", []):
+            v = np.array((b[0]-a[0], b[2]-a[2])); L = np.linalg.norm(v); v = v/L
+            u = (X-a[0])*v[0]+(Z-a[2])*v[1]; c = (X-a[0])*v[1]-(Z-a[2])*v[0]
+            top[(u > -.6) & (u < L+.4) & (abs(c) < w/2+.3)] = 0
+        top = np.ceil(top*2)/2
+        count = 0
+        for i in range(n):
+            for k in range(n):
+                h = top[i, k]
+                if not h: continue
+                k1 = k
+                while k1+1 < n and top[i, k1+1] == h: k1 += 1
+                i1 = i
+                while i1+1 < n and (top[i1+1, k:k1+1] == h).all(): i1 += 1
+                top[i:i1+1, k:k1+1] = 0
+                self.data["boxes"].append([[round((i+i1+1)*q/2-n*q/2, 2), h/2, round((k+k1+1)*q/2-n*q/2, 2)], [(i1-i+1)*q-.1, h, (k1-k+1)*q-.1], 0])
+                count += 1
+        print("  %d colliders added" % count)
+
     def save(self, ground=True):
         polys, points = [], []
         for g in self.groups.values():
             for key, sets in g["sets"].items():
-                for V, N, F, C, U in sets:
+                for V, N, F, C, U, _ in sets:
                     if V[:, 1].max() < .06: continue          # road paint throws no shade
                     polys.extend((F+len(points)).tolist())
                     points.extend(V.tolist())

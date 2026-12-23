@@ -3,6 +3,8 @@ extends Resource
 ## Describes one part and the sockets available for its current orientation.
 
 const RAIL_COUNT := 24
+## Parts that hang on a side rail instead of joining the stack.
+const RADIAL := ["solar","sunbook","drogue","lamp","fin","wing","brace","ejector","ladder","leg","big_leg","rcs"]
 
 @export var id: StringName
 @export var title: String
@@ -26,6 +28,15 @@ func action() -> String:
 	if id in ["ring","wide_ring","titan_ring","ejector"]:
 		return "Split"
 	return ""
+
+
+## Folding landing gear, for a layout row or a part id.
+static func leg(kind: StringName) -> bool:
+	return kind==&"leg" or kind==&"big_leg"
+
+
+func is_leg() -> bool:
+	return leg(id)
 
 
 func ablative() -> bool:
@@ -56,7 +67,7 @@ static func align(fixed: Dictionary, moving: Dictionary, desired: Vector3) -> Ve
 
 func sockets(entry: Dictionary) -> Array:
 	var result := []
-	var radial := id in ["solar","sunbook","drogue","lamp","fin","wing","brace","ejector","ladder","leg"]
+	var radial := id in RADIAL
 	if not radial:
 		# Plain cylindrical couplings are reversible. The adapter swaps diameters.
 		var reversed: bool = entry.get("flipped",false) and id in ["titan","taper","collar","wide","tank","adapter","shield","titan_shield","ring","wide_ring","titan_ring","capsule","passenger","lounge","horizon","shoulder","battery","cargo"]
@@ -70,13 +81,16 @@ func sockets(entry: Dictionary) -> Array:
 				["base","bell"] if kind == "release" else ["base"]))
 	if solid or id in ["titan","wide","tank","capsule","passenger","lounge","horizon","shoulder","battery","cargo"]:
 		var fittings := ["rung","utility"] if id in ["capsule","passenger","lounge","horizon","shoulder","battery"] else ["foot","clamp","rung","utility"]
+		# The K-9 saddle needs a straight wall at least 2.1 m across.
+		if radius>1.0 and id!="shoulder": fittings.append("saddle")
 		for n in RAIL_COUNT:
 			result.append(port(entry,str(n),Vector3.RIGHT.rotated(Vector3.UP,n*TAU/RAIL_COUNT),
 				radius,"mount","Rail",fittings))
 			result.back().span = height*.5-.045
 	if radial:
 		var fitting := "rung" if id=="ladder" else "foot"
-		if id in ["solar","sunbook","drogue","lamp","leg"]: fitting = "utility"
+		if id in ["solar","sunbook","drogue","lamp","leg","rcs"]: fitting = "utility"
+		if id=="big_leg": fitting = "saddle"
 		result.append(port(entry,"inner",Vector3.LEFT,radius,fitting,"Rail",["mount"]))
 		if id in ["brace","ejector"]:
 			result.append(port(entry,"outer",Vector3.RIGHT,radius,"clamp","Rail",["mount"]))

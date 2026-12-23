@@ -1586,15 +1586,15 @@ func client_command(command: String, args: Array):
 		"shift_result":
 			return {"worst": shift_probe.get("worst", INF), "frames": shift_probe.get("frames", 0)}
 		"contract":   # v20 station
-			var orders = hall().orders if hall() else null
+			var desk = hall().contracts if hall() else null
 			var info := {"status": Contracts.status(), "id": String(Contracts.current().get("id", "")),
 				"accept_disabled": false, "decline_disabled": false, "refusal": Contracts.accept(&"supply_kettle")}
-			if orders:
-				if not orders.grid:
-					orders.build_catalog()
-				orders.show_tab("contracts")
-				info.accept_disabled = orders.accept_button.disabled
-				info.decline_disabled = orders.decline_button.disabled
+			if desk:
+				if not desk.board:
+					desk.build_window()
+				desk.refresh_board()
+				info.accept_disabled = desk.accept_button.disabled
+				info.decline_disabled = desk.decline_button.disabled
 			return info
 		"station":   # v20 station
 			if not f or not f.station:

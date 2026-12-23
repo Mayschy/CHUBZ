@@ -11,7 +11,7 @@ static func sample(kind: String, seconds: float, random: RandomNumberGenerator) 
 	wave.format = AudioStreamWAV.FORMAT_16_BITS
 	var frames := int(seconds*RATE)
 	var overlap := 0
-	if kind in ["hum","jet"]:
+	if kind in ["hum","jet","hiss"]:
 		wave.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		wave.loop_end = frames
 		overlap = int(RATE*.22)
@@ -77,6 +77,9 @@ static func sample(kind: String, seconds: float, random: RandomNumberGenerator) 
 				# v18 jetpack: hissing gas over a small throaty rumble.
 				var rumble := 4.2*(body-sub)*(.9+.1*sin(phase*7.3))
 				amplitude = .62*(noise-mid)+.9*(mid-low)+rumble+.2*sin(phase*(88+6*sin(phase*2.1)))
+			"hiss":
+				# R-4 blocks: thin cold gas, no rumble, valves ticking underneath.
+				amplitude = (.42*(noise-mid)+.55*(mid-low))*(.86+.14*sin(phase*22.5))
 			"sneeze":
 				# v18 jetpack: "pff ... pff ... PTCHOO" from an empty pack.
 				for puff in [0.0,.16]:
@@ -89,6 +92,30 @@ static func sample(kind: String, seconds: float, random: RandomNumberGenerator) 
 			"puff":
 				# v18 jetpack: one dry cough of the nozzles.
 				amplitude = (1.1*(mid-low)+.3*sin(phase*(210-260*t)))*exp(-24*t)*smoothstep(0,.004,t)
+			"tube_run":
+				# Something heavy starts high up in the pipe and rattles down, closer and closer.
+				amplitude = .8*sin(phase*(64-26*t))*exp(-9*t)+.5*body*exp(-5*t)
+				for hit in 9:
+					var since := t-.1-.86*(1.-pow(1.-hit/9.,1.5))
+					if since>=0:
+						var tone := TAU*since*(312.+37.*((hit*5)%4))
+						amplitude += (.1+.032*hit)*(sin(tone)+.6*sin(tone*2.76)+.8*air)*exp(-24*since)*smoothstep(0,.002,since)
+				amplitude += 1.5*(low-body)*smoothstep(0,.7,t)*(1.-smoothstep(.82,1.1,t))
+			"tube_hatch":
+				# A latch, then compressed air and the hinges taking the weight.
+				amplitude = (.34*sin(phase*196)+.2*sin(phase*611)+.5*mid)*exp(-38*t)
+				amplitude += (.72*(mid-low)+.2*(noise-mid))*smoothstep(.02,.09,t)*exp(-4.2*t)
+			"tube_thud":
+				# Four tonnes meet a sprung steel plate; the springs answer.
+				amplitude = 1.1*sin(phase*(66-30*minf(t,.4)))*exp(-8*t)+1.9*body*exp(-7*t)+.8*air*exp(-30*t)
+				amplitude += .1*sin(phase*181+2.4*sin(phase*8.5))*exp(-6*t)*smoothstep(.03,.1,t)
+			"tube_ptoo":
+				# A very small part leaves a very large pipe.
+				amplitude = .85*sin(TAU*(190*t+520*t*t))*exp(-19*t)+1.1*(mid-low)*exp(-15*t)+.4*sin(phase*92)*exp(-22*t)
+			"tube_lift":
+				# The empty telescope runs home.
+				amplitude = (.13*sin(TAU*(120*t+150*t*t))+.05*sin(TAU*(360*t+450*t*t))+.5*(mid-low))*sin(PI*t/seconds)
+				amplitude += (.3*sin(TAU*t*240)+.4*mid)*exp(-60*absf(t-seconds+.09))
 			"step":
 				# Padded sole: cushioned heel, then a soft roll onto the toe.
 				var heel := (.49*sin(phase*(96-85*t))+.63*body)*exp(-22*t)
@@ -103,7 +130,7 @@ static func sample(kind: String, seconds: float, random: RandomNumberGenerator) 
 			# Equal-power blend into the material immediately before loop start.
 			var angle := PI*.5*(i-frames)/overlap
 			amplitude = amplitude*cos(angle)+preroll[i-frames]*sin(angle)
-		if kind in ["hum","press","jet","sneeze"]:
+		if kind in ["hum","press","jet","sneeze","tube_run","tube_thud","tube_ptoo"]:
 			amplitude = tanh(amplitude)
 		pcm.encode_s16((i-overlap)*2,int(clampf(amplitude,-1,1)*32767))
 	wave.data = pcm

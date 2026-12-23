@@ -3,9 +3,10 @@ extends RefCounted
 ## (core axis to part, swept by its half width) between two heights. Every prism
 ## reaches the core, so the union has no gap a Chubz or the tether could wedge in.
 const RADIAL := {
-	"leg": [.23,.19,.48],"ladder": [.09,.19,.47],"fin": [.32,.09,.43],"wing": [.52,.09,.73],
+	"leg": [.23,.19,.48],"big_leg": [.3,.52,1.3],"rcs": [.17,.29,.29],"ladder": [.09,.19,.47],"fin": [.32,.09,.43],"wing": [.52,.09,.73],
 	"brace": [.14,.13,.48],"ejector": [.14,.13,.48],"solar": [.15,.22,.39],"sunbook": [.24,.62,.87],
 	"lamp": [.15,.11,.12],"drogue": [.17,.2,.27]}   # reach past the centre, half width, half height
+const OPEN_LEGS := {"leg": [.95,.19,-1.95,.35],"big_leg": [2.35,.24,-3.75,1.05]}   # reach, half width, sole, hip
 const GIRTH := .3            # the suit with its pack around the belt
 const STATURE := .2          # and its straight part above and below
 
@@ -58,8 +59,9 @@ func refresh(body: RocketBody, rail: Node3D) -> void:
 			_add(side+flat*2.16,.23,p.y-.379*up-.05,p.y-.379*up+.05)
 		elif part.id==&"sunbook" and now&1:
 			_add(side+flat*5.78,.05,p.y-.8,p.y+.8)
-		elif part.id==&"leg" and now&2:
-			_add(side+flat*.95,.19,p.y+minf(-1.95*up,.35*up),p.y+maxf(-1.95*up,.35*up))
+		elif part.is_leg() and now&2:
+			var open: Array = OPEN_LEGS[String(part.id)]
+			_add(side+flat*open[0],open[1],p.y+minf(open[2]*up,open[3]*up),p.y+maxf(open[2]*up,open[3]*up))
 	# Sink the end of a thin section into the thicker one it stands on: the way
 	# out of the seam is then sideways, never back into the neighbour.
 	for i in count:

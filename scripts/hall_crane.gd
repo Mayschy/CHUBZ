@@ -1,9 +1,8 @@
 extends Node
-## Builds the hoist and advances the crane and mobile stair controls.
+## Builds the hoist and advances the crane and the scissor lift controls.
 
 const Props = preload("res://scripts/props.gd")
-const BEAM_Y := 46.0
-const DECK_SPEED := 1.6
+const BEAM_Y := 66.0
 
 var hall: HallSession
 var cable := MeshInstance3D.new()
@@ -13,10 +12,10 @@ var rest_warned: bool = false          # v19: told once per lowering that the ro
 
 
 func build_hoist() -> void:
-	var station := preload("res://assets/models/hoist.glb").instantiate()
+	var station := SiteModel.new().build("hoist",Color("#5b646b"))
 	hall.add_child(station)
 	station.position = hall.PANEL
-	readout = hall.legend(station,Vector3(0,1.326,.328),"",.059)
+	readout = hall.legend(station,Vector3(0,1.34,.385),"",.07)
 	for i in 2:
 		var tint := Color("#008577") if i else Color("#bc3923")
 		var button := Props.mesh(station,Props.tube(.102,.091,.076),Vector3((i*2-1)*.201,1.076,.41),Props.lit(Props.paint(tint),tint,.38))
@@ -27,8 +26,8 @@ func build_hoist() -> void:
 
 
 func build_crane() -> void:
-	var yellow := Props.paint(Color("#ffad38"),.45,.3)
-	var steel := Props.paint(Color("#2a3640"),.35,.7)
+	var yellow := Props.paint(Color("#e8742c"),.48,.1)
+	var steel := Props.paint(Color("#1c3344"),.45,.3)
 	# hook block (kinematic, the rocket hangs from it)
 	hall.hook.sync_to_physics = true
 	hall.hook.collision_layer = 0
@@ -112,7 +111,7 @@ func stack_low() -> float:
 
 
 ## v19: the hanging rocket sits on something under its bottom (a crate, a part,
-## the stair deck). Lowering further would crush it into the floor.
+## the lift deck). Lowering further would crush it into the floor.
 ## A shape query, not contact_monitor: reporting contacts on the hanging rocket
 ## changed how carried parts slide past it (check_net fin case).
 func resting_below() -> bool:
@@ -143,18 +142,26 @@ func on_gantry() -> bool:
 	return hall.gantry.carries(hall.player.global_position + Vector3(0,.05,0))
 
 
+## Q / E move the lift: from its deck, or from the pedestal on its chassis.
+func at_lift() -> bool:
+	return hall.gantry.controls(hall.player.global_position + Vector3(0,.05,0)) and not hall.towing and not (near_panel() and not on_gantry())
+
+
 func gantry_step(delta: float) -> void:
+	if hall.net and Session.is_client():
+		return                    # the host drives, its snapshots carry the pose
 	var dir := hall.gantry_input
-	if dir == 0.0 and hall.player.active and not hall.console_open and on_gantry():
+	if dir == 0.0 and hall.player.active and not hall.console_open and at_lift():
 		dir = float(Input.is_physical_key_pressed(KEY_E)) - float(Input.is_physical_key_pressed(KEY_Q))
-	if dir == 0.0:
-		return
-	var before: float = hall.gantry.height
-	var riding: bool = hall.gantry.over_deck(hall.player.global_position + Vector3(0,.1,0))
-	hall.gantry.set_height(before + dir * DECK_SPEED * delta)
-	if riding:
-		hall.player.position.y += hall.gantry.height - before
-	hall.gantry.sleeping = false
+	var riders: Array = [hall.player]
+	if hall.net:
+		riders.append_array(hall.net.avatars.values())
+	var told: String = hall.gantry.stopped_by
+	hall.gantry.drive(dir,delta,riders)
+	if hall.gantry.stopped_by != "" and told == "":
+		hall.show_notice(hall.gantry.stopped_by,SetDressing.WARNING)
+		if hall.net:
+			hall.net.tell_riders(hall.gantry.stopped_by)
 
 
 # ---------------------------------------------------------------- crane

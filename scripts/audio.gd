@@ -163,7 +163,7 @@ var jet_samples: Dictionary = {}
 
 func jet_sample(kind: String) -> AudioStream:
 	if not jet_samples.has(kind):
-		var player := voice(kind,{"jet": 2.0,"sneeze": 1.15,"puff": .3}[kind])
+		var player := voice(kind,{"jet": 2.0,"sneeze": 1.15,"puff": .3,"hiss": 1.6}[kind])
 		jet_samples[kind] = player.stream
 		voices.erase(player)
 		gains.erase(player)

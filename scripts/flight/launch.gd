@@ -107,25 +107,26 @@ func _ready() -> void:
 	rocket.world = world
 	rocket.configure(Workshop.flight_stack(true))
 	var reference: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/orbiter.json"))
-	guided_design = rocket.priority and reference.parts.size()==rocket.stack.entries.size()
+	var frame := rocket.stack.entries.filter(func(row): return row.id!="rcs")
+	guided_design = rocket.priority and reference.parts.size()==frame.size()
 	if guided_design:
-		for i in rocket.stack.entries.size():
-			var row: Dictionary = rocket.stack.entries[i]
+		for i in frame.size():
+			var row: Dictionary = frame[i]
 			var source: Array = reference.parts[i]
 			if row.id!=source[0] or row.limit!=source[6] or (row.id!="chute" and row.stage!=source[7]) or row.stop!=source[8]:
 				guided_design = false
 				break
 	# v0.0.20: the Hopper test rocket (data/hopper.json) gets the hop autopilot on G.
 	for route in [&"polar",&"dune",&"volcano"]:
-		if Workshop.matches_file("res://data/%s.json"%route):
+		if Workshop.matches_file("res://data/%s.json"%route,true):
 			express = route
 			break
 	polar = express == &"polar"
-	if not guided_design and (express != &"" or Workshop.matches_file("res://data/hopper.json") or Workshop.matches_file("res://data/hopper_xl.json")):
+	if not guided_design and (express != &"" or Workshop.matches_file("res://data/hopper.json",true) or Workshop.matches_file("res://data/hopper_xl.json",true)):
 		pilot = preload("res://scripts/flight/hop_pilot.gd").new()
 		guided_design = true
 		hopper = true
-	if Workshop.matches_file("res://data/kryos_express.json"):
+	if Workshop.matches_file("res://data/kryos_express.json",true):
 		pilot = preload("res://scripts/flight/kryos_pilot.gd").new()
 		guided_design = true
 		hopper = true
@@ -270,8 +271,11 @@ func _physics_process(delta: float) -> void:
 			body.splash = 0
 	if net and not net.authority():
 		return
+	if home_rest>=.8: rocket.rcs.refill(delta*6)
 	if not launched or rocket.broken:
 		return
+	rocket.push = Vector3.ZERO
+	rocket.rcs.auto = pilot.mode!="" or eva_busy()   # autopilots keep the handling they were tuned for
 	duration += delta
 	ceiling = maxf(ceiling,rocket.altitude())
 	peak = maxf(peak,rocket.linear_velocity.length())
@@ -303,8 +307,8 @@ func _physics_process(delta: float) -> void:
 			return
 		throttle_command = clampf(throttle_command + delta * command.throttle, 0.0, 1.0)
 		rocket.throttle = throttle_command
-		rocket.steering = command.steering
-		if rocket.steering or command.throttle: pilot.mode = ""
+		_command(command.steering,command.get("slide",false))
+		if rocket.steering or rocket.push or command.throttle: pilot.mode = ""
 		if pilot.mode: pilot.step(self)
 		return
 	if boarding.outside:
@@ -325,8 +329,8 @@ func _physics_process(delta: float) -> void:
 		return
 	throttle_command = clampf(throttle_command + delta * _axis(KEY_SHIFT, KEY_CTRL), 0.0, 1.0)
 	rocket.throttle = throttle_command
-	rocket.steering = Vector3(_axis(KEY_W, KEY_S), _axis(KEY_Q, KEY_E), _axis(KEY_A, KEY_D))
-	if pilot.mode and (rocket.steering or _axis(KEY_SHIFT,KEY_CTRL)):
+	_command(Vector3(_axis(KEY_W, KEY_S), _axis(KEY_Q, KEY_E), _axis(KEY_A, KEY_D)),sliding())
+	if pilot.mode and (rocket.steering or rocket.push or _axis(KEY_SHIFT,KEY_CTRL)):
 		pilot.mode = ""
 		social.note("Autopilot off   •   G  Resume")
 	if pilot.mode: pilot.step(self)
@@ -407,6 +411,17 @@ func _sample_mission() -> void:
 
 func _axis(positive: Key, negative: Key) -> float:
 	return float(Input.is_physical_key_pressed(positive)) - float(Input.is_physical_key_pressed(negative))
+
+
+## Alt turns the steering keys into sideways pushes while the R-4 blocks have gas.
+func sliding() -> bool:
+	return rocket.rcs.fitted() and Input.is_physical_key_pressed(KEY_ALT)
+
+
+func _command(keys: Vector3, slide: bool) -> void:
+	slide = slide and rocket.rcs.ready()
+	rocket.steering = Vector3.ZERO if slide else keys
+	rocket.push = rocket.rcs.slide(keys) if slide else Vector3.ZERO
 
 
 func remaining() -> String:

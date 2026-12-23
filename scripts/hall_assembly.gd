@@ -4,8 +4,8 @@ extends Node
 signal notice_requested(text: String, tint: Color)
 signal selection_requested(index: int)
 
-const RADIAL := ["solar","sunbook","drogue","lamp","fin","wing","brace","ejector","ladder","leg"]
-const THICKNESS := {"sunbook":1.24,"solar":.45,"drogue":.4,"ladder":.38,"leg":.40,"lamp":.216,"fin":.184,"wing":.184,"brace":.246,"ejector":.246}
+const RADIAL := RocketPart.RADIAL
+const THICKNESS := {"sunbook":1.24,"solar":.45,"drogue":.4,"ladder":.38,"leg":.40,"big_leg":1.12,"rcs":.56,"lamp":.216,"fin":.184,"wing":.184,"brace":.246,"ejector":.246}
 var hall: HallSession
 
 var joint: PinJoint3D
@@ -116,7 +116,7 @@ func rebuild(reset := false) -> void:
 		model.scale = Vector3.ONE * hall.K
 		holder.add_child(model)
 		hall.rig.dress(model,entry,Workshop.layout)
-		if entry.id=="leg": hall.rig.install(hall.rocket,model,holder.transform,hall.K,entry)
+		if part.is_leg(): hall.rig.install(hall.rocket,model,holder.transform,hall.K,entry)
 		SetDressing.lights(model,part.id)
 		hall.rocket.add_child(holder)
 		var collider := CollisionShape3D.new()
@@ -198,10 +198,7 @@ func uid_from(hit: Dictionary) -> int:
 # ---------------------------------------------------------------- free parts
 
 func spawn_all() -> void:
-	for r in hall.ROWS.size():
-		for i in hall.ROWS[r].size():
-			for copy in 2:
-				spawn_part(hall.ROWS[r][i],hall.slot_position(r,i,copy))
+	for row in hall.STOCK: spawn_part(row[0],row[1])
 
 
 func spawn_part(id: String,base: Vector3) -> RigidBody3D:

@@ -20,6 +20,7 @@ const HINTS := [["W / S","Pitch"],["A / D","Yaw"],["Q / E","Roll"],["Shift / Ctr
 	["F1–F5","Panels"],["F6","All panels"],["O","Solar arrays"]]
 
 var bubble: PanelContainer
+var rcs_gauge: Control
 var home_button: Button
 var home_prompt: Button
 
@@ -39,6 +40,9 @@ func setup() -> void:
 	flight.stage_info = _label(hud.engines.content,Vector2(92,132),Vector2(298,66),"",16)
 	flight.ignition = SetDressing.button(_row(hud.engines.content,Vector2(92,200),Vector2(296,44)), "Stage 1 [Space]", stage_requested.emit)
 	flight.ignition.disabled = flight.rocket.fuel <= 0.0
+	if flight.rocket.rcs.fitted():
+		rcs_gauge = preload("res://scripts/flight/rcs_gauge.gd").new()
+		canvas.add_child(rcs_gauge)
 	# Recovery & heat: parachute / hull status text.
 	flight.conditions = _label(hud.recovery.content,Vector2(18,140),Vector2(370,65),"",16)
 	# Controls: key caps and the way back to the workshop.
@@ -215,6 +219,12 @@ func refresh(t: FlightSession.Telemetry, delta: float) -> void:
 	vehicle.stages = Workshop.stages
 	flight.hud.portraits = crew_panel.row_width()
 	_place_boarding_label()
+	if rcs_gauge:
+		rcs_gauge.visible = t.nitrogen>=0 and not t.map_visible
+		if rcs_gauge.visible:
+			var ball: Control = flight.hud.attitude
+			rcs_gauge.position = Vector2(maxf(14,ball.position.x-rcs_gauge.size.x-14),flight.hud.size.y-14-rcs_gauge.size.y).round()
+			rcs_gauge.refresh(t.nitrogen,flight.sliding() and (not flight.net or flight.net.local_pilot()),delta)
 	# Temperature and remaining ablator are already on the gauge above.
 	var lines := PackedStringArray()
 	if t.chute_state=="Drogue": lines.append("DROGUE OPEN")

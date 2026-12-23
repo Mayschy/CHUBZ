@@ -3,12 +3,12 @@ extends Node3D
 ## Coordinates first-person assembly, controls and interaction in the physical hall.
 ## Workshop.layout owns the design. One rigid assembly hangs from the crane.
 
-const HALL_MODEL := "res://assets/models/assembly_hall.glb"
+const HALL_MODEL := "hall"             # tools/build_hall.py
 const Gantry := preload("res://scripts/hall_gantry.gd")
 const K := 2.0
-const INNER := 35.2               # inner wall line for collisions
+const INNER := 45.2               # inner wall line for collisions
 const HOOK_MIN := 3.0
-const HOOK_MAX := 43.0
+const HOOK_MAX := 63.0            # a rocket 29 units tall clears the floor
 const SLING := 3.0                # hook point above the capsule centre
 const CRANE_SPEED := 3.0
 const TOSS_TIME := .48
@@ -21,28 +21,17 @@ const ATTACHED_LAYER := 2
 const FREE_LAYER := 4
 const RAIL_LAYER := 16
 const GANTRY_LAYER := 32
-const ROWS := [["engine","heavy","tank","wide","adapter","booster"],["capsule","passenger","chute","shield","ring","wide_ring"],
-	["brace","ejector","fin","wing","lamp","fairing"]]
-const ROW_Z := [-14.0,-22.0,-29.5]
-const PANEL := Vector3(12.8,0,-3.6)
-const CONSOLE := Vector3(17,0,10)
-## Static obstacles of the Blender hall (Godot coordinates): [centre, size]
-const SOLIDS := [
-	[Vector3(-10,23,0),Vector3(1.9,46,1.9)],[Vector3(10,23,0),Vector3(1.9,46,1.9)],
-	[Vector3(-10,.6,0),Vector3(1.6,1.2,4.6)],[Vector3(10,.6,0),Vector3(1.6,1.2,4.6)],
-	[Vector3(-28,4.4,29),Vector3(12.4,8.8,9.4)],
-	[Vector3(-33.8,.5,22),Vector3(.9,1,2.4)],[Vector3(-33.8,.5,16),Vector3(.9,1,2.4)],
-	[Vector3(-33.8,.5,2),Vector3(.9,1,2.4)],[Vector3(-33.8,.5,-4),Vector3(.9,1,2.4)],
-	[Vector3(33.8,.5,20.5),Vector3(.9,1,2.4)],[Vector3(33.8,.5,14.5),Vector3(.9,1,2.4)],
-	[Vector3(33.8,.5,.5),Vector3(.9,1,2.4)],[Vector3(33.8,.5,-5.5),Vector3(.9,1,2.4)],
-	[Vector3(-34,.6,7.3),Vector3(.7,1.2,2.6)],[Vector3(34,.6,7.3),Vector3(.7,1.2,2.6)],
-	[Vector3(30,1.4,20),Vector3(1.2,2.8,1.0)],[Vector3(31.5,1.4,24),Vector3(1.2,2.8,1.0)],
-	[Vector3(-31,1.4,-6),Vector3(1.2,2.8,1.0)],[Vector3(-31,1.4,-30),Vector3(1.2,2.8,1.0)],
-	[Vector3(31,1.4,-32.5),Vector3(1.2,2.8,1.0)],[Vector3(31,1.4,-24),Vector3(1.2,2.8,1.0)],
-	[Vector3(-32.7,.45,-34.3),Vector3(1.3,.9,1.3)],[Vector3(32.5,.45,-9.3),Vector3(1.3,.9,1.3)],
-	[Vector3(26,.8,33.8),Vector3(2.2,1.6,.7)],
-]
-
+## Parts on show, free to take. Everything else comes from the counter.
+const STOCK := [["heavy",Vector3(-32.5,.3,-36)],["wide",Vector3(-19.5,.3,-36)],["capsule",Vector3(-6.5,.3,-36)],
+	["passenger",Vector3(6.5,.3,-36)],["tank",Vector3(19.5,.3,-36)],["engine",Vector3(32.5,.3,-36)],
+	["ring",Vector3(-43.2,.3,-10.9)],["chute",Vector3(-43.2,.3,-8)],["fin",Vector3(-43.2,.3,-5.2)],
+	["wing",Vector3(43.2,.3,-8.3)],["lamp",Vector3(43.2,.3,-5.5)],["ladder",Vector3(43.2,.3,-2.9)]]
+const PANEL := Vector3(17.5,0,-3.6)      # hoist
+const CONSOLE := Vector3(23,0,11)         # assembly console, faces -x
+const COUNTER := Vector3(-19,0,21)        # parts counter, faces +z
+const CHUTE := Vector3(-26,0,19)          # delivery tube, centre of the drop zone
+const BOARD := Vector3(-9.5,0,27)         # contracts terminal, faces +z
+const LIFT := Vector3(-13,0,8)            # where the platform lift waits
 var player := preload("res://scripts/hall_player.gd").new()
 var gantry := Gantry.new()
 var hook := AnimatableBody3D.new()
@@ -51,7 +40,7 @@ var rig := preload("res://scripts/parts/hardware.gd").new()
 var hook_y: float = 12.0
 var hook_goal: float = 12.0
 var crane_input: float = 0.0            # test hook: -1 / +1 overrides Q / E at the panel
-var gantry_input: float = 0.0           # test hook for the stair height
+var gantry_input: float = 0.0           # test hook for the lift height
 var free_parts := Node3D.new()
 var ghost := Node3D.new()
 var site: Node
@@ -67,6 +56,7 @@ var towing: bool = false
 var hold_uid: int = -1
 var console_open: bool = false
 var orders := preload("res://scripts/hall_orders.gd").new()
+var contracts := preload("res://scripts/hall_contracts.gd").new()
 var switches: Array[MeshInstance3D] = []
 var message_time: float = 0.0
 var highlight := StandardMaterial3D.new()
@@ -118,9 +108,10 @@ func _ready() -> void:
 	assembly.notice_requested.connect(show_notice)
 	assembly.selection_requested.connect(select_part)
 	console_panel.capture_requested.connect(capture)
-	orders.hall = self
-	orders.notice_requested.connect(show_notice)
-	orders.close_requested.connect(close_console)
+	for desk in [orders,contracts]:
+		desk.hall = self
+		desk.notice_requested.connect(show_notice)
+		desk.close_requested.connect(close_console)
 	gantry.site = site
 	player.grip = grip
 	for material in [highlight,ghost_good]:
@@ -136,7 +127,7 @@ func _ready() -> void:
 	build_dressing()
 	console_panel.build_console_model()
 	crane.build_crane()
-	gantry.position = Vector3(-12.5,0,7)
+	gantry.position = LIFT
 	add_child(gantry)
 	assembly.sanitize()
 	hook_y = clampf(crane.needed_hook(),12.0,HOOK_MAX)
@@ -152,6 +143,7 @@ func _ready() -> void:
 	build_hud()
 	console_panel.build_console_ui()
 	add_child(orders)
+	add_child(contracts)
 	cargo = preload("res://scripts/cargo/cargo_yard.gd").new()
 	cargo.hall = self
 	add_child(cargo)
@@ -176,140 +168,49 @@ func build_collisions() -> void:
 	body.name = "Floor"
 	body.collision_layer = FLOOR_LAYER
 	add_child(body)
-	solid(body,Vector3(0,-3,0),Vector3(80,6,80))
+	solid(body,Vector3(0,-3,0),Vector3(100,6,100))
 	for side in [-1,1]:
-		solid(body,Vector3(side * (INNER + .5),26,0),Vector3(1,52,80))
-		solid(body,Vector3(0,26,side * (INNER + .5)),Vector3(80,52,1))
-	for item in SOLIDS:
-		solid(body,item[0],item[1])
+		solid(body,Vector3(side * (INNER + .5),38,0),Vector3(1,76,100))
+		solid(body,Vector3(0,38,side * (INNER + .5)),Vector3(100,76,1))
 	solid(body,CONSOLE + Vector3(0,.62,0),Vector3(2.0,1.24,5.0))
 	solid(body,CONSOLE + Vector3(.35,2.04,0),Vector3(1,1.6,4.7))
 	solid(body,PANEL + Vector3(0,.7,0),Vector3(.9,1.4,.9))
-	# mezzanines along both long walls with a stair down to the floor
-	for side in [-1,1]:
-		var x: float = side * 33.7
-		solid(body,Vector3(x,9.94,0),Vector3(3.6,.12,70))
-		solid(body,Vector3(side * 31.0,9.94,-2.2),Vector3(1.9,.12,2.4))
-		var stair := CollisionShape3D.new()
-		stair.shape = BoxShape3D.new()
-		Gantry.slab(stair,Vector3(side * 30.9,0,8.2),Vector3(side * 30.9,10,-1.0),1.4,.2)
-		body.add_child(stair)
-		for z in [-.7,.7]:
-			var rail := CollisionShape3D.new()
-			rail.shape = BoxShape3D.new()
-			Gantry.slab(rail,Vector3(side * 30.9 + z,1.0,8.2),Vector3(side * 30.9 + z,11.0,-1.0),.08,1.0)
-			body.add_child(rail)
-		for range_z in [[4.0,35.0],[-35.0,-4.0]]:
-			solid(body,Vector3(side * 31.9,10.55,(range_z[0] + range_z[1]) / 2),Vector3(.1,1.1,range_z[1] - range_z[0]))
 
 
 func build_lights() -> void:
-	for x in [-18.0,18.0]:
-		for z in [-18.0,0.0,18.0]:
-			var light := SpotLight3D.new()
-			light.position = Vector3(x,43.5,z)
-			light.rotation.x = -PI / 2
-			light.spot_range = 60.0
-			light.spot_angle = 52.0
-			light.light_energy = 4.5
-			light.shadow_enabled = z==0 and Navigation.options.shadows>0
-			light.shadow_bias = .035
-			light.spot_attenuation = .6
-			light.light_color = Color("#fff3df")
-			add_child(light)
-	var stair_light := SpotLight3D.new()
-	stair_light.position = Vector3(-18,13,14)
-	add_child(stair_light)
-	stair_light.look_at(Vector3(-12,1,6))
-	stair_light.spot_range = 28
-	stair_light.spot_angle = 43
-	stair_light.shadow_enabled = Navigation.options.shadows>0
-	stair_light.shadow_bias = .028
-	stair_light.light_energy = 9
-	stair_light.light_color = Color("#ffe4be")
-	var key := SpotLight3D.new()
-	key.position = Vector3(5,25,11)
-	key.rotation.x = deg_to_rad(-65)
-	key.spot_range = 55.0
-	key.spot_angle = 52.0
-	key.light_energy = 14.0
-	key.shadow_bias = .025
-	key.shadow_normal_bias = .6
-	key.shadow_enabled = true
-	key.light_color = Color("#fff8ea")
-	add_child(key)
-	site.environment.fog_density = .00135
-	for x in [-26,26]:
-		var fill := SpotLight3D.new()
-		fill.position = Vector3(x,16,-5)
-		add_child(fill)
-		fill.look_at(Vector3(0,0,-8))
-		fill.light_color = Color("#91d7ff")
-		fill.light_energy = 11
-		fill.spot_range = 48
-		fill.spot_angle = 49
-		fill.shadow_enabled = Navigation.options.shadows>=2
-		fill.shadow_bias = .035
+	# The ring above the hook lights the assembly circle; the aisles keep a softer light.
+	_spot(Vector3(15,60,22),Vector3(0,14,0),78,34,26,Color("#fff4e2"),true)
+	_spot(Vector3(-16,60,-14),Vector3(0,10,0),76,36,11,Color("#cfe6ff"),false)
+	_spot(Vector3(0,59,0),Vector3(0,0,.1),72,46,7,Color("#fff1da"),false)
+	for side in [-1,1]:
+		for z in [-26,20]: _spot(Vector3(side*30,55,z),Vector3(side*30,0,z),64,38,7,Color("#fff1da"),false)
+	_spot(Vector3(0,30,-20),Vector3(0,26,-46),44,58,7,Color("#fff4e2"),false)     # the lettering
+	_spot(Vector3(0,24,-22),Vector3(0,0,-37),34,62,7,Color("#fff1da"),false)      # parts on show
+	site.environment.fog_density = .0004
+
+
+func _spot(at: Vector3, to: Vector3, reach: float, angle: float, energy: float, color: Color, shadow: bool) -> void:
+	var light := SpotLight3D.new()
+	light.position = at
+	add_child(light)
+	light.look_at(to,Vector3.UP if absf(at.x-to.x)+absf(at.z-to.z)>1 else Vector3.BACK)
+	light.spot_range = reach
+	light.spot_angle = angle
+	light.spot_attenuation = .55
+	light.light_energy = energy
+	light.light_color = color
+	light.shadow_enabled = shadow and Navigation.options.shadows>0
+	light.shadow_bias = .035
+	light.shadow_normal_bias = .7
 
 
 func build_dressing() -> void:
-	var pallet := Props.paint(Color("#a77b4c"),.85)
-	var frame := Props.paint(Color("#2c3c46"),.45,.5)
-	var supports := StaticBody3D.new()
-	supports.collision_layer = FLOOR_LAYER
-	add_child(supports)
-	# Planks and runners of every pallet: two MultiMeshes instead of ~240 nodes
-	# (each was a draw call, again in every shadow-casting light's pass).
-	var planks: Array[Transform3D] = []
-	var runners: Array[Transform3D] = []
-	for r in ROWS.size():
-		for i in ROWS[r].size():
-			for copy in 2:
-				var x := slot_x(i,copy,r)
-				var size := Vector3(5.2,.16,5.2) if r < 2 else Vector3(4.2,.16,4.2)
-				# Rows with six bays use narrower pallets so every bay keeps a walkway gap.
-				size.x = minf(size.x,bay_width(r) - 2 * copy_offset(r) - 1.2)
-				solid(supports,Vector3(x,.1475,ROW_Z[r]),Vector3(size.x,.295,size.z))
-				for k in 5:
-					planks.append(Transform3D(Basis.from_scale(Vector3(size.x,.05,size.z / 5 - .12)),
-						Vector3(x,.27,ROW_Z[r] - size.z / 2 + size.z / 10 + k * size.z / 5)))
-				for k in 3:
-					runners.append(Transform3D(Basis.from_scale(Vector3(.18,.22,size.z)),
-						Vector3(x - size.x / 2 + .2 + k * (size.x - .4) / 2,.12,ROW_Z[r])))
-			var part: RocketPart = Workshop.CATALOG[ROWS[r][i]]
-			var sign := Props.tag(self,part.title,Vector3(slot_x(i,0.5,r),(part.height*K + 1.8) if r < 2 else 4.2,ROW_Z[r]),
-				96,.005,14,BaseMaterial3D.BILLBOARD_FIXED_Y)
-			sign.visibility_range_end = 19
-			sign.visibility_range_end_margin = 3
-	for batch in [[planks,pallet],[runners,frame]]:
-		var list: Array = batch[0]
-		var multi := MultiMesh.new()
-		multi.transform_format = MultiMesh.TRANSFORM_3D
-		multi.mesh = BoxMesh.new()
-		multi.instance_count = list.size()
-		for n in list.size():
-			multi.set_instance_transform(n,list[n])
-		var view := MultiMeshInstance3D.new()
-		view.multimesh = multi
-		view.material_override = batch[1]
-		add_child(view)
-
-
-## Five bays per row are 13 m apart; a row with more bays shares the same 65 m span.
-func bay_width(row: int) -> float:
-	return 65.0 / ROWS[row].size()
-
-
-func copy_offset(row: int) -> float:
-	return 3.1 if ROWS[row].size() <= 5 else 2.6
-
-
-func slot_x(i: int,copy: float,row := 0) -> float:
-	return (i - (ROWS[row].size() - 1) / 2.0) * bay_width(row) + (copy - .5) * 2 * copy_offset(row)
-
-
-func slot_position(row: int,i: int,copy: int) -> Vector3:
-	return Vector3(slot_x(i,copy,row),.3,ROW_Z[row])
+	for row in STOCK:
+		if row[1].z>-30: continue
+		var part: RocketPart = Workshop.CATALOG[row[0]]
+		var plate := legend(self,Vector3(row[1].x,.68,-31.86),part.title.to_upper(),.17)
+		plate.rotation.x = deg_to_rad(-62)
+		plate.visibility_range_end = 26
 
 
 func legend(parent: Node3D, at: Vector3, caption: String, size: float, color := SetDressing.SIGN_TEXT) -> Label3D:
@@ -355,6 +256,9 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_E and not console_open and orders.nearby():
 			orders.open()
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_E and not console_open and contracts.nearby():
+			contracts.open()
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_E and not console_open and console_panel.near_console() and not crane.on_gantry():
 			console_panel.open_console()
@@ -423,17 +327,19 @@ func _process(delta: float) -> void:
 	var line := ""
 	if not console_open:
 		if orders.nearby():
-			line = "E  order parts"
+			line = "[ E ]  ORDER PARTS"
+		elif contracts.nearby():
+			line = "[ E ]  CONTRACTS"
 		elif console_panel.near_console() and not crane.on_gantry():
 			line = "E  open the console"
 		elif player.reachable_ladder():
 			line = "W / S  climb ladder     Space  jump off"
 		elif crane.near_panel():
 			line = "CRANE   hold Q lower  /  E raise     hook %.1f m" % hook_y
-		elif crane.on_gantry():
-			line = "STAIR   hold Q lower  /  E raise     deck %.1f m" % gantry.height
+		elif crane.at_lift():
+			line = "LIFT   hold Q lower  /  E raise     deck %.1f m" % gantry.height
 		elif towing:
-			line = "Pulling the stair   (release LMB to let go)"
+			line = "Pulling the lift   (release LMB to let go)"
 	hint.text = line
 	var text := ""
 	if not console_open and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not carried and not towing:
@@ -445,7 +351,7 @@ func _process(delta: float) -> void:
 			if uid >= 0 and assembly.index_of(uid) >= 0:
 				text = "%s   (hold RMB to detach)" % Workshop.part(Workshop.layout[assembly.index_of(uid)]).title
 			elif hit.collider == gantry and grab:
-				text = "Mobile stair   (hold LMB to pull)"
+				text = "Scissor lift   (hold LMB to pull)"
 			elif hit.collider.has_meta("id") and grab:
 				text = "%s   (hold LMB to grab)" % Workshop.CATALOG[hit.collider.get_meta("id")].title
 	if carried:
@@ -517,7 +423,7 @@ func build_hud() -> void:
 	help_box = VBoxContainer.new()
 	help_box.position = Vector2(24,1040)
 	root.add_child(help_box)
-	var help := SetDressing.label(help_box,"WASD move   Shift run   Space jump   LMB hold: grab / pull stair   R turn  T flip  Wheel: distance   RMB hold: detach   Q/E: crane or stair   E: terminals   N legs  1-6 kit  B gestures  Esc menu",20)
+	var help := SetDressing.label(help_box,"WASD move   Shift run   Space jump   LMB hold: grab / pull lift   R turn  T flip  Wheel: distance   RMB hold: detach   Q/E: crane or lift   E: terminals   N legs  1-6 kit  B gestures  Esc menu",20)
 	help.add_theme_color_override("font_outline_color",Color.BLACK)
 	help.add_theme_constant_override("outline_size",5)
 

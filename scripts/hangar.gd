@@ -54,8 +54,8 @@ func _ready() -> void:
 	var side := SetDressing.console(self,Vector2(1465,32))
 	side.add_child(staging)
 	staging.setup(self)
-	var catalog := {"Flight":["capsule","passenger","chute","shield","lamp"],"Power":["engine","heavy"],
-		"Tanks":["tank","wide","adapter"],"Joints":["ring","wide_ring","brace","ejector"],"Fins":["fin","wing"],"Access":["ladder","leg"]}
+	var catalog := {"Flight":["capsule","passenger","chute","shield","lamp","rcs"],"Power":["engine","heavy"],
+		"Tanks":["tank","wide","adapter"],"Joints":["ring","wide_ring","brace","ejector"],"Fins":["fin","wing"],"Access":["ladder","leg","big_leg"]}
 	var picker := OptionButton.new()
 	picker.add_theme_font_size_override("font_size",24)
 	rows.add_child(picker)
@@ -99,7 +99,7 @@ func rebuild() -> void:
 		body.position = entry.pos
 		body.basis = RocketPart.orientation(entry)
 		var model := part.model.instantiate()
-		if entry.id in ["lamp","leg"]:
+		if entry.id in ["lamp","leg","rcs"]:
 			preload("res://scripts/parts/hardware.gd").cabin_bracket(model,entry,Workshop.layout)
 		body.add_child(model)
 		SetDressing.lights(model,part.id)
@@ -402,7 +402,7 @@ func symmetry(count: int) -> void:
 	if selected<0:
 		return
 	var moving: Dictionary = Workshop.layout[selected]
-	if moving.id not in ["lamp","fin","wing","brace","ejector"]:
+	if moving.id not in ["lamp","rcs","fin","wing","brace","ejector"]:
 		return
 	var axis := Vector3.RIGHT.rotated(Vector3.UP,moving.turn*PI/2)
 	for host in Workshop.layout:

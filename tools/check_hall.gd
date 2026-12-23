@@ -1,5 +1,5 @@
 extends SceneTree
-## Headless check of the walkable hall: crane, hanging physics, assembly, detach, stair, console, launch.
+## Headless check of the walkable hall: crane, hanging physics, assembly, detach, lift, console, launch.
 
 var failures := 0
 var workshop: Node
@@ -59,17 +59,17 @@ func _run() -> void:
 	hall.tests = true
 	await settle(6)
 	check(hall.name == &"Hall", "Hall scene loads")
-	check(hall.free_count() == 38, "38 free parts (2 of each of 19, G-01 in the cargo corner)")
+	check(hall.free_count() == hall.STOCK.size()+2, "%d free parts: the show and two G-01 bays" % hall.free_count())
 	var counts := {}
 	for body in hall.free_parts.get_children():
 		counts[body.get_meta("id")] = counts.get(body.get_meta("id"),0) + 1
-	check(counts.size() == 19 and counts.values().all(func(c): return c == 2), "Every catalog part twice")
+	check(hall.STOCK.all(func(row): return counts.get(row[0],0) == 1) and counts.cargo == 2, "One of each part on show")
 	check(not hall.hanging and not hall.rocket.visible, "Empty crane: nothing hangs")
 	await settle(60)
 	var resting := 0
 	for body in hall.free_parts.get_children():
 		resting += int(body.global_position.y > 0.0 and body.global_position.y < 6.0)
-	check(resting == 38, "All parts rest on the pallets (%d)" % resting)
+	check(resting == hall.STOCK.size()+2, "All parts rest on their stands (%d)" % resting)
 
 	# --- walking
 	var start: Vector3 = hall.player.position
@@ -87,11 +87,11 @@ func _run() -> void:
 	check(absf(hall.player.look_x) <= 1.451, "Pitch is clamped")
 	hall.player.respawn()
 	# walls keep Chubz inside
-	hall.player.position = Vector3(0,.1,30)
+	hall.player.position = Vector3(0,.1,36)
 	hall.player.rotation = Vector3(0,PI,0)
 	hall.player.forced_move = Vector2(0,-1)
 	await settle(150)
-	check(hall.player.position.z < 35.3, "Wall stops Chubz (z %.1f)" % hall.player.position.z)
+	check(hall.player.position.z < 45.3, "Wall stops Chubz (z %.1f)" % hall.player.position.z)
 	hall.player.forced_move = Vector2.ZERO
 	hall.player.respawn()
 
@@ -202,48 +202,43 @@ func _run() -> void:
 	await settle(30)
 	check(not workshop.valid(), "No engine: launch not possible")
 
-	# --- mobile stair
+	# --- scissor lift (more in check_scissor_lift.gd)
 	var g = hall.gantry
 	var g0: Vector3 = g.global_position
 	hall.player.respawn()
-	hall.player.global_position = g.global_position + Vector3(-9.5,0,0)
+	hall.player.global_position = g.to_global(g.HANDLE*Vector3(1,0,1)+Vector3(-1.1,.05,0))
 	hall.player.rotation = Vector3(0,-PI / 2,0)
 	hall.player.look_x = 0
 	hall.player.head.rotation = Vector3.ZERO
 	await settle(4)
 	hall.begin_tow()
-	check(hall.towing, "Stair can be grabbed for towing")
+	check(hall.towing, "Lift can be grabbed for towing")
 	hall.player.forced_move = Vector2(0,1)
-	await settle(90)
+	await settle(60)
 	hall.player.forced_move = Vector2.ZERO
 	hall.end_tow()
 	await settle(30)
-	check(g.global_position.distance_to(g0) > 2.0 and absf(g.global_position.y) < .3, "Stair rolls when pulled (%.1f m)" % g.global_position.distance_to(g0))
-	# climb the stair
-	g.set_height(6.0)
-	await settle(10)
-	var foot: Vector3 = g.to_global(Vector3(g.FOOT - 1.2,0,0))
-	hall.player.global_position = foot + Vector3(0,.1,0)
+	check(g.global_position.distance_to(g0) > 2.0 and absf(g.global_position.y) < .3, "Lift rolls when pulled (%.1f m)" % g.global_position.distance_to(g0))
+	# walk on over the step
+	hall.player.global_position = g.to_global(Vector3(0,.1,4))
 	hall.player.velocity = Vector3.ZERO
-	hall.player.look_at_from_position(hall.player.global_position,g.to_global(Vector3(g.DECK_END,0,0)) * Vector3(1,0,1) + Vector3(0,hall.player.global_position.y,0))
+	hall.player.rotation = Vector3(0,g.rotation.y,0)
 	hall.player.forced_move = Vector2(0,-1)
-	await settle(320)
+	await settle(55)
 	hall.player.forced_move = Vector2.ZERO
-	await settle(10)
-	check(hall.player.global_position.y > 5.0, "Chubz walks up the stair to the deck (y %.1f)" % hall.player.global_position.y)
-	check(hall.on_gantry(), "Chubz is on the stair")
-	var y0: float = hall.player.global_position.y
+	await settle(30)
+	check(hall.on_gantry() and hall.player.global_position.y > g.MIN_H - .05, "Chubz walks onto the lift (y %.2f)" % hall.player.global_position.y)
 	hall.gantry_input = 1.0
-	await settle(60)
+	await settle(180)
 	hall.gantry_input = 0.0
-	await settle(10)
-	check(g.height > 6.9 and hall.player.global_position.y > y0 + .8, "Deck raises with Chubz on it (%.1f m)" % g.height)
+	await settle(30)
+	check(g.height > 4.0 and absf(hall.player.global_position.y - g.height) < .1, "Deck raises with Chubz on it (%.1f m)" % g.height)
 	hall.gantry_input = -1.0
 	await settle(400)
 	hall.gantry_input = 0.0
 	check(absf(g.height - g.MIN_H) < .01, "Deck lowers to its minimum")
 	await settle(30)
-	check(hall.player.global_position.y > 1.0 and hall.player.global_position.y < 3.5, "Chubz rides down with the deck (y %.1f)" % hall.player.global_position.y)
+	check(absf(hall.player.global_position.y - g.MIN_H) < .1, "Chubz rides down with the deck (y %.1f)" % hall.player.global_position.y)
 	hall.player.respawn()
 
 	# --- Orbiter: loads onto the crane, hangs, valid
@@ -277,7 +272,7 @@ func _run() -> void:
 	check(not hall.console_open and hall.player.active, "Console closes")
 	hall.dismantle_all()
 	await settle(30)
-	check(not hall.hanging and workshop.layout.is_empty() and hall.free_count() >= 38, "Dismantle puts everything on the floor")
+	check(not hall.hanging and workshop.layout.is_empty() and hall.free_count() >= hall.STOCK.size()+2, "Dismantle puts everything on the floor")
 	hall.refresh()
 	check(hall.launch.disabled, "Launch disabled without a rocket")
 	hall._launch()
@@ -314,7 +309,7 @@ func _run() -> void:
 	await settle(30)
 	var h2 := current_scene
 	h2.tests = true
-	check(workshop.layout.size() == 3 and h2.hanging and h2.free_count() == 38, "Starter rocket hangs, parts on the floor")
+	check(workshop.layout.size() == 3 and h2.hanging and h2.free_count() == h2.STOCK.size()+2, "Starter rocket hangs, parts on the floor")
 	var start_angle: float = h2.player.rotation.y
 	var sensitivity: int = nav.options.sensitivity
 	nav.options.sensitivity = 0
@@ -329,7 +324,7 @@ func _run() -> void:
 	var sample := part_of(h2,"capsule")
 	h2.player.respawn()
 	h2.social.desk.collision_layer = 0   # the Field Kit table stands in the turning circle
-	sample.global_position = Vector3(.35,1.8,11)
+	sample.global_position = Vector3(.35,1.8,18)
 	await settle(5)
 	h2.click()
 	check(h2.carried==sample and h2.contacts[0].distance_to(h2.contacts[1])>.18,"Click resolves two surface contacts")

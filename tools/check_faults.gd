@@ -16,6 +16,9 @@ func run():
 	var s = root.get_node("Session")
 	var w = root.get_node("Workshop")
 	s.set_career(false)
+	s.career = true
+	Contracts.reset()        # both books start empty
+	s.career = false
 	Contracts.reset()
 	check(w.decode(FileAccess.get_file_as_string("res://data/kryos_express.json")),"Kryos Express loads")
 	change_scene_to_file("res://scenes/launch.tscn")

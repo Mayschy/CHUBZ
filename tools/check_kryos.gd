@@ -8,6 +8,10 @@ func run():
 	if not w.decode(FileAccess.get_file_as_string("res://data/kryos_express.json")) or not w.valid():
 		quit(1)
 		return
+	if OS.has_environment("CHUBZ_RCS") and not load("res://tools/gear_design.gd").refit(w):   # the autopilot with four R-4 on
+		push_error("No room for R-4 blocks")
+		quit(1)
+		return
 	if OS.has_environment("TEST_FREIGHT"):
 		if Contracts.active():
 			push_error("Use an isolated test profile without an active contract")

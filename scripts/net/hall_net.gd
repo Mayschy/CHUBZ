@@ -18,7 +18,8 @@ const HISTORY := 24
 const P_INTS := 4                 # peer, emotion, held part, toss flags (1 flip, 2 caught)
 const P_FLOATS := 12              # pos, yaw, look, contact a, contact b, toss 0..1
 const ROCKET_FLOATS := 8
-const STAGE_FLOATS := 6
+const STAGE_FLOATS := 8            # hook, lift position, yaw, deck height, bridge, front gate
+const LIFT_ID := -2               # in place of a held part: pulls the lift
 
 var hall: HallSession
 var avatars: Dictionary = {}      # peer -> HallPlayer (host: remote peers; client: everyone else)
@@ -36,7 +37,7 @@ var full_timer: float = 0.0
 var layout_timer: float = 0.0
 var layout_text: String = ""
 var last_count: int = -1
-var deck: float = -1.0
+var tows: Dictionary = {}         # host: peer pulling the lift -> {offset, contacts}
 var clock: float = 0.0            # host: seconds since this hangar opened
 # client side
 var history: Dictionary = {}      # key -> [[t, values...], ...]
@@ -137,6 +138,7 @@ func _make_avatar(peer: int) -> CharacterBody3D:
 
 func _drop_avatar(peer: int) -> void:
 	carry.release(peer)
+	tows.erase(peer)
 	if avatars.has(peer):
 		var body: Node = avatars[peer]
 		body.grip.queue_free()
@@ -204,26 +206,53 @@ func _host_step(delta: float) -> void:
 		body.rotation.y = input.yaw
 		body.look_x = input.look
 		body.head.rotation.x = input.look
-	# Crane panel and stair: a client's Q/E counts where its Chubz stands.
+	# Crane panel and lift: a client's Q/E counts where its Chubz stands.
 	var crane := 0.0
-	var stair := 0.0
+	var deck := 0.0
 	for peer in avatars:
 		var lift: float = inputs[peer].lift
 		var at: Vector3 = avatars[peer].position
 		if Vector2(at.x - hall.PANEL.x, at.z - hall.PANEL.z).length() < 3.5:
 			crane += lift
-		elif hall.gantry.carries(at + Vector3(0,.05,0)):
-			stair += lift
+		elif hall.gantry.controls(at + Vector3(0,.05,0)) and not tows.has(peer):
+			deck += lift
 	hall.crane_input = clampf(crane, -1, 1)
-	hall.gantry_input = clampf(stair, -1, 1)
-	# Ride the deck like the local player does.
-	if deck >= 0 and hall.gantry.height != deck:
-		for peer in avatars:
-			var body: CharacterBody3D = avatars[peer]
-			if hall.gantry.over_deck(body.global_position + Vector3(0,.1,0)):
-				body.position.y += hall.gantry.height - deck
-	deck = hall.gantry.height
+	hall.gantry_input = clampf(deck, -1, 1)
+	for peer in avatars:
+		avatars[peer].tow_slow = 1.0
+		if not tows.has(peer):
+			continue
+		if avatars[peer].global_position.distance_to(hall.gantry.global_position) > 16.0:
+			release_lift(peer)
+		else:
+			hall.grip.pull(avatars[peer], tows[peer].offset)
 	carry.step(delta)
+
+
+## A guest takes the lift by hand, like hall_grip.begin_tow.
+func grab_lift(peer: int, point: Vector3) -> void:
+	var body: CharacterBody3D = avatars[peer]
+	if hall.gantry.carries(body.global_position + Vector3(0,.05,0)):
+		tell(peer, "Step off the lift to pull it", SetDressing.WARNING)
+		return
+	carry.release(peer)
+	var grip: Vector3 = hall.gantry.to_local(point)
+	var second: Vector3 = grip - hall.gantry.global_basis.inverse() * body.camera.global_basis.x * .32
+	tows[peer] = {"offset": body.global_transform.affine_inverse() * hall.gantry.global_transform, "contacts": [grip, second]}
+	body.grip.body = hall.gantry
+	body.grip.contacts = tows[peer].contacts
+
+
+func release_lift(peer: int) -> void:
+	if tows.erase(peer) and avatars.has(peer):
+		avatars[peer].grip.body = null
+
+
+## Why the deck stopped, for the guests who are at its buttons.
+func tell_riders(text: String) -> void:
+	for peer in avatars:
+		if inputs[peer].lift != 0.0 and hall.gantry.controls(avatars[peer].global_position + Vector3(0,.05,0)):
+			tell(peer, text, SetDressing.WARNING)
 
 
 func _net_id(body: Node) -> int:
@@ -243,17 +272,19 @@ func _send_state() -> void:
 	var ints := PackedInt32Array()
 	var floats := PackedFloat32Array([clock])
 	# players: the host itself, then remote peers
-	var everyone := [[1, hall.player, hall.carried, hall.contacts,
+	var everyone := [[1, hall.player, hall.gantry if hall.towing else hall.carried, hall.contacts,
 		hall.toss / hall.TOSS_TIME if hall.carried else 0.0, int(hall.grip.toss_flip) + 2 * int(hall.caught)]]
 	for peer in avatars:
 		var hold: Dictionary = holds.get(peer, {})
+		if tows.has(peer):
+			hold = {"body": hall.gantry, "contacts": tows[peer].contacts}
 		everyone.append([peer, avatars[peer], hold.get("body"), hold.get("contacts", [Vector3.ZERO, Vector3.ZERO]),
 			hold.get("toss", 0.0) / hall.TOSS_TIME, int(hold.get("flip", false)) + 2 * int(hold.get("caught", false))])
 	ints.append(everyone.size())
 	for item in everyone:
 		var body: CharacterBody3D = item[1]
 		var held_body: Node = item[2]
-		ints.append_array([item[0], body.emotion, _net_id(held_body) if is_instance_valid(held_body) and held_body.get_parent() == hall.free_parts else -1, item[5]])
+		ints.append_array([item[0], body.emotion, LIFT_ID if held_body == hall.gantry else _net_id(held_body) if is_instance_valid(held_body) and held_body.get_parent() == hall.free_parts else -1, item[5]])
 		var p := body.global_position
 		var c: Array = item[3]
 		floats.append_array([p.x, p.y, p.z, body.rotation.y, body.look_x, c[0].x, c[0].y, c[0].z, c[1].x, c[1].y, c[1].z, item[4]])
@@ -261,7 +292,8 @@ func _send_state() -> void:
 	var q := hall.rocket.global_basis.get_rotation_quaternion()
 	floats.append_array([1.0 if hall.rocket.visible else 0.0, r.x, r.y, r.z, q.x, q.y, q.z, q.w])
 	var g := hall.gantry.global_position
-	floats.append_array([hall.hook_y, g.x, g.y, g.z, hall.gantry.rotation.y, hall.gantry.height])
+	floats.append_array([hall.hook_y, g.x, g.y, g.z, hall.gantry.rotation.y, hall.gantry.height,
+		hall.gantry.bridge, float(hall.gantry.front_open)])
 	var listed := []
 	for body: RigidBody3D in hall.free_parts.get_children():
 		if full or not body.sleeping or carry.held(body) or body == hall.carried:
@@ -285,6 +317,7 @@ func hall_ready() -> void:
 		return
 	ready_peers[peer] = true
 	layout_text = ""
+	Session.send(rpc_id.bind(peer, "supply", hall.orders.packed()), 64)
 
 
 @rpc("authority", "reliable")
@@ -308,13 +341,19 @@ func act(kind: String, args: Array) -> void:
 	match kind:
 		"grab":
 			var part: RigidBody3D = parts.get(int(args[0]))
-			if not is_instance_valid(part) or part.get_parent() != hall.free_parts:
-				return
+			if not is_instance_valid(part) or part.get_parent() != hall.free_parts or part.freeze:
+				return                    # frozen: still on its way down the delivery tube
 			var point: Vector3 = part.to_global(args[1])
 			if body.camera.global_position.distance_to(point) > hall.REACH + 2.0 + GRAB_SLACK:
 				return
+			release_lift(peer)
 			carry.grab(peer, part, point)
+		"tow":
+			var point: Vector3 = hall.gantry.to_global(args[0])
+			if body.camera.global_position.distance_to(point) <= hall.REACH + 2.0 + GRAB_SLACK:
+				grab_lift(peer, point)
 		"release":
+			release_lift(peer)
 			carry.release(peer)
 		"wheel":
 			if holds.has(peer):
@@ -336,9 +375,7 @@ func act(kind: String, args: Array) -> void:
 			if body.global_position.distance_to(hall.orders.DESK) > 3.8 + GRAB_SLACK:
 				refusal = "Walk up to the parts counter first."
 			elif id in Workshop.CATALOG:
-				refusal = hall.orders.request(id)
-				if refusal == "":
-					hall.orders.orderer = peer
+				refusal = hall.orders.request(id, peer)
 			Session.send(rpc_id.bind(peer, "order_result", refusal == "", refusal), 64)
 
 
@@ -366,7 +403,18 @@ func tell(peer: int, text: String, tint: Color) -> void:
 		Session.send(rpc_id.bind(peer, "notice", text, tint), text.length() + 16)
 
 
+## Host: the delivery tube or its queue changed; guests play the same sequence.
+func share_supply() -> void:
+	Session.to_peers(self, ready_peers, "supply", [hall.orders.packed()], 64)
+
+
 # ---------------------------------------------------------------- client
+
+
+@rpc("authority", "reliable")
+func supply(state: Array) -> void:
+	if is_inside_tree() and Session.is_client():
+		hall.orders.mirror(state, DELAY)
 
 
 @rpc("authority", "reliable")
@@ -375,7 +423,7 @@ func order_result(ok: bool, text: String) -> void:
 		return
 	order_reply = "" if ok else text
 	if ok:
-		hall.show_notice("Order accepted   /   delivery at bay 02", SetDressing.READY)
+		hall.show_notice("Order accepted   /   watch the tube", SetDressing.READY)
 		if hall.orders.ui.visible:
 			hall.orders.accepted()
 	elif hall.orders.ui.visible:
@@ -437,10 +485,11 @@ func state(ints: PackedInt32Array, floats: PackedFloat32Array) -> void:
 			body.emotion = emotion
 			body.mood_time = 1.0 if emotion else 0.0
 		var grip: RemoteGrip = body.grip
-		grip.body = parts.get(held_id) if held_id >= 0 else null
+		grip.body = parts.get(held_id) if held_id >= 0 else hall.gantry if held_id == LIFT_ID else null
 		grip.contacts = [Vector3(values[5], values[6], values[7]), Vector3(values[8], values[9], values[10])]
 		if peer == Session.me():
 			holding = held_id
+			hall.towing = held_id == LIFT_ID
 		_push("p%d" % peer, [t, Vector3(values[0], values[1], values[2]), values[3], values[4], values[11], toss_flags])
 	for peer in avatars.keys():
 		if not seen.has(peer):
@@ -451,7 +500,7 @@ func state(ints: PackedInt32Array, floats: PackedFloat32Array) -> void:
 	_push("rocket", [t, Vector3(rocket[1], rocket[2], rocket[3]), Quaternion(rocket[4], rocket[5], rocket[6], rocket[7]).normalized()])
 	var stage := floats.slice(f, f + STAGE_FLOATS)
 	f += STAGE_FLOATS
-	_push("stage", [t, stage[0], Vector3(stage[1], stage[2], stage[3]), stage[4], stage[5]])
+	_push("stage", [t, stage[0], Vector3(stage[1], stage[2], stage[3]), stage[4], stage[5], stage[6], stage[7]])
 	var listed: int = ints[i]
 	var full: bool = ints[i + 1] == 1
 	i += 2
@@ -538,6 +587,7 @@ func _client_frame(delta: float) -> void:
 			var height: float = lerpf(a[4], b[4], w)
 			if absf(height - hall.gantry.height) > .001:
 				hall.gantry.set_height(height)
+			hall.gantry.mirror_bridge(lerpf(a[5], b[5], w), b[6] > .5)
 		else:
 			var body: RigidBody3D = parts.get(int(key.substr(1)))
 			if body:
@@ -628,7 +678,7 @@ func client_event(event: InputEvent) -> bool:
 			KEY_E:
 				if hall.console_open:
 					return false
-				if hall.orders.nearby():
+				if hall.orders.nearby() or hall.contracts.nearby():
 					# Parts terminal works for guests: the menu is local, orders go to the host.
 					if holding >= 0:
 						send_act("release", [])
@@ -662,7 +712,10 @@ func client_event(event: InputEvent) -> bool:
 
 
 func grab_aimed() -> bool:
-	var hit: Dictionary = hall.player.ray(hall.FREE_LAYER, hall.REACH + 2.0)
+	var hit: Dictionary = hall.player.ray(hall.FREE_LAYER | hall.GANTRY_LAYER, hall.REACH + 2.0)
+	if not hit.is_empty() and hit.collider == hall.gantry:
+		send_act("tow", [hall.gantry.to_local(hit.position)])
+		return true
 	if hit.is_empty() or not hit.collider.has_meta("net"):
 		return false
 	var body: Node3D = hit.collider

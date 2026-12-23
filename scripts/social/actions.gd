@@ -3,7 +3,7 @@ extends CanvasLayer
 const Props = preload("res://scripts/props.gd")
 const Kit = preload("res://scripts/social/kit.gd")
 const Chubz = preload("res://scripts/chubz/chubz.gd")
-const TABLE := Vector3(3.3,0,14)
+const TABLE := Vector3(4.4,0,21)
 var scene
 var hall := false
 var state := {}

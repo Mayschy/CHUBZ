@@ -5,7 +5,7 @@ signal lighting(enabled: bool)
 
 ## Shop cards and atlas slots share this order. Append new parts and rerun tools/build_order_sheet.gd.
 const SHOP_ORDER := ["capsule","chute","shield","lamp","adapter",
-	"tank","wide","engine","heavy","ring","wide_ring","brace","ejector","fin","wing","ladder","leg","passenger","cargo","booster","fairing",
+	"tank","wide","engine","heavy","ring","wide_ring","brace","ejector","fin","wing","ladder","leg","big_leg","rcs","passenger","cargo","booster","fairing",
 	"collar","lounge","taper","titan","quad","titan_ring","aurora","horizon","shoulder","battery","solar","drogue","sunbook","titan_shield"]
 const CATALOG = {
 	"battery":preload("res://data/parts/battery.tres"),
@@ -26,6 +26,8 @@ const CATALOG = {
 	"fairing":preload("res://data/parts/fairing.tres"),
 	"ladder":preload("res://data/parts/ladder.tres"),
 	"leg":preload("res://data/parts/leg.tres"),
+	"big_leg":preload("res://data/parts/big_leg.tres"),
+	"rcs":preload("res://data/parts/rcs.tres"),
 	"lamp":preload("res://data/parts/lamp.tres"),
 	"engine":RocketStack.ENGINE,"tank":RocketStack.TANK,"capsule":RocketStack.CAPSULE,
 	"passenger":RocketStack.PASSENGER,
@@ -209,13 +211,15 @@ func encode() -> String:
 
 
 ## v0.0.20: the current layout is the design stored in `path` (same parts,
-## positions, stages and stops; loaded cargo does not matter).
-func matches_file(path: String) -> bool:
+## positions, stages and stops; loaded cargo does not matter). `refit` also accepts
+## R-4 blocks bolted on: the autopilots fly such a rocket just the same.
+func matches_file(path: String, refit := false) -> bool:
+	var rows := layout.filter(func(row): return row.id!="rcs") if refit else layout
 	var data = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
-	if not data is Dictionary or not data.get("parts") is Array or data.parts.size() != layout.size():
+	if not data is Dictionary or not data.get("parts") is Array or data.parts.size() != rows.size():
 		return false
-	for i in layout.size():
-		var row: Dictionary = layout[i]
+	for i in rows.size():
+		var row: Dictionary = rows[i]
 		var source: Array = data.parts[i]
 		if row.id != source[0] or row.pos.distance_to(Vector3(source[1],source[2],source[3])) > .02 \
 				or row.limit != source[6] or (row.id!="chute" and row.stage!=source[7]) or row.stop != source[8]:

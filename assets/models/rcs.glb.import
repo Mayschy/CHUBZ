@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://dwn6opv20ye82"
-path="res://.godot/imported/hoist.glb-2eae0490107d2570a24ab9497f478617.scn"
+uid="uid://meu7b3hi57l8"
+path="res://.godot/imported/rcs.glb-98433d01f28fd6c46ea503ddf8c51f48.scn"
 
 [deps]
 
-source_file="res://assets/models/hoist.glb"
-dest_files=["res://.godot/imported/hoist.glb-2eae0490107d2570a24ab9497f478617.scn"]
+source_file="res://assets/models/rcs.glb"
+dest_files=["res://.godot/imported/rcs.glb-98433d01f28fd6c46ea503ddf8c51f48.scn"]
 
 [params]
 
@@ -42,13 +42,13 @@ materials/extract_format=0
 materials/extract_path=""
 _subresources={
 "materials": {
-"hoist baked": {
+"rcs baked": {
 "use_external/enabled": true,
-"use_external/fallback_path": "res://assets/textures/parts/hoist.tres",
-"use_external/path": "res://assets/textures/parts/hoist.tres"
+"use_external/fallback_path": "res://assets/textures/parts/rcs.tres",
+"use_external/path": "res://assets/textures/parts/rcs.tres"
 }
 }
 }
 gltf/naming_version=2
-gltf/embedded_image_handling=2
-gltf/texture_map_mode=1
+gltf/embedded_image_handling=1
+gltf/texture_map_mode=0

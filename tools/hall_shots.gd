@@ -76,7 +76,7 @@ func _run() -> void:
 	view(hall,hall.PANEL+Vector3(.38,0,1.45),hall.PANEL+Vector3.UP*1.04)
 	await shot("controls")
 	view(hall,Vector3(-21,0,16),Vector3(-12,2,7))
-	await shot("stair")
+	await shot("lift")
 	view(hall,Vector3(1,0,5),Vector3(0,hall.hook_y+1,0))
 	await shot("hook")
 	# assemble capsule + tank + engine on the crane
@@ -99,14 +99,14 @@ func _run() -> void:
 	await shot("h_ghost")
 	hall.ghost.visible = false
 	w.freeze = false
-	# stair next to the rocket, Chubz on the deck
-	hall.gantry.global_position = Vector3(-10.5,0,5)
+	# lift next to the rocket, Chubz on the deck
+	hall.gantry.global_position = Vector3(-5.5,0,3)
 	hall.gantry.rotation.y = -0.6
 	hall.gantry.set_height(7.0)
 	for i in 30: await physics_frame
 	view(hall,Vector3(14,0,16),Vector3(-4,5,2))
-	await shot("h_stair")
-	var deck = hall.gantry.to_global(Vector3(5.5,7.2,0))
+	await shot("h_lift")
+	var deck = hall.gantry.to_global(Vector3(0,7.2,0))
 	view(hall,deck,hall.rocket.global_position + Vector3(0,-2,0))
 	for i in 10: await physics_frame
 	await shot("h_deck")

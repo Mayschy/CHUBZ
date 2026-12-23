@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://b1kg1s7o6imxq"
-path="res://.godot/imported/assembly_hall.glb-efa894f9062297abca8375478fe5a9c2.scn"
+uid="uid://p8m8e3itko5m"
+path="res://.godot/imported/console.glb-224ae21e5d0c47449c7626d6654ce92d.scn"
 
 [deps]
 
-source_file="res://assets/models/assembly_hall.glb"
-dest_files=["res://.godot/imported/assembly_hall.glb-efa894f9062297abca8375478fe5a9c2.scn"]
+source_file="res://assets/models/sites/console.glb"
+dest_files=["res://.godot/imported/console.glb-224ae21e5d0c47449c7626d6654ce92d.scn"]
 
 [params]
 

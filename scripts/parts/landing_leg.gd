@@ -5,6 +5,11 @@ const THIGH := .68
 const SHIN := .54
 const TRAVEL := 1.31
 
+const SECONDS := 1.35
+const ABSORB := 1.0
+const BEAMS := [Vector2(.112,.132),Vector2(.112,.132)]   # collision section of both links
+const PLATE := Vector3(.32,.08,.36)
+
 static func joints(t: float) -> Array:
 	var sweep := smoothstep(0,.66,t)
 	var unfold := smoothstep(.16,.88,t)
@@ -19,6 +24,9 @@ static func joints(t: float) -> Array:
 static func sole(t: float) -> Vector3:
 	var j := joints(t)
 	return j[3]+Vector3.DOWN.rotated(Vector3.BACK,j[4])*.10
+
+static func low(t: float) -> Vector3:
+	return sole(t)
 
 static func pose(model: Node3D,t: float) -> void:
 	var j := joints(t)

@@ -62,6 +62,8 @@ def railing(s, a, b, h=1.0, color=AMBER, gap=1.6):
         s.tube([p, p+(0, h, 0)], .035, STEEL, 6)
     for k in (.5, 1):
         s.tube([a+(0, h*k, 0), b+(0, h*k, 0)], .04, color, 6)
+    if abs(a[1]-b[1]) < .1 and np.linalg.norm(b-a) > .3:
+        s.solid((a+b)/2+(0, h/2, 0), (.12, h, float(np.linalg.norm(b-a))), yaw=math.degrees(math.atan2(b[0]-a[0], b[2]-a[2])))
 
 
 def ladder(s, at, h, yaw=0):
@@ -85,6 +87,19 @@ def aircon(s, at, yaw=0):
         s.cyl((0, .88, 0), .34, .03, DARK, b=.005)
         for i in range(4):
             s.box((0, .22+i*.16, .56), (1.1, .07, .05), STEEL, .02)
+
+
+def forklift(s, at, yaw=0, color=AMBER):
+    with s.push(at, yaw):
+        s.box((0, .8, -.3), (1.4, .9, 2.0), color, .16); s.box((0, 1.0, -1.15), (1.3, 1.0, .5), NAVY, .14)
+        for x in (-.6, .6): s.tube([(x, 1.1, .5), (x, 2.5, .35), (x, 2.5, -.95), (x, 1.3, -1.1)], .05, NAVY, 6)
+        s.box((0, 2.55, -.3), (1.4, .1, 1.6), NAVY, .04); s.box((0, 1.35, -.6), (.6, .12, .55), DARK, .05); s.box((0, 1.65, -.88), (.6, .55, .12), DARK, .05)
+        s.tube([(0, 1.3, .25), (0, 1.75, .05)], .035, DARK, 6); s.ring((0, 1.78, .04), .19, .025, DARK, 18, 6, pitch=-25)
+        for x in (-.35, .35): s.box((x, 1.6, .95), (.14, 3.0, .16), STEEL, .04); s.box((x, .55, 1.6), (.18, .08, 1.3), SILVER, .02)
+        for x in (-.7, .7):
+            for z in (-1, .45):
+                with s.push((x, .38, z), roll=90): s.cyl((0, -.14, 0), .38, .28, RUBBER, seg=16, b=.07)
+        s.solid((0, 1.2, .2), (1.6, 2.4, 3.4))
 
 
 def antenna(s, at, h=4, arms=3):
@@ -165,8 +180,10 @@ def _barrel(s, color):
 
 
 def cone(s, at):
+    s.soft = True
     s.box((at[0], at[1]+.03, at[2]), (.46, .06, .46), NAVY, .02)
     s.lathe(at, [(.19, .05), (.13, .3), (.09, .5), (.05, .66), (0, .68)], ORANGE, 14, bands=[ORANGE, CREAM, ORANGE, ORANGE])
+    s.soft = False
 
 
 def pipe(s, pts, r=.12, color=SILVER, joints=True):
@@ -268,12 +285,14 @@ def buggy(s, at, yaw=0, color=TEAL):
 
 def plant(s, at, h=.7, pot=ORANGE, seed=0):
     r = np.random.default_rng(seed)
+    s.soft = True
     with s.push(at):
         s.lathe((0, 0, 0), [(0, 0), (.2, 0), (.27, .34), (.3, .36), (.3, .42), (.24, .42), (.22, .36), (0, .36)], pot, 16)
         for i in range(7):
             a = i*51+r.uniform(-12, 12)
             with s.push((0, .36, 0), yaw=a, pitch=r.uniform(12, 52)):
                 s.ball((0, h*.48, 0), h*.5, LEAF if i % 2 else "#74b957", (.26, 1, .1), 10, rows=7)
+    s.soft = False
 
 
 def rock(s, at, r, color=STONE, seed=0, flat=.7):
@@ -286,7 +305,9 @@ def rock(s, at, r, color=STONE, seed=0, flat=.7):
 
 def drift(s, at, r, h, color=SNOW, yaw=0, long=1.6):
     """A bank of snow or sand."""
+    s.soft = True
     s.ball((at[0], at[1]-h*.35, at[2]), 1, color, (r*long, h*1.35, r), 22, rows=9, yaw=yaw, cut=0)
+    s.soft = False
 
 
 def icicles(s, a, b, n, most=.9, seed=1):
@@ -302,6 +323,7 @@ def steps(s, at, n, w=1.6, yaw=0, rise=.2, run=.34, color=CONCRETE):
     with s.push(at, yaw):
         for i in range(n):
             s.box((0, rise*(i+.5), -run*i), (w, rise, run+.04), color, .025)
+        s.data.setdefault("ramps", []).append([[round(float(v), 3) for v in s.world(p)] for p in ((0, 0, run*.8), (0, rise*n, -run*(n-1)))]+[w, .2])
 
 
 def bunting(s, a, b, n=9, sag=.7):

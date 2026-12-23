@@ -240,14 +240,15 @@ func _pump(delta: float) -> void:
 		return
 	var capacity := target.liquid_capacity()
 	var before := target.liquid_fuel()
-	if before >= capacity - .001:
+	target.rcs.refill(delta * target.rcs.SUPPLY / FILL_SECONDS)
+	if before >= capacity - .001 and target.rcs.full():
 		pumping = false
 		fill = 1.0
 		pump_note = "Tanks full"
 		return
 	var added := target.refuel(capacity / FILL_SECONDS * delta)
 	pumped += added
-	pumping = added > 0.0
+	pumping = added > 0.0 or not target.rcs.full()
 	fill = target.liquid_fuel() / capacity
 
 

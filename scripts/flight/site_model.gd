@@ -6,7 +6,8 @@ extends Node3D
 const Props = preload("res://scripts/props.gd")
 const Kit = preload("res://scripts/fx/fx_kit.gd")
 const GLOWS := {"BeaconWindow": ["28556b","ffcf8a",.0,1.5], "BeaconStrip": ["fff1cd","ffe9c0",.35,3.2],
-	"BeaconAmber": ["ff8a3a","ff7a2a",.9,4.0], "Glass": ["8fd0dc","ffc6e6",.0,.35]}   # colour, glow, by day, by night
+	"BeaconAmber": ["ff8a3a","ff7a2a",.9,4.0], "Skylight": ["9fc4d6","b4def2",1.15,.03],
+	"Glass": ["8fd0dc","ffc6e6",.0,.35]}   # colour, glow, by day, by night
 
 static var _paints := {}
 var spinners: Array = []      # [node, radians per second, axis]
@@ -27,6 +28,7 @@ func build(id: String, dust := Color("#8f8a72"), cover := Color.WHITE, amount :=
 	for mesh: MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):
 		mesh.visibility_range_end = 5000
 		mesh.gi_mode = GeometryInstance3D.GI_MODE_STATIC
+		if mesh.name=="Glazing": mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for i in mesh.mesh.get_surface_count():
 			var key := String(mesh.mesh.surface_get_material(i).resource_name)
 			if key=="Paint":
@@ -40,6 +42,11 @@ func build(id: String, dust := Color("#8f8a72"), cover := Color.WHITE, amount :=
 	solid.physics_material_override.friction = .9
 	for row in data.boxes:
 		Props.collider(solid,_v(row[1]),_v(row[0])).rotation.y = deg_to_rad(row[2])
+	for row in data.get("ramps",[]):      # a walkable slab from one point up to another
+		var slope := CollisionShape3D.new()
+		slope.shape = BoxShape3D.new()
+		solid.add_child(slope)
+		_slab(slope,_v(row[0]),_v(row[1]),row[2],row[3])
 	for row in data.drums:
 		var drum := CylinderShape3D.new()
 		drum.radius = row[1]
@@ -60,6 +67,14 @@ func build(id: String, dust := Color("#8f8a72"), cover := Color.WHITE, amount :=
 		if node and row[1]: spinners.append([node,float(row[1])*TAU/60.,Vector3.BACK if String(row[0]).begins_with("Rotor") else Vector3.UP])
 	for row in data.smoke: add_child(_puff(_v(row[0]),String(row[1]),float(row[2])))
 	return self
+
+
+static func _slab(shape: CollisionShape3D, a: Vector3, b: Vector3, width: float, thick: float) -> void:
+	var dir := (b-a).normalized()
+	var side := dir.cross(Vector3.UP).normalized()
+	var up := side.cross(dir)
+	(shape.shape as BoxShape3D).size = Vector3((b-a).length(),thick,width)
+	shape.transform = Transform3D(Basis(dir,up,side),(a+b)*.5-up*thick*.5)
 
 
 static func _v(a: Array) -> Vector3:
@@ -86,7 +101,7 @@ func _glow(key: String) -> StandardMaterial3D:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		m.albedo_color.a = .24
 		m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	glows.append([m,row[2],row[3]])
+	glows.append([m,row[2],row[3],key=="Skylight"])
 	return m
 
 
@@ -112,12 +127,13 @@ func _puff(at: Vector3, kind: String, size: float) -> GPUParticles3D:
 	return puff
 
 
-## night 0..1: lamps, windows and beacons.
-func light(night: float) -> void:
+## night 0..1: lamps, windows and beacons. `burning`: indoors the lamps never go out.
+func light(night: float, burning := 0.0) -> void:
+	var lit := maxf(night,burning)
 	for row in lamps:
-		row[0].light_energy = row[1]*night
-		row[0].visible = night>.04
-	for row in glows: row[0].emission_energy_multiplier = lerpf(row[1],row[2],night)
+		row[0].light_energy = row[1]*lit
+		row[0].visible = lit>.04
+	for row in glows: row[0].emission_energy_multiplier = lerpf(row[1],row[2],night if row[3] else lit)
 
 
 func _process(dt: float) -> void:

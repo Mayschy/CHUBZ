@@ -57,28 +57,28 @@ func _ready() -> void:
 	env.ssao_intensity = 1.45
 	env.ssil_intensity = .56
 	env.volumetric_fog_density = .004 if indoor else .00065
-	env.volumetric_fog_length = 36 if indoor else 130
-	sun.directional_shadow_max_distance = (55*hall_scale) if indoor else 180
+	env.volumetric_fog_length = 36 if indoor and hall_model=="" else 130
+	sun.directional_shadow_max_distance = (150 if hall_model!="" else 55*hall_scale) if indoor else 180
 	sun.light_angular_distance = .62
+	if hall_model!="":      # near splits missed the roof and lit the floor
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		sun.light_angular_distance = .15
+		sun.shadow_bias = .16
+		sun.shadow_normal_bias = 3.2
 	add_child(sun)
-	var site := load((hall_model if hall_model != "" else "res://assets/models/hall.glb") if indoor else "res://assets/models/backdrop.glb") as PackedScene
-	structure = site.instantiate()
-	if indoor and hall_model == "":
-		structure.scale = Vector3.ONE*hall_scale
+	if hall_model != "":
+		port = SiteModel.new()
+		structure = port.build(hall_model,Color("#5b646b"))
+	else:
+		structure = load("res://assets/models/hall.glb" if indoor else "res://assets/models/backdrop.glb").instantiate()
+		if indoor: structure.scale = Vector3.ONE*hall_scale
 	add_child(structure)
 	for node in structure.find_children("*","MeshInstance3D",true,false):
+		if hall_model != "": break
 		for i in node.mesh.get_surface_count():
 			var mat = node.get_active_material(i)
 			if mat and mat.resource_name in ["Floor","Precast","Tarmac","Cladding"]:
 				finish_surface(mat)
-			if hall_model!="" and mat:
-				if mat.resource_name in ["Safety","Steel","Navy","Grating","Alloy","Enamel"]:
-					finish_surface(mat)
-					mat.uv1_scale = Vector3.ONE*.4
-				if mat.resource_name=="Tint":
-					mat.emission_enabled = true
-					mat.emission = Color("#82c8e8")
-					mat.emission_energy_multiplier = .68
 			if mat and mat.resource_name.begins_with("Beacon"):
 				var window = mat.duplicate()
 				node.set_surface_override_material(i,window)
@@ -90,13 +90,15 @@ func _ready() -> void:
 		structure.add_child(port.build("port"))
 		add_child(preload("res://scripts/landscape.gd").new())
 	if indoor:
-		for x in [-1,1]:
-			for z in [-1,1]:
-				fixtures.append(Props.lamp(self,Vector3(5*x,7,5*z)*hall_scale,Color("#ceeaff") if x<0 else Color("#ffdfb6"),23*hall_scale))
+		if hall_model == "":
+			for x in [-1,1]:
+				for z in [-1,1]:
+					fixtures.append(Props.lamp(self,Vector3(5*x,7,5*z)*hall_scale,Color("#ceeaff") if x<0 else Color("#ffdfb6"),23*hall_scale))
+		var room := Vector3(92,74,92) if hall_model!="" else Vector3(31,20,31)*hall_scale
 		probe = ReflectionProbe.new()
-		probe.size = Vector3(31,20,31)*hall_scale
-		probe.origin_offset = Vector3.DOWN*6*hall_scale
-		probe.position.y = 10*hall_scale
+		probe.size = room
+		probe.position.y = room.y*.5
+		probe.origin_offset = Vector3.DOWN*room.y*.3
 		probe.box_projection = true
 		probe.interior = true
 		add_child(probe)
@@ -139,10 +141,14 @@ func apply_day(up: Vector3) -> void:
 	var solar: Vector3 = settings.solar_dir()
 	sun.basis = Basis.looking_at(-solar,Vector3.BACK)
 	sun.light_color = Color(a[3]).lerp(Color(b[3]),t)
-	sun.light_energy = lerpf(a[4],b[4],t)
+	sun.light_energy = lerpf(a[4],b[4],t)*(1.5 if hall_model!="" else 1.)
 	environment.ambient_light_color = Color("#bbd4ed").lerp(Color("#91b5fc"),darkness)
 	environment.ambient_light_energy = lerpf(a[5],b[5],t)+(.16 if indoor else .0)+.27*darkness
 	environment.fog_light_color = colors[1]
+	if hall_model!="":      # white walls and lamps: the sky outside only tints it
+		environment.ambient_light_color = Color("#d8d6d0").lerp(Color("#8fa6cf"),darkness*.7)
+		environment.ambient_light_energy *= .62
+		environment.fog_light_color = Color("#a9adad").lerp(Color("#1c2836"),darkness)
 	illuminate(lerpf(a[6],b[6],t))
 
 
@@ -152,7 +158,7 @@ func illuminate(value: float) -> void:
 	for lamp in fixtures:
 		lamp.light_energy = 1.2+value*3.2
 		lamp.visible = lamp.light_energy>.01
-	if port: port.light(value)
+	if port: port.light(value,.55 if hall_model!="" else 0.)
 	for mat in emissive:
 		mat.emission_energy_multiplier = (.82 if indoor else .04)+value*2.7
 

@@ -52,6 +52,8 @@ var fuel: float = 0.0
 var throttle: float = 0.0
 var steering: Vector3 = Vector3.ZERO
 var stabilization: bool = true
+var rcs := preload("res://scripts/flight/rcs.gd").new()
+var push: Vector3 = Vector3.ZERO    # sideways command for the R-4 blocks, rocket space
 var delivered_thrust: float = 0.0
 var wet: float = 0.0                # submerged volume fraction
 var splash: float = 0.0             # entry speed of the latest splash, consumed by the flight scene
@@ -64,7 +66,7 @@ var puppet: bool = false
 func toggle_legs() -> void:
 	gear_down = not gear_down
 	for row in stack.entries:
-		if row.id=="leg": row.deployed = gear_down
+		if RocketPart.leg(row.id): row.deployed = gear_down
 
 
 func altitude() -> float:
@@ -80,6 +82,7 @@ func configure(design: RocketStack) -> void:
 	max_contacts_reported = 8
 	stack = design
 	bus.configure(stack.entries)
+	rcs.configure(stack)
 	has_chute = stack.entries.any(func(row): return row.id in ["chute","drogue"])
 	aero = Aerodynamics.new(stack)
 	gear_down = stack.entries.any(func(row): return row.get("deployed",false))
@@ -95,6 +98,10 @@ func configure(design: RocketStack) -> void:
 	stack.assemble(self, true)
 	recovery.configure(stack)
 	add_child(recovery)
+	if rcs.fitted():
+		var jets := preload("res://scripts/fx/rcs_jets.gd").new()
+		jets.rcs = rcs
+		add_child(jets)
 	for node in get_children():
 		for panel in bus.panels:
 			if node.get_meta("part_uid",-1)==panel.uid:
@@ -147,13 +154,16 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		# of mass, or any spin multiplies the distance to the floating origin.
 		var swing := incoming_spin.cross(point - state.transform.origin - state.center_of_mass)
 		var relative := incoming + swing - state.get_contact_collider_velocity_at_position(i)
+		# A K-9 foot swallows part of the blow, for the hull and for the landing report.
+		var share: float = stack.hardware.absorb(self,state.get_contact_local_shape(i)) if stack.hardware.cushioned else 1.0
 		if state.get_contact_collider_object(i) is StaticBody3D:
 			on_ground = true
-			touchdown = maxf(touchdown,relative.length())
+			touchdown = maxf(touchdown,relative.length()*share)
 		var spin_part := -swing.dot(normal)
 		var hit := -relative.dot(normal)
 		if spin_part>0:
 			hit -= spin_part*(1.0-SPIN_IMPACT_SHARE)
+		hit *= share
 		contact_speed = maxf(contact_speed,hit)
 		impact_speed = maxf(impact_speed,hit)
 		if impact_speed >= crash_speed:
@@ -202,6 +212,13 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	state.apply_torque(state.transform.basis * steering * mass * 2.5)
 	if controlled and stabilization:
 		state.apply_torque(-state.angular_velocity * mass * 1.8)
+	if controlled and rcs.fitted():
+		rcs.step(steering,push,axes.transposed()*state.angular_velocity,center_of_mass,mass,
+			RocketForces.air(height),stabilization and not on_ground,state.step)
+		state.apply_torque(axes*rcs.torque)
+		state.apply_central_force(axes*rcs.force)
+		specific_force += axes*rcs.force/mass
+		proper_g = specific_force.length()/RocketForces.STANDARD_GRAVITY
 	if on_ground and wet<=0:
 		_settle(state)
 
@@ -212,6 +229,7 @@ func _break_up(point: Vector3) -> void:
 	throttle = 0
 	delivered_thrust = 0
 	steering = Vector3.ZERO
+	push = Vector3.ZERO
 	shattered.emit.call_deferred()
 
 
@@ -443,6 +461,7 @@ func write_telemetry(t: Telemetry, flying: bool) -> void:
 	t.altitude_asl = altitude()
 	t.air_top = world.top
 	t.electric=bus
+	t.nitrogen = rcs.supply()
 	t.fuel = fuel
 	t.capacity = stack.fuel_capacity
 	t.mass = mass

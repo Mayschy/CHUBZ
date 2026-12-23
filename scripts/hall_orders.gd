@@ -1,112 +1,74 @@
 extends Node3D
-## Parts counter and pneumatic drop station. Only loose stock is dispensed.
-const Props = preload("res://scripts/props.gd")
-const DESK := Vector3(-10,0,15)
-const DROP := Vector3(-15,0,15)
-const SHEET := preload("res://assets/order_sheet.png")
+## Parts counter: takes orders, keeps the queue and feeds the delivery tube
+## (scripts/supply/delivery_tube.gd). Online the host decides; guests mirror its tube.
+
+const DESK := HallSession.COUNTER
+const DROP := HallSession.CHUTE
+const QUEUE_MAX := 3              # orders waiting behind the part in the tube
+const Desk = preload("res://scripts/ui/desk_kit.gd")
+const Thumb = preload("res://scripts/supply/part_thumb.gd")
+const Screen = preload("res://scripts/ui/world_screen.gd")
+const BLOCKED := "Order cancelled. Clear the platform."
 signal notice_requested(text: String, tint: Color)
 signal close_requested
 
 var hall: HallSession
-var ui := CanvasLayer.new()
-var status: Label
-var beacon := Props.lit(Props.paint(Color("#54e2c3")),Color("#54e2c3"))
-var busy: float = 0.0
-var pending: String = ""
+var tube := preload("res://scripts/supply/delivery_tube.gd").new()
+var ui := preload("res://scripts/supply/parts_window.gd").new()
+var screen: Screen
+var status: Label:                # the window's status line, null before it was opened
+	get: return ui.status
+var busy: float:                  # seconds until the tube is free
+	get: return tube.left()
+var pending: String = ""          # accepted, still inside the pipe
+var orderer: int = 0              # online host: peer whose part is in the tube (0 = local)
+var queue: Array = []             # [part id, peer] behind it
+var nagged: bool = false          # the "clear the platform" notice was shown for this wait
 var aim_left: float = 0.0
 var aim_from: Vector2 = Vector2.ZERO
 var aim_to: Vector2 = Vector2.ZERO
-var orderer: int = 0              # online host: peer whose order is pending (0 = local)
-# v20 station: the Contracts tab (scripts/contracts.gd)
-var tab: String = "parts"
-var tabs: Dictionary = {}         # "parts" / "contracts" -> tab Button
-var grid: GridContainer
-var board: PanelContainer
-var board_title: Label
-var board_goal: Label
-var board_brief: Label
-var board_status: Label
-var accept_button: Button
-var decline_button: Button
-var board_revision: int = -1
+
 
 func _ready() -> void:
-	var desk := preload("res://assets/models/dispatch.glb").instantiate()
-	desk.position = DESK
-	desk.scale = Vector3.ONE*.74
-	add_child(desk)
-	hall.legend(desk,Vector3(0,2.18,.138),"PARTS   /   02",.25)
-	hall.legend(desk,Vector3(0,1.85,.138),"[ E ]    ORDER PARTS",.15,SetDressing.PROMPT)
-	var base := StaticBody3D.new()
-	add_child(base)
-	hall.solid(base,DESK+Vector3.UP*.58,Vector3(3.57,1.16,1.43))
-	hall.solid(base,DESK+Vector3(0,1.53,-.25),Vector3(3.46,1.13,.77))
-	pipe()
-	ui.layer = 9
-	ui.visible = false
+	var counter := SiteModel.new().build("parts_counter",Color("#5b646b"))
+	counter.position = DESK
+	add_child(counter)
+	screen = Screen.new(Vector2(2.1,1.2),Vector2i(1050,600),paint_screen)
+	screen.position = DESK+Vector3(-.55,2.03,-.352)
+	add_child(screen)
+	tube.hall = hall
+	tube.position = DROP
+	add_child(tube)
+	tube.released.connect(deliver)
+	tube.landed.connect(arrived)
+	tube.finished.connect(func(_id): changed())
+	ui.order_requested.connect(order)
+	ui.close_requested.connect(close_requested.emit)
 	add_child(ui)
+	changed()
 
-func pipe() -> void:
-	var steel := Props.paint(Color("#405363"),1.0,.58)
-	var rim := Props.paint(Color("#ee8b2f"),1.0,.25)
-	cylinder(2.46,2.46,38.85,26.075,steel,false)
-	for y in range(9,45,6):
-		cylinder(2.55,2.55,.18,y,rim,false)
-	cylinder(2.63,2.46,1.1,6.1,rim,false)
-	cylinder(2.69,2.69,.2,5.55,steel,false)
-	cylinder(2.665,2.665,.09,5.73,beacon,false)
-	cylinder(2.73,2.73,.12,5.37,rim,false)
-	var torus := TorusMesh.new()
-	torus.inner_radius = 2.44
-	torus.outer_radius = 2.74
-	Props.mesh(self,torus,DROP+Vector3.UP*5.36,rim)
-	var throat := Props.paint(Color("#060f19"))
-	throat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	cylinder(2.395,2.395,5.6,8.16,throat,false)
-	cylinder(2.46,2.46,.1,11,throat)
-	for n in 16:
-		var lock := Props.box(self,Vector3(.21,.56,.14),Vector3.ZERO,steel)
-		lock.rotation.y = TAU*n/16.
-		lock.position = DROP+Vector3.UP*6.14+lock.basis.z*2.56
-	hall.legend(self,DROP+Vector3(0,7.53,2.49),"SUPPLY   /   02",.44,Color.WHITE)
-	var stripe := TorusMesh.new()
-	stripe.inner_radius = 2.64
-	stripe.outer_radius = 2.8
-	Props.mesh(self,stripe,DROP+Vector3.UP*.014,rim).scale.y = .12
-
-func cylinder(bottom: float, top: float, height: float, y: float, mat: Material, closed := true) -> void:
-	var mesh := Props.tube(bottom,top,height)
-	mesh.cap_bottom = closed
-	mesh.cap_top = closed
-	Props.mesh(self,mesh,DROP+Vector3.UP*y,mat)
 
 func nearby() -> bool:
 	return hall.player.global_position.distance_to(DESK)<3.8
 
+
 func open() -> void:
 	aim_left = 0
-	if hall.carried:
-		hall.end_carry()
-	hall.stop_hold()
-	hall.end_tow()
-	hall.console_open = true
-	hall.player.active = false
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	if not ui.get_child_count():
-		build_catalog()
+	Desk.sit(hall)
+	if not ui.grid: ui.build()
 	ui.visible = true
-	show_tab(tab)
+	ui.show_queue(tube.id,waiting_ids())
+	status.text = "Pick a part. It comes down the tube onto the platform."
+
 
 func hide_ui() -> void:
 	ui.visible = false
+
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and event.relative.length_squared()>0:
 		aim_left = 0
 
-func _process(_dt: float) -> void:
-	if ui.visible and board and board.visible and board_revision != Contracts.revision:
-		refresh_board()
 
 func _physics_process(dt: float) -> void:
 	if aim_left>0 and hall.player.active:
@@ -115,23 +77,15 @@ func _physics_process(dt: float) -> void:
 		hall.player.rotation.y = lerp_angle(aim_from.x,aim_to.x,t)
 		hall.player.look_x = lerpf(aim_from.y,aim_to.y,t)
 		hall.player.head.rotation.x = hall.player.look_x
-	if busy > 0:
-		busy = maxf(0,busy-dt)
-		if pending!="" and busy<=1.4:
-			var id := pending
-			var peer := orderer
-			pending = ""
-			orderer = 0
-			if blocked():
-				notice_requested.emit("Order cancelled. Clear the orange circle.",Color.WHITE)
-				if peer and hall.net:
-					hall.net.tell(peer,"Order cancelled. Clear the orange circle.",Color.WHITE)
-			else:
-				deliver(id)
-				if peer and hall.net:
-					hall.net.tell(peer,Workshop.CATALOG[id].title+"   /   Delivered at bay 02",SetDressing.SIGN_TEXT)
-		if busy == 0:
-			beacon.emission = Color("#54e2c3")
+	if hall.net and Session.is_client(): return
+	if tube.id!="":
+		watch_platform()
+	elif queue:
+		next()
+
+
+# ---------------------------------------------------------------- orders
+
 
 func order(id: String) -> void:
 	if not ui.visible or not id in Workshop.CATALOG:
@@ -144,305 +98,169 @@ func order(id: String) -> void:
 	if refusal != "":
 		status.text = refusal
 		return
-	close_requested.emit()
-	aim_at_drop()
+	accepted()
+
 
 ## Validates and queues a delivery; "" when accepted, otherwise the reason.
-## Online the host also calls this for a guest's order (no menu, no aim).
-func request(id: String) -> String:
+## Online the host also calls this for a guest's order (`peer`; no menu, no aim).
+func request(id: String, peer := 0) -> String:
 	if not id in Workshop.CATALOG:
 		return "Unknown part."
-	if busy>0:
-		return "Delivery in progress. Please wait."
-	if blocked():
-		return "Delivery blocked. Clear the orange circle first."
-	busy = 1.85
-	pending = id
-	orderer = 0
-	beacon.emission = Color("#ff8c35")
+	if queue.size()>=QUEUE_MAX:
+		return "The queue is full. %d parts are already waiting." % QUEUE_MAX
+	if tube.id=="" and queue.is_empty():
+		if blocked():
+			return "Delivery blocked. Clear the platform first."
+		begin(id,peer)
+	else:
+		queue.append([id,peer])
+		changed()
 	return ""
 
-## Client side after the host accepted: same beacon and auto-aim as Solo, no spawn.
+
+## The order went through (a guest hears it from the host): close the menu, look at the tube.
 func accepted() -> void:
-	busy = 1.85
-	pending = ""
-	beacon.emission = Color("#ff8c35")
 	close_requested.emit()
 	aim_at_drop()
 
+
+func begin(id: String, peer: int) -> void:
+	pending = id
+	orderer = peer
+	nagged = false
+	tube.start(id)
+	changed()
+
+
+## The next order waits until the last delivery has been carried away.
+func next() -> void:
+	if blocked():
+		if not tube.waiting:
+			tube.waiting = true
+			changed()
+		if not nagged:
+			nagged = true
+			say(queue[0][1],"Next in the tube: %s. Clear the platform." % Workshop.CATALOG[queue[0][0]].title,SetDressing.WARNING)
+		return
+	var row: Array = queue.pop_front()
+	begin(row[0],row[1])
+
+
+## Somebody walked in: before the part leaves the pipe the order is called off,
+## later the part stops in the air until the platform is clear.
+func watch_platform() -> void:
+	if not tube.stoppable(): return
+	var taken := blocked()
+	if taken and pending!="":
+		var peer := orderer
+		pending = ""
+		tube.cancel()
+		say(peer,BLOCKED,Color.WHITE)
+		changed()
+	elif taken!=tube.hold:
+		tube.hold = taken
+		if taken: say(orderer,"Step off the platform.",SetDressing.WARNING)
+		changed()
+
+
+func say(peer: int, text: String, tint: Color) -> void:
+	notice_requested.emit(text,tint)
+	if peer and hall.net: hall.net.tell(peer,text,tint)
+
+
 func aim_at_drop() -> void:
-	var dir: Vector3 = DROP+Vector3.UP*3.1-hall.player.camera.global_position
+	var dir: Vector3 = DROP+Vector3.UP*6.4-hall.player.camera.global_position
 	aim_from = Vector2(hall.player.rotation.y,hall.player.look_x)
 	aim_to = Vector2(atan2(-dir.x,-dir.z),asin(dir.normalized().y))
 	aim_left = .42
 
+
 func blocked() -> bool:
 	var query := PhysicsShapeQueryParameters3D.new()
 	var zone := CylinderShape3D.new()
-	zone.radius = 2.6
+	zone.radius = 3.3
 	zone.height = 10.3
 	query.shape = zone
-	query.transform.origin = DROP+Vector3.UP*5.2
-	query.collision_mask = hall.ATTACHED_LAYER | hall.FREE_LAYER | hall.GANTRY_LAYER | 8
+	query.transform.origin = DROP+Vector3.UP*(tube.PLATE+5.2)
+	query.collision_mask = hall.ATTACHED_LAYER | hall.FREE_LAYER | hall.GANTRY_LAYER | 8 | Cargo.CRATE_LAYER
 	return not get_world_3d().direct_space_state.intersect_shape(query,1).is_empty()
 
+
+## Host: the part gets its body inside the pipe; the tube brings it down.
 func deliver(id: String) -> void:
-	Navigation.sound.release_air()
-	var body: RigidBody3D = hall.spawn_part(id,DROP)
-	body.position.y += minf(5.2,10.0-Workshop.CATALOG[id].height*hall.K)
-	body.reset_physics_interpolation()
-	body.linear_velocity = Vector3(0,-6,.62)
-	body.angular_velocity = Vector3(0,.68,0)
-	notice_requested.emit(Workshop.CATALOG[id].title+"   /   Delivered at bay 02",SetDressing.SIGN_TEXT)
-
-func surface(fill: String, edge: String) -> StyleBoxFlat:
-	return SetDressing.surface(Color(fill),12,Color(edge),2)
-
-func build_catalog() -> void:
-	var shade := ColorRect.new()
-	shade.color = Color("#030f19ba")
-	ui.add_child(shade)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var center := CenterContainer.new()
-	shade.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := PanelContainer.new()
-	var skin := surface("#0c202b","#496570")
-	skin.content_margin_left = 36
-	skin.content_margin_right = 36
-	skin.content_margin_top = 26
-	skin.content_margin_bottom = 30
-	panel.add_theme_stylebox_override("panel",skin)
-	center.add_child(panel)
-	var rows := VBoxContainer.new()
-	rows.add_theme_constant_override("separation",19)
-	panel.add_child(rows)
-	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation",24)
-	rows.add_child(header)
-	SetDressing.label(header,"02   /   SUPPLY",25).modulate = Color("#ffb75a")
-	SetDressing.label(header,"Parts counter",40).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	SetDressing.button(header,"   Close   [ Esc ]   ",close_requested.emit)
-	build_tabs(rows)
-	grid = GridContainer.new()
-	grid.columns = 5 if Workshop.SHOP_ORDER.size() <= 20 else 6
-	grid.add_theme_constant_override("h_separation",15)
-	grid.add_theme_constant_override("v_separation",8)
-	rows.add_child(grid)
-	for n in Workshop.SHOP_ORDER.size():
-		var id: String = Workshop.SHOP_ORDER[n]
-		var part: RocketPart = Workshop.CATALOG[id]
-		var card := Button.new()
-		card.custom_minimum_size = Vector2(260,120)
-		card.add_theme_stylebox_override("normal",surface("#173543","#2c4b57"))
-		card.add_theme_stylebox_override("hover",surface("#235260","#78e6d6"))
-		card.add_theme_stylebox_override("pressed",surface("#127e79","#a7ffeb"))
-		card.pressed.connect(order.bind(id))
-		grid.add_child(card)
-		var tile := AtlasTexture.new()
-		tile.atlas = SHEET
-		tile.region = Rect2(n%6*320,floori(n/6.)*200,320,200)
-		card.icon = tile
-		card.expand_icon = true
-		card.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		card.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		card.add_theme_constant_override("icon_max_width",106)
-		var caption := Label.new()
-		caption.text = part.title
-		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		caption.add_theme_font_size_override("font_size",22)
-		caption.position = Vector2(0,65)
-		caption.size.x = 260
-		card.add_child(caption)
-		var mass := Label.new()
-		mass.text = "%.0f kg   /   %.2f m" % [part.dry_mass+part.propellant,part.height]
-		mass.add_theme_font_size_override("font_size",18)
-		mass.modulate = Color("#97d4d7")
-		mass.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		mass.position = Vector2(0,92)
-		mass.size.x = 260
-		card.add_child(mass)
-	build_board(rows)
-	status = Label.new()
-	rows.add_child(status)
-	status.add_theme_font_size_override("font_size",23)
-	status.modulate = SetDressing.PROMPT
+	if hall.net and Session.is_client(): return
+	pending = ""
+	tube.take(hall.spawn_part(id,DROP+Vector3.UP*tube.PLATE))
+	changed()
 
 
-# ---------------------------------------------------------------- v20 station: contracts
+func arrived(id: String) -> void:
+	if hall.net and Session.is_client(): return
+	say(orderer,Workshop.CATALOG[id].title+"   /   Delivered",SetDressing.SIGN_TEXT)
 
-## Parts | Contracts switch under the header (tools/check_orders.gd tells the
-## part cards from these buttons by their icons).
-func build_tabs(rows: VBoxContainer) -> void:
-	var bar := HBoxContainer.new()
-	bar.add_theme_constant_override("separation",10)
-	rows.add_child(bar)
-	for pair in [["parts","   Parts   "],["contracts","   Contracts   "]]:
-		var button := Button.new()
-		button.text = pair[1]
-		button.toggle_mode = true
-		button.add_theme_font_size_override("font_size",22)
-		button.add_theme_stylebox_override("normal",surface("#10293a","#2c4b57"))
-		button.add_theme_stylebox_override("hover",surface("#1b4050","#78e6d6"))
-		button.add_theme_stylebox_override("pressed",surface("#127e79","#a7ffeb"))
-		button.pressed.connect(show_tab.bind(pair[0]))
-		bar.add_child(button)
-		tabs[pair[0]] = button
-	var hint := Label.new()
-	hint.add_theme_font_size_override("font_size",18)
-	hint.modulate = Color("#97d4d7")
-	hint.text = "     New: delivery contracts"
-	bar.add_child(hint)
 
-func show_tab(name: String) -> void:
-	tab = name if name in ["parts","contracts"] else "parts"
-	if not grid:
-		return
-	grid.visible = tab=="parts"
-	board.visible = tab=="contracts"
-	for key in tabs:
-		tabs[key].set_pressed_no_signal(key==tab)
-	if tab=="parts":
-		status.text = "Select a part to deliver it through the chute."
+# ---------------------------------------------------------------- what others see
+
+
+func waiting_ids() -> Array:
+	return queue.map(func(row): return row[0])
+
+
+## Counter screen, open window and guests after any change of the tube or the queue.
+func changed() -> void:
+	screen.show_state([tube.id,tube.hold,tube.waiting,waiting_ids()])
+	ui.show_queue(tube.id,waiting_ids())
+	if hall.net and Session.is_host(): hall.net.share_supply()
+
+
+## What a guest needs to play the same delivery.
+func packed() -> Array:
+	return [tube.id,tube.t,tube.hold,tube.waiting,waiting_ids()]
+
+
+## Guest: the host's tube changed. `late` is how far the guest shows parts in the past.
+func mirror(state: Array, late: float) -> void:
+	queue = state[4].filter(func(id): return id in Workshop.CATALOG).map(func(id): return [id,0])
+	var id := String(state[0])
+	if not id in Workshop.CATALOG:
+		# A finished part may still be on its way here: let the local clock run out.
+		if tube.id!="" and float(state[1])<=0.: tube.cancel()
+	elif tube.id!=id or float(state[1])<=0.:
+		tube.start(id,float(state[1])-late)
+	tube.hold = state[2]
+	tube.waiting = state[3]
+	changed()
+
+
+func paint_screen(c: Control) -> void:
+	var bold := SetDressing.font("bold")
+	var heavy := SetDressing.font("heavy")
+	var plain := ThemeDB.fallback_font
+	c.draw_rect(Rect2(Vector2.ZERO,c.size),Color("#0c1a22"))
+	c.draw_rect(Rect2(0,0,1050,92),Color("#13303c"))
+	var line := "READY"
+	var tint := Desk.TEAL
+	if tube.hold: line = "STEP OFF THE PLATFORM"
+	elif tube.id!="": line = "ON THE WAY"
+	elif tube.waiting: line = "CLEAR THE PLATFORM"
+	if line!="READY": tint = Desk.AMBER
+	c.draw_circle(Vector2(56,46),15,tint)
+	c.draw_string(heavy,Vector2(92,67),line,HORIZONTAL_ALIGNMENT_LEFT,-1,60,tint)
+	if tube.id!="":
+		var tile := Thumb.of(tube.id)
+		if tile: c.draw_texture_rect(tile,Rect2(30,125,480,300),false)
+		c.draw_string(bold,Vector2(40,480),Workshop.CATALOG[tube.id].title,HORIZONTAL_ALIGNMENT_LEFT,580,54,Desk.WARM)
 	else:
-		refresh_board()
-
-func build_board(rows: VBoxContainer) -> void:
-	board = PanelContainer.new()
-	var skin := surface("#173543","#2c4b57")
-	skin.content_margin_left = 34
-	skin.content_margin_right = 34
-	skin.content_margin_top = 24
-	skin.content_margin_bottom = 26
-	board.add_theme_stylebox_override("panel",skin)
-	board.custom_minimum_size = Vector2(1100,560)
-	board.visible = false
-	rows.add_child(board)
-	var lines := VBoxContainer.new()
-	lines.add_theme_constant_override("separation",14)
-	board.add_child(lines)
-	var choices := HBoxContainer.new()
-	choices.add_theme_constant_override("separation", 14)
-	lines.add_child(choices)
-	var small := Label.new()
-	small.text = "ROUTES"
-	small.add_theme_font_size_override("font_size",18)
-	small.modulate = Color("#ffb75a")
-	choices.add_child(small)
-	for i in Contracts.LIST.size():
-		var route := Button.new()
-		route.text = Contracts.LIST[i].client.trim_suffix(" Station")
-		route.toggle_mode = true
-		route.custom_minimum_size = Vector2(164, 40)
-		route.add_theme_font_size_override("font_size", 20)
-		route.add_theme_stylebox_override("pressed", surface("#127e79", "#a7ffeb"))
-		route.pressed.connect(select_route.bind(i))
-		routes.append(route)
-		choices.add_child(route)
-	board_title = Label.new()
-	board_title.add_theme_font_size_override("font_size",44)
-	lines.add_child(board_title)
-	board_goal = Label.new()
-	board_goal.add_theme_font_size_override("font_size",25)
-	board_goal.modulate = SetDressing.PROMPT
-	lines.add_child(board_goal)
-	board_brief = Label.new()
-	board_brief.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	board_brief.custom_minimum_size = Vector2(1030,0)
-	board_brief.add_theme_font_size_override("font_size",22)
-	board_brief.modulate = Color("#cfe6e4")
-	lines.add_child(board_brief)
-	var terms := Label.new()
-	terms.text = "Crates: wait on the launch pad once you take the contract. Load them into a G-01 Cargo Bay.\nSet both crates on the ground within 120 m of the pad centre or the flag. Fuel at each station is free.\nSaved Rockets: Hopper XL for long routes, Polar Express for Polar Cap, Kryos Express for Kryos."
-	terms.add_theme_font_size_override("font_size",19)
-	terms.modulate = Color("#97d4d7")
-	lines.add_child(terms)
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	lines.add_child(spacer)
-	board_status = Label.new()
-	board_status.add_theme_font_size_override("font_size",24)
-	lines.add_child(board_status)
-	var buttons := HBoxContainer.new()
-	buttons.add_theme_constant_override("separation",16)
-	lines.add_child(buttons)
-	accept_button = Button.new()
-	accept_button.custom_minimum_size = Vector2(260,52)
-	accept_button.add_theme_font_size_override("font_size",24)
-	accept_button.add_theme_stylebox_override("normal",surface("#127e79","#a7ffeb"))
-	accept_button.add_theme_stylebox_override("hover",surface("#19a39c","#d9fff6"))
-	accept_button.add_theme_stylebox_override("disabled",surface("#1b3440","#2c4b57"))
-	accept_button.pressed.connect(accept_contract)
-	buttons.add_child(accept_button)
-	decline_button = Button.new()
-	decline_button.custom_minimum_size = Vector2(260,52)
-	decline_button.add_theme_font_size_override("font_size",24)
-	decline_button.add_theme_stylebox_override("normal",surface("#3a2320","#a0573c"))
-	decline_button.add_theme_stylebox_override("hover",surface("#57302a","#ffb08a"))
-	decline_button.add_theme_stylebox_override("disabled",surface("#1b3440","#2c4b57"))
-	decline_button.pressed.connect(decline_contract)
-	buttons.add_child(decline_button)
-
-var routes: Array[Button] = []
-var selected_route := 0
-
-func select_route(index: int) -> void:
-	selected_route = index
-	refresh_board()
-
-
-func offered() -> Dictionary:
-	return Contracts.LIST[selected_route]
-
-func refresh_board() -> void:
-	if Contracts.revision != board_revision and not Contracts.current().is_empty():
-		selected_route = Contracts.LIST.find(Contracts.current())
-	board_revision = Contracts.revision
-	for i in routes.size():
-		routes[i].set_pressed_no_signal(i == selected_route)
-	var c := offered()
-	var mine: bool = Contracts.current().get("id",&"")==c.id
-	var state := Contracts.status() if mine else Contracts.IDLE
-	var done := Contracts.times_done(c.id)
-	board_title.text = "%s   ·   %s" % [c.title,c.client]
-	board_goal.text = c.goal
-	board_brief.text = c.brief
-	var guest := Session.is_client()
-	match state:
-		Contracts.ACTIVE:
-			board_status.text = "ACCEPTED  ·  set both crates down within 120 m of the pad centre"
-			board_status.modulate = SetDressing.READY
-		Contracts.COMPLETE:
-			board_status.text = "DELIVERED  ·  the station says thanks. Take it again?"
-			board_status.modulate = SetDressing.HATCH_OPEN
-		_:
-			board_status.text = "OPEN  ·  drop %s first" % Contracts.current().title if Contracts.active() else "OPEN"
-			board_status.modulate = Color("#cfe6e4")
-	if done>0:
-		board_status.text += "     (done %d×)" % done
-	if Session.career and not Session.is_client():
-		var book := Contracts._own()
-		var total := 0
-		for id in book.done: total += int(book.done[id])
-		board_status.text += "\nCAREER  ·  %d deliveries  ·  %d repairs" % [total,int(book.get("repairs",0))]
-	accept_button.text = "Accepted" if state==Contracts.ACTIVE else ("Accept again" if state==Contracts.COMPLETE else "Accept")
-	decline_button.text = "Drop contract" if state!=Contracts.IDLE else "Decline"
-	accept_button.disabled = guest or Contracts.active()
-	decline_button.disabled = guest or state==Contracts.IDLE
-	status.text = "The host picks the contract. You see it here and in flight." if guest else "Accept a contract, then fly it. The goal shows at the top of the flight screen."
-
-func accept_contract() -> void:
-	var refusal := Contracts.accept(offered().id)
-	if refusal!="":
-		status.text = refusal
-		return
-	refresh_board()
-	notice_requested.emit("Contract accepted   /   %s" % offered().goal,SetDressing.SIGN_TEXT)
-
-func decline_contract() -> void:
-	var refusal := Contracts.decline()
-	if refusal!="":
-		status.text = refusal
-		return
-	refresh_board()
-	status.text = "Contract dropped. The crew will survive. Probably."
+		c.draw_string(heavy,Vector2(38,250),"ORDER",HORIZONTAL_ALIGNMENT_LEFT,-1,130,Desk.WARM)
+		c.draw_string(heavy,Vector2(38,382),"PARTS",HORIZONTAL_ALIGNMENT_LEFT,-1,130,Desk.WARM)
+		c.draw_string(plain,Vector2(42,456),"%d kinds in stock" % Workshop.SHOP_ORDER.size(),HORIZONTAL_ALIGNMENT_LEFT,-1,42,Desk.MUTED)
+	c.draw_string(bold,Vector2(640,162),"QUEUE",HORIZONTAL_ALIGNMENT_LEFT,-1,42,Desk.MUTED)
+	for i in QUEUE_MAX:
+		var slot := Rect2(640,184+i*92,370,78)
+		c.draw_rect(slot,Color("#17323f") if i<queue.size() else Color("#10242e"))
+		if i<queue.size():
+			var tile := Thumb.of(queue[i][0])
+			if tile: c.draw_texture_rect(tile,Rect2(slot.position+Vector2(4,4),Vector2(112,70)),false)
+			c.draw_string(bold,slot.position+Vector2(126,49),Workshop.CATALOG[queue[i][0]].title,HORIZONTAL_ALIGNMENT_LEFT,238,34,Desk.WARM)
+	c.draw_rect(Rect2(0,508,1050,92),Color("#13303c"))
+	c.draw_string(heavy,Vector2(40,574),"[ E ]   ORDER PARTS",HORIZONTAL_ALIGNMENT_LEFT,-1,58,Desk.AMBER)

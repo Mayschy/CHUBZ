@@ -26,7 +26,7 @@ func run():
 	var hall = current_scene
 	hall.tests = true
 	await ticks(30)
-	var part = hall.spawn_part("tank",Vector3(.32,0,11))
+	var part = hall.spawn_part("tank",Vector3(.32,0,18))
 	await ticks(5)
 	hall.click()
 	check(hall.carried==part,"Picked the tank")

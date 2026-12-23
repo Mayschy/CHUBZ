@@ -124,28 +124,14 @@ func run() -> void:
 	var hall := current_scene
 	hall.tests = true
 	await settle(60)
-	var row: int = -1
-	var bay: int = -1
-	for r in hall.ROWS.size():
-		if "passenger" in hall.ROWS[r]:
-			row = r
-			bay = hall.ROWS[r].find("passenger")
-	check(row >= 0,"Pod has a rack bay (row %d, bay %d)" % [row,bay])
+	var home := Vector3.INF
 	var inside := true
-	for r in hall.ROWS.size():
-		for i in hall.ROWS[r].size():
-			for copy in 2:
-				inside = inside and absf(hall.slot_x(i,copy,r)) + 2.6 < hall.INNER
-	check(inside,"All pallets inside the hall walls")
+	for item in hall.STOCK:
+		inside = inside and absf(item[1].x)+2.0 < hall.INNER+.1 and absf(item[1].z)+2.0 < hall.INNER
+		if item[0]=="passenger": home = item[1]
+	check(inside and home!=Vector3.INF,"Parts on show stand inside the hall")
 	var pods: Array = hall.free_parts.get_children().filter(func(b): return b.get_meta("id") == "passenger")
-	var racked := 0
-	for body in pods:
-		var home: Vector3 = body.get_meta("home")
-		if not home in [hall.slot_position(row,bay,0),hall.slot_position(row,bay,1)]:
-			continue
-		var flat := Vector2(body.global_position.x - home.x,body.global_position.z - home.z)
-		racked += int(flat.length() < .6 and body.global_position.y > .3 and body.global_position.y < 3.5)
-	check(pods.size() == 2 and racked == 2,"Two pods rest on their pallet (%d)" % racked)
+	check(pods.size()==1 and Vector2(pods[0].global_position.x-home.x,pods[0].global_position.z-home.z).length()<.6 and pods[0].global_position.y>.3 and pods[0].global_position.y<3.5,"The pod rests on its stand")
 
 	await put(hall,"capsule",Vector3(.6,.4,.3))
 	check(hall.hanging and workshop.layout.size() == 1,"Capsule hooked")

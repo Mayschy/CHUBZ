@@ -30,7 +30,7 @@ func run():
 	f.add_child(mate)
 	mate.camera.current = false
 	mate.suit.set_layers(1,1)
-	mate.global_position = Vector3(14,0,14)-up*f.ground.agl(Vector3(14,0,14))
+	mate.global_position = Vector3(26,0,24)-up*f.ground.agl(Vector3(26,0,24))
 	for i in 5: await physics_frame
 	f.social.set_physics_process(false)
 	snow.struck.connect(func(peer,push): hits.append([peer,push]))

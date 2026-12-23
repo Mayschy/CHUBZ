@@ -8,7 +8,8 @@ extends RefCounted
 
 const HZ := 20.0                  # states per second
 const CHUTES := ["Packed", "Armed", "Deploying", "Deployed", "Damaged", "Cut", "Drogue"]
-# body ints: id, flags, chute, active engines, engine count
+# body ints: id, flags, chute, active engines, engine count + R-4 block count << 8,
+# then one int per R-4 block (rcs.gd pack)
 const B_INTS := 5
 # body floats: quat 4, velocity 3, spin, inflation, thrust, fuel, load_g,
 # heat, heat_load, flux, shield_left, wake 3, hot_spot 3,
@@ -36,7 +37,8 @@ static func encode(flight: FlightSession, clock: float, list: Array) -> Array:
 		var powers := []
 		for i in body.engines:
 			powers.append(float(body.stack.entries[i].get("power", 0.0)))
-		ints.append_array([body.get_meta("net_id"), bits, CHUTES.find(r.chute_state), body.active_count(), powers.size()])
+		ints.append_array([body.get_meta("net_id"), bits, CHUTES.find(r.chute_state), body.active_count(), powers.size() | body.rcs.rows.size() << 8])
+		ints.append_array(body.rcs.pack())
 		var q := body.global_basis.get_rotation_quaternion()
 		var v := body.linear_velocity
 		var load_g := 1.0 if body.freeze or body.on_ground else body.proper_g
@@ -72,18 +74,19 @@ static func samples(ints: PackedInt32Array, floats: PackedFloat32Array, coords: 
 	var c := 1
 	for n in ints[3]:
 		var id := ints[i]
-		var count := ints[i + 4]
+		var count := ints[i + 4] & 255
+		var blocks := ints[i + 4] >> 8
 		var data := {"flags": ints[i + 1], "chute": ints[i + 2], "active": ints[i + 3],
 			"spin": floats[f + 7], "inflation": floats[f + 8], "thrust": floats[f + 9], "fuel": floats[f + 10],
 			"load_g": floats[f + 11], "heat": floats[f + 12], "heat_load": floats[f + 13], "flux": floats[f + 14],
 			"shield_left": floats[f + 15], "wake": Vector3(floats[f + 16], floats[f + 17], floats[f + 18]),
 			"hot_spot": Vector3(floats[f + 19], floats[f + 20], floats[f + 21]),
-			"electric": floats.slice(f+22,f+28),
+			"electric": floats.slice(f+22,f+28), "rcs": ints.slice(i + B_INTS, i + B_INTS + blocks),
 			"powers": floats.slice(f + B_FLOATS, f + B_FLOATS + count)}
 		var quat := Quaternion(floats[f], floats[f + 1], floats[f + 2], floats[f + 3]).normalized()
 		var velocity := Vector3(floats[f + 4], floats[f + 5], floats[f + 6])
 		result[id] = [coords[0], coords.slice(c, c + 3), quat, velocity, data]
-		i += B_INTS
+		i += B_INTS + blocks
 		f += B_FLOATS + count
 		c += 3
 	return result
@@ -136,6 +139,7 @@ static func apply_body(body: RocketBody, data: Dictionary) -> void:
 	body.bus.extension=data.electric[3]
 	body.bus.opened=data.electric[4]>0
 	r.drogue=data.electric[5]
+	body.rcs.unpack(data.rcs)
 	var chute: String = CHUTES[data.chute] if data.chute >= 0 and data.chute < CHUTES.size() else r.chute_state
 	if chute == "Cut" and r.chute_state != "Cut":
 		if r.chute_state in ["Drogue","Deploying", "Deployed", "Damaged"]:

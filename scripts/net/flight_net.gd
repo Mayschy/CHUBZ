@@ -531,23 +531,25 @@ func act(kind: String, args: Array) -> void:
 			flight.throttle_command = 0
 
 
-func receive_steering(peer: int, throttle: float, steering: Vector3) -> void:
+func receive_steering(peer: int, throttle: float, steering: Vector3, slide: bool) -> void:
 	if peer == 0:
 		return
 	inputs[peer] = {"throttle": clampf(throttle, -1, 1), "time": Snapshots.now(),
-		"steering": steering.clamp(-Vector3.ONE, Vector3.ONE)}
+		"steering": steering.clamp(-Vector3.ONE, Vector3.ONE), "slide": slide}
 
 
 func _send_input() -> void:
 	var throttle: float
 	var steering: Vector3
+	var slide: bool = test_input.get("slide", false)
 	if not test_input.is_empty():
 		throttle = test_input.get("throttle", 0.0)
 		steering = test_input.get("steering", Vector3.ZERO)
 	else:
 		throttle = flight._axis(KEY_SHIFT, KEY_CTRL)
 		steering = Vector3(flight._axis(KEY_W, KEY_S), flight._axis(KEY_Q, KEY_E), flight._axis(KEY_A, KEY_D))
-	Session.send(Session.rpc_id.bind(1, "pilot_input", throttle, steering), 24)
+		slide = flight.sliding()
+	Session.send(Session.rpc_id.bind(1, "pilot_input", throttle, steering, slide), 28)
 
 
 # ---------------------------------------------------------------- shared pad lift

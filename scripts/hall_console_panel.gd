@@ -10,13 +10,13 @@ var save_path := Workshop.SAVE
 
 
 func build_console_model() -> void:
-	var desk := preload("res://assets/models/dispatch.glb").instantiate()
+	var desk := SiteModel.new().build("console",Color("#5b646b"))
 	desk.position = hall.CONSOLE
 	desk.rotation.y = -PI/2
 	hall.add_child(desk)
-	hall.legend(desk,Vector3(0,2.32,.137),"ASSEMBLY   /   01",.205)
-	display = hall.legend(desk,Vector3(0,2.01,.137),"",.123)
-	hall.legend(desk,Vector3(0,1.71,.137),"[ E ]    STAGES    /    LAUNCH",.104,SetDressing.PROMPT)
+	hall.legend(desk,Vector3(0,2.42,.115),"ASSEMBLY  01",.24)
+	display = hall.legend(desk,Vector3(0,2.02,.115),"",.15)
+	hall.legend(desk,Vector3(0,1.6,.115),"[ E ]   STAGES  ·  LAUNCH",.13,SetDressing.PROMPT)
 
 
 func near_console() -> bool:
@@ -79,6 +79,7 @@ func close_console() -> void:
 	rocket_name.release_focus()
 	confirm.hide()
 	hall.orders.hide_ui()
+	hall.contracts.hide_ui()
 	hall.console_open = false
 	for canvas in console_ui:
 		canvas.visible = false
@@ -122,7 +123,7 @@ func dismantle_all() -> void:
 		centre = hall.rocket.global_position * Vector3(1,0,1)
 	# v19: every part on the floor around the crane. They used to spawn where they
 	# hung: the axis-locked parts stood as a tower as tall as the rocket (37 m for
-	# the Orbiter), out of reach even from the stair.
+	# the Orbiter), out of reach even from the lift.
 	var placed := []
 	for row in Workshop.layout:
 		var part := Workshop.part(row)
@@ -139,7 +140,7 @@ func dismantle_all() -> void:
 
 
 ## A free patch of floor for a part (radius, height in world metres) on a spiral
-## around `centre`: clear of the hall's solids, the stair, loose parts and crates.
+## around `centre`: clear of the hall's solids, the lift, loose parts and crates.
 func floor_spot(radius: float,height: float,placed: Array,centre: Vector3) -> Vector3:
 	var space := hall.get_world_3d().direct_space_state
 	var query := PhysicsShapeQueryParameters3D.new()

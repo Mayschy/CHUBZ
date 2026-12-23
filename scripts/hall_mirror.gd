@@ -12,7 +12,7 @@ var eye := Camera3D.new()
 var player: CharacterBody3D
 
 func _ready() -> void:
-	position = Vector3(6,1.35,13)
+	position = Vector3(9,1.35,21)
 	Props.collider(self,Vector3(WIDTH+.3,HEIGHT+.24,.28))
 	view.size = Vector2i(832,650)
 	view.disable_3d = false
@@ -23,9 +23,9 @@ func _ready() -> void:
 	add_child(view)
 	view.add_child(eye)
 	eye.cull_mask = 0xFFFFF & ~MIRROR_LAYER
-	var frame := Color("#163143")
+	var frame := Color("#1c3344")
 	SetDressing.box(self,Vector3(3.54,2.77,.18),Vector3(0,0,-.11),frame)
-	SetDressing.box(self,Vector3(3.6,.18,.55),Vector3(0,-1.26,0),Color("#ee962c"))
+	SetDressing.box(self,Vector3(3.6,.18,.55),Vector3(0,-1.26,0),Color("#e8742c"))
 	var panel := MeshInstance3D.new()
 	panel.mesh = QuadMesh.new()
 	panel.mesh.size = Vector2(WIDTH,HEIGHT)
@@ -38,7 +38,7 @@ func _ready() -> void:
 	silver.uv1_offset.x = 1
 	panel.material_override = silver
 	add_child(panel)
-	var glow := Props.lit(Props.paint(Color.WHITE),Color("#90fbf2"),2)
+	var glow := Props.lit(Props.paint(Color.WHITE),Color("#fff1cd"),2)
 	for side in [-1,1]:
 		Props.box(self,Vector3(.055,2.3,.04),Vector3(side*1.68,0,0),glow)
 	Props.lamp(self,Vector3(0,1,.43),Color("#ffecd7"),5,1.65).shadow_enabled = get_node("/root/Navigation").options.shadows>0

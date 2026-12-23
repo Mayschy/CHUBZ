@@ -233,6 +233,8 @@ func host_run() -> void:
 			break
 	check(fin != null and hall().hanging, "A fin on the floor and a rocket on the hook")
 	if fin:
+		fin.global_position = Vector3(-6, 1.6, 13)   # from its shelf under the gallery
+		await seconds(.8)
 		var fin_id: int = net._net_id(fin)
 		var stand := fin.global_position + Vector3(0, 0, 2.0)
 		net.avatars[a].global_position = Vector3(stand.x, .2, stand.z)
@@ -249,8 +251,7 @@ func host_run() -> void:
 			await seconds(.1)
 		check(report is Dictionary and report.holding == fin_id and not report.visible,
 			"Alfa knows it holds the fin; no ghost far from the rocket (%s)" % str(report.get("label") if report is Dictionary else report))
-		# Lift the fin clear of the neighbouring pallet before crossing the
-		# hall. Pulling it diagonally through the rack can pin it behind stock.
+		# Lift the fin before crossing the hall.
 		await ask(a, "face", [0.0, .9])
 		net.holds[a].distance = 4.0
 		await seconds(.8)
@@ -281,11 +282,18 @@ func host_run() -> void:
 	check(hall().free_parts.get_child_count() == stock + 1 and newest.get_meta("id") == "ladder", "Host delivers Alfa's ladder through the chute (%d -> %d)" % [stock, hall().free_parts.get_child_count()])
 	ordered = await ask(a, "order_state")
 	check(ordered is Dictionary and ordered.reply == "" and not ordered.open, "Alfa gets the host's OK and the menu closes (%s)" % str(ordered))
-	await seconds(1.5)
+	var tube = await ask(a, "tube")
+	check(tube is Dictionary and tube.id == "ladder" and tube.t > 0, "Alfa's tube plays the same delivery (%s)" % str(tube))
+	tube = await ask(b, "tube")
+	check(tube is Dictionary and tube.id == "ladder", "Bravo's tube plays it too")
+	await seconds(1.8)
 	report = await ask(a, "report")
 	check(report.free == hall().free_parts.get_child_count(), "Alfa mirrors the delivered part (%d / %d)" % [report.free, hall().free_parts.get_child_count()])
 	report = await ask(b, "report")
 	check(report.free == hall().free_parts.get_child_count(), "Bravo mirrors the delivered part too")
+	tube = await ask(b, "tube")
+	check(tube is Dictionary and tube.id == "" and tube.parts.has("ladder") and tube.parts.ladder.distance_to(newest.global_position) < .1,
+		"Bravo's tube is idle again and the ladder rests where the host has it (%s)" % str(tube))
 	# The ladder still lies on the pad: the host refuses and Alfa reads why.
 	await ask(a, "order", ["tank"])
 	await seconds(.8)
@@ -294,6 +302,27 @@ func host_run() -> void:
 		and hall().free_parts.get_child_count() == stock + 1, "Host refuses a blocked pad and Alfa sees the reason (%s)" % str(ordered))
 	await ask(a, "close_menu")
 	net.avatars[a].global_position = Vector3(0, .2, 12)
+	# --- v0.0.38: a heavy part comes down slowly; guests see it in the air
+	newest.global_position = Vector3(-15, 2, 12)
+	newest.sleeping = false
+	await seconds(.5)
+	var shop = hall().orders
+	check(shop.request("titan") == "" and shop.request("lamp") == "", "Host orders a Titan and queues a lamp")
+	await until(func(): return shop.tube.t > 1.5, 4)
+	var tall: RigidBody3D = hall().free_parts.get_child(-1)
+	var titan_net: int = net._net_id(tall)
+	report = await ask(b, "tube")
+	check(report is Dictionary and report.id == "titan" and report.queue == ["lamp"] and report.parts.has("titan")
+		and report.parts.titan.y > 3.5 and report.parts.titan.y < 16.0, "Bravo sees the Titan in the air and the queue (%s)" % str(report))
+	await until(func(): return shop.tube.id == "" and shop.tube.waiting, 5)
+	await seconds(.4)
+	report = await ask(b, "tube")
+	check(report is Dictionary and report.id == "" and report.parts.has("titan") and report.parts.titan.distance_to(tall.global_position) < .05
+		and net.parts[titan_net] == tall, "It stands on the platform for Bravo too (%s)" % str(report))
+	tall.global_position = Vector3(-15, 4, 5)
+	await until(func(): return shop.queue.is_empty() and shop.tube.id == "" and not shop.tube.waiting, 6)
+	report = await ask(b, "tube")
+	check(report is Dictionary and report.parts.has("lamp") and report.queue == [], "The lamp follows once the platform is clear (%s)" % str(report))
 
 	# --- emotions and layout
 	await ask(a, "emote", [3])
@@ -440,6 +469,12 @@ func client_command(command: String, args: Array):
 			return {"opened": opened, "sent": h.net.orders_sent}
 		"order_state":
 			return {"reply": h.net.order_reply, "open": h.orders.ui.visible, "status": h.orders.status.text if h.orders.status else ""}
+		"tube":
+			var near := {}
+			for part in h.free_parts.get_children():
+				if Vector2(part.global_position.x - h.orders.DROP.x, part.global_position.z - h.orders.DROP.z).length() < 4:
+					near[part.get_meta("id")] = part.global_position
+			return {"id": h.orders.tube.id, "t": h.orders.tube.t, "queue": h.orders.waiting_ids(), "parts": near}
 		"close_menu":
 			h.close_console()
 	return true

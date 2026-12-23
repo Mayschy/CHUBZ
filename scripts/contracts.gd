@@ -1,6 +1,6 @@
 class_name Contracts
 extends RefCounted
-## v0.0.20: contracts picked at the hangar's parts terminal (hall_orders.gd).
+## v0.0.20: contracts picked at the hangar's contracts terminal (hall_contracts.gd).
 ## State lives in static variables, so it survives scene changes like the
 ## Workshop autoload does, and is saved to user://contracts.json.
 ##

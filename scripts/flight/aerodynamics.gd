@@ -27,7 +27,7 @@ func _init(stack: RocketStack) -> void:
 				fin_areas.append(.34 if part.id=="wing" else .13)
 				_add_face(pos,fin_areas.back()*.2,fin_areas.back()*.2)
 				continue
-			&"lamp","solar","sunbook","drogue", &"ladder", &"leg", &"brace", &"ejector":
+			&"lamp","solar","sunbook","drogue", &"ladder", &"leg", &"big_leg", &"rcs", &"brace", &"ejector":
 				area *= .55
 				_add_face(pos,area*.25,area*.25)
 			_:

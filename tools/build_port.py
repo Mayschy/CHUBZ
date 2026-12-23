@@ -3,6 +3,11 @@ Everything is placed in Godot coordinates around the pad centre."""
 import sys
 from site_props import *
 
+# A working spaceport, not a toy box: concrete, pale panels, navy steel, one orange. Site-wide paint:
+TEAL, ORANGE, AMBER, RED = "#2f7674", "#dd6a2c", "#e9a23a", "#a5483a"
+PINK, SKY, CREAM = "#a8a294", "#7f98a4", "#e6e1d4"
+
+
 
 def arch(w, h, n=14, base=0.0):
     """Barrel vault outline, feet at y = base."""
@@ -30,7 +35,7 @@ def pad(s):
             s.box((0, .012, 4.1), (1.9, .02, 2.0), DARK, .006)
             for k in range(9): s.box((-.8+.2*k, .026, 4.1), (.08, .02, 1.86), STEEL, .006)
     s.text("01", (0, .03, 6.35), 1.0, CREAM, pitch=-90, depth=.012)
-    s.text("PLEASE DO NOT LICK THE ROCKET", (0, .03, 8.5), .30, NAVY, pitch=-90, depth=.012)
+    s.text("KEEP CLEAR OF EXHAUST", (0, .03, 8.5), .30, NAVY, pitch=-90, depth=.012)
     for x in (-1, 1):
         for z in (-1, 1):
             flood(s, (x*11.6, 0, z*10.4), 8.2, yaw=math.degrees(math.atan2(-x*11.6, -z*10.4)))
@@ -108,7 +113,7 @@ def shell(s, w=12.0, h=5.2, d=14.0, wall=CREAM, band=TEAL):
 
 
 def control(s):
-    """A-01 Mission Control, with the mascot looking over the pad."""
+    """A-01 Mission Control, with a glazed cab looking over the pad."""
     s.part("Control")
     shell(s, 12, 4.2)
     s.box((0, 6.3, .4), (10.6, 3.6, 11.4), CREAM, .6)
@@ -121,7 +126,13 @@ def control(s):
     s.box((0, 8.3, .4), (11.2, .5, 12), TEAL, .2)
     railing(s, (-5.2, 8.5, 6.1), (5.2, 8.5, 6.1), .9)
     s.lathe((0, 8.45, 1.4), [(3.3, 0), (3.3, .5), (2.9, .8), (2.7, .85), (0, .85)], NAVY, 36)
-    chubz(s, (0, 10.1, 1.4), 2.5)
+    with s.push((0, 9.3, 1.4)):                            # the cab
+        s.lathe((0, 0, 0), [(2.5, 0), (2.5, .7), (2.7, .8)], CREAM, 8, yaw=22.5, sharp=5)
+        s.lathe((0, .8, 0), [(2.62, 0), (3.0, 1.7)], GLASS, 8, yaw=22.5, sharp=5, glow="BeaconWindow")
+        for i in range(8):
+            a = i*math.pi/4+math.pi/8; s.tube([(2.66*math.sin(a), .75, 2.66*math.cos(a)), (3.05*math.sin(a), 2.55, 3.05*math.cos(a))], .09, NAVY, 6)
+        s.lathe((0, 2.5, 0), [(3.35, 0), (3.35, .3), (2.9, .5), (0, .7)], NAVY, 8, yaw=22.5, sharp=5); s.lathe((0, 2.62, 0), [(3.38, 0), (3.38, .1)], ORANGE, 8, yaw=22.5, sharp=5)
+        s.cyl((0, 3.1, 0), .3, .5, STEEL, seg=14); s.tube([(0, 3.5, 0), (0, 6.0, 0)], .05, SILVER, 6)
     dish(s, (3.8, 8.5, -3.6), 1.7, "DishControl", 2.2)
     antenna(s, (-4.2, 8.5, -3.8), 5)
     antenna(s, (-2.9, 8.5, -4.4), 3.4, 2)
@@ -137,30 +148,21 @@ def control(s):
 
 
 def canteen(s):
-    """A-02 Snack Bay: barrel roof and a doughnut nobody dared to eat."""
+    """A-02 Canteen under a barrel roof."""
     s.part("Canteen")
-    shell(s, 12, 3.6, wall="#f4d9a6", band=RED)
+    shell(s, 12, 3.6, wall="#d8d2c2", band=RED)
     s.prism((0, 3.9, 0), arch(12.3, 3.1), 14.2, RED, sharp=40, rows=5)
     for z in (-7.15, 7.15): s.prism((0, 3.9, z), arch(12.9, 3.5), .4, CREAM)
-    for z in (-4.5, -1.5, 1.5, 4.5): s.prism((0, 3.9, z), arch(12.55, 3.25), .3, "#b93526", rows=1)
-    with s.push((0, 9.0, 2.2), pitch=78, roll=0):
-        s.ring((0, 0, 0), 1.75, .82, "#d99a52", 40, 16)
-        s.ring((0, .22, 0), 1.75, .76, PINK, 40, 16)
-        g = np.random.default_rng(4)
-        for i in range(46):
-            a, q = g.uniform(0, 2*math.pi), g.uniform(-1.0, 1.0)
-            R = 1.75+.76*math.sin(q)
-            s.box((math.sin(a)*R, .22+.77*math.cos(q), math.cos(a)*R), (.09, .07, .3), [CREAM, SKY, AMBER, TEAL, RED][i % 5], .03, yaw=g.uniform(0, 180))
-    for x in (-1.1, 1.1): s.tube([(x, 6.4, 2.0), (x, 7.6, 2.1)], .12, NAVY, 8)
+    for z in (-4.5, -1.5, 1.5, 4.5): s.prism((0, 3.9, z), arch(12.55, 3.25), .3, "#8f3c30", rows=1)
     s.box((0, 2.0, 7.05), (5.0, 1.7, .3), NAVY, .1)
     s.box((0, 2.0, 7.12), (4.6, 1.3, .2), "#ffd9a0", .03, glow="BeaconWindow")
     s.box((0, 1.15, 7.5), (5.2, .16, .9), WOOD, .05)
     for i in range(10):
-        s.box((-2.7+.6*i, 3.15, 7.85), (.6, .08, 1.7), RED if i % 2 else CREAM, .02, pitch=20)
+        s.box((-2.7+.6*i, 3.15, 7.85), (.6, .08, 1.7), NAVY, .02, pitch=20)
     for x in (-2.95, 2.95): s.tube([(x, .1, 8.6), (x, 2.85, 8.6)], .05, SILVER, 6)
     for i in range(3):                                    # mugs on the counter
         s.cyl((-1.6+.9*i, 1.23, 7.65), .1, .2, [TEAL, ORANGE, SKY][i], seg=12, b=.02)
-    s.text("SNACK BAY", (0, 4.95, 7.4), 1.0, RED, depth=.2)
+    s.text("CANTEEN", (0, 4.95, 7.4), .95, NAVY, depth=.2)
     door(s, (4.4, .55, 7.05), 0, 1.2, 1.9, TEAL)
     for x, z in ((-4.2, 11.4), (.4, 12.2)):               # tables under parasols
         s.cyl((x, 0, z), .09, 2.6, SILVER, seg=8)
@@ -175,45 +177,28 @@ def canteen(s):
 
 
 def laundry(s):
-    """A-03 Suit Wash."""
+    """A-03 Suit room: suits are checked and hung up here."""
     s.part("Laundry")
-    shell(s, 12, 5.0, wall="#bfe0e6", band=SKY)
-    with s.push((-1.6, 2.95, 7.0)):                        # the washing machine
-        s.ring((0, 0, .15), 1.75, .28, SILVER, 40, 12, pitch=90)
-        s.ring((0, 0, .2), 1.4, .16, ORANGE, 40, 10, pitch=90)
-        s.ball((0, 0, -.1), 1.34, GLASS, (1, 1, .55), 30, "BeaconWindow", 12)
-    s.box((2.6, 4.1, 7.05), (3.2, .9, .2), NAVY, .08)
-    for i in range(3): s.cyl((1.7+.6*i, 4.1, 7.1), .17, .14, [ORANGE, AMBER, TEAL][i], pitch=90, seg=16)
-    s.box((3.75, 4.1, 7.17), (.6, .3, .05), "#8ff3ff", .02, glow="BeaconStrip")
+    shell(s, 12, 5.0, wall="#cfcfc8", band=SKY)
+    window(s, (-1.8, 2.7, 7.0), 5.4, 2.4, 0, NAVY, True, 3)
     door(s, (2.9, .55, 7.05), 0, 1.2, 1.9, ORANGE)
-    s.text("SUIT WASH", (0, 6.6, 6.6), 1.15, ORANGE, depth=.24)
+    s.text("SUIT ROOM", (0, 6.6, 6.6), 1.0, NAVY, depth=.24)
     for x in (-3.4, 3.4): s.tube([(x, 5.4, 6.6), (x, 6.6, 6.6)], .06, NAVY, 6)
     s.box((0, 5.95, 6.6), (8.6, .1, .1), NAVY, .03)
-    for i, (x, z, r) in enumerate(((-3.5, -2, 1.1), (-2.1, -3.4, .75), (-3.9, -4.1, .6), (-2.4, -1.0, .5))):   # soap bubbles
-        s.ball((x, 5.5+r*.8, z), r, "#d9f3fa", seg=22, rows=12)
+    aircon(s, (-2.6, 5.4, -2.4)); aircon(s, (-2.6, 5.4, 1.2))
     vent(s, (3.6, 5.5, -3), .45, 1.1)
     s.smoke((3.6, 7.0, -3), "steam", .8)
-    a, b = (7.4, 0, 5.5), (7.4, 0, -3.5)                   # the washing line
-    for p in (a, b):
-        s.tube([p, (p[0], 3.0, p[2])], .07, WOOD, 7)
-        s.tube([(p[0]-.5, 2.85, p[2]), (p[0]+.5, 2.85, p[2])], .05, WOOD, 6)
-    s.tube([(7.4, 2.85, 5.5), (7.4, 2.62, 1), (7.4, 2.85, -3.5)], .02, CREAM, 4)
-    for i, z in enumerate((4.0, 2.0, 0, -2)):
-        c = [TEAL, ORANGE, CREAM, PINK][i]
-        s.box((7.4, 2.05, z), (.14, .95, .95), c, .06)
-        for q in (-.62, .62): s.box((7.4, 2.15, z+q), (.13, .24, .5), c, .05, pitch=-35 if q > 0 else 35)
-        for q in (-.24, .24): s.box((7.4, 1.4, z+q), (.14, .55, .34), c, .05)
 
 
 def rescue(s):
-    """A-04 Oops Squad."""
+    """A-04 Rescue garage with its hose tower."""
     s.part("Rescue")
-    shell(s, 12, 5.0, wall="#e7674f", band=CREAM)
+    shell(s, 12, 5.0, wall="#c9c3b4", band=CREAM)
     garage(s, (-1.9, .3, 7.0), 5.6, 3.6, 0, CREAM, .55)
     truck(s, (-1.9, .1, 10.2), 0, RED, "tank")
     door(s, (3.9, .55, 7.05), 0, 1.2, 1.9, NAVY)
-    s.text("OOPS SQUAD", (0, 4.85, 7.15), .74, CREAM, depth=.18)
-    s.box((3.6, 8.0, -3.6), (3.4, 6.2, 3.4), "#e7674f", .25)     # hose tower
+    s.text("RESCUE", (0, 4.85, 7.15), .74, CREAM, depth=.18)
+    s.box((3.6, 8.0, -3.6), (3.4, 6.2, 3.4), "#c9c3b4", .25)     # hose tower
     s.box((3.6, 11.3, -3.6), (4.0, .5, 4.0), NAVY, .14)
     for yaw in (0, 90, 180, 270):
         with s.push((3.6, 9.6, -3.6), yaw):
@@ -259,15 +244,15 @@ def workshop(s):
 
 
 def fuel(s):
-    """B-02 The fuel kitchen."""
+    """B-02 Propellant plant."""
     s.part("Kitchen")
     s.box((0, .15, 0), (13, .4, 15), CONCRETE, .08)
-    for x, z, r, c in ((-3.2, 2.2, 2.5, ORANGE), (3.4, -2.6, 2.2, TEAL)): sphere_tank(s, (x, .3, z), r, c, 6, "FIZZ" if c == ORANGE else "ZOOM")
+    for x, z, r, c in ((-3.2, 2.2, 2.5, ORANGE), (3.4, -2.6, 2.2, TEAL)): sphere_tank(s, (x, .3, z), r, c, 6, "LOX" if c == ORANGE else "RP-1")
     s.box((3.6, 2.2, 3.7), (4.4, 3.9, 4.2), CREAM, .3, hit=True)
     s.box((3.6, 4.35, 3.7), (5, .4, 4.8), NAVY, .14)
     door(s, (4.6, .3, 5.85), 0, 1.1, 1.8, ORANGE)
     window(s, (2.7, 2.2, 5.85), 1.5, 1.1)
-    s.text("FUEL KITCHEN", (3.6, 3.6, 5.95), .42, NAVY, depth=.12)
+    s.text("PROPELLANT", (3.6, 3.6, 5.95), .42, NAVY, depth=.12)
     for i, y in enumerate((1.0, 1.4, 1.8)):
         pipe(s, [(-.6, y, 1.8-.4*i), (.8, y, 1.8-.4*i), (.8, y, -2.2+.3*i), (1.4, y, -2.2+.3*i)], .11, [TEAL, ORANGE, SILVER][i])
     for z in (0.2, -1.2):
@@ -287,7 +272,7 @@ def fuel(s):
 
 
 def greenhouse(s):
-    """B-03 Space Salad."""
+    """B-03 Greenhouse."""
     s.part("Greenhouse")
     s.box((0, .3, 0), (11.5, .7, 14.4), STONE, .1)
     s.box((0, .9, 0), (11, .8, 14), WOOD, .1)
@@ -317,10 +302,10 @@ def greenhouse(s):
     for z in (-7.0, 7.0): s.prism((0, 1.2, z), arch(11.2, 5.2, 16), .16, CREAM if z < 0 else "#8fd0dc", glow=None if z < 0 else "Glass")
     door(s, (0, .6, 7.1), 0, 1.3, 2.0, LEAF)
     s.box((0, 6.6, 7.0), (7.4, 1.2, .25), LEAF, .12)
-    s.text("SPACE SALAD", (0, 6.6, 7.18), .72, CREAM, depth=.12)
+    s.text("GREENHOUSE", (0, 6.6, 7.18), .72, CREAM, depth=.12)
     s.solid((0, 3, 0), (10.8, 6, 13.8))
     for i, x in enumerate((-4.4, -3.6, 3.6, 4.4)): plant(s, (x, 0, 8.0+.3*(i % 2)), .8, [ORANGE, TEAL, PINK, AMBER][i], 20+i)
-    s.lamp((0, 3.4, 0), "#ffb7e6", 13, 5.)
+    s.lamp((0, 3.4, 0), "#ffe0c0", 13, 5.)
 
 
 def depot(s):
@@ -338,7 +323,6 @@ def depot(s):
                 s.tube([(q*3.32, .4, -.5), (q*3.32, 2.2, -.5)], .035, SILVER, 5); s.tube([(q*3.32, .4, .5), (q*3.32, 2.2, .5)], .035, SILVER, 5)
     s.text("PARTS", (-3.6, 1.6, 4.85), .9, NAVY, yaw=3, depth=.1)
     s.text("MORE PARTS", (-3.5, 4.3, 1.55), .7, CREAM, yaw=2, depth=.1)
-    s.text("?", (-3.5, 7.0, -.15), 1.4, CREAM, yaw=6, depth=.1)
     with s.push((3.6, .25, 2.6), yaw=-28):                 # fork lift
         s.box((0, .8, -.3), (1.4, .9, 2.0), AMBER, .16)
         s.box((0, 1.0, -1.15), (1.3, 1.0, .5), NAVY, .14)
@@ -389,7 +373,6 @@ def hangar(s):
         for y in (3, 8, 13): s.box((x, y, z+.8), (.5, 1.5, .14), "#fff1cd", .05, glow="BeaconStrip")
         s.cyl((x, 17.7, z+.1), .42, .7, RED, seg=16, glow="BeaconAmber")
     s.box((0, 18.2, z+.2), (24.4, 1.1, 1.5), ORANGE, .25)
-    chubz(s, (0, 20.0, z-.4), 1.55, collar=True)
     door(s, (14.2, .9, D/2), 0, 1.4, 2.1, TEAL)
     for z2 in (-10, -3, 4, 11):                             # roof furniture
         s.box((0, H+.25, z2), (3.4, 1.0, 3.6), NAVY, .2)
@@ -404,7 +387,7 @@ def farm(s):
     """Tank farm with its pipe bridge to the pad."""
     s.part("Farm")
     s.box((35.5, .06, -57.5), (27, .2, 12), CONCRETE, .06)
-    for i, (x, c, t) in enumerate(((26.8, TEAL, "COLD"), (35.5, ORANGE, "COLDER"), (44.2, SKY, "BRRR"))): sphere_tank(s, (x, .1, -58.6), 3.6, c, 8, t)
+    for i, (x, c, t) in enumerate(((26.8, TEAL, "LN2"), (35.5, ORANGE, "LOX"), (44.2, SKY, "LH2"))): sphere_tank(s, (x, .1, -58.6), 3.6, c, 8, t)
     s.part("Bridge")
     for i in range(6):
         z = -52+7.4*i
@@ -427,12 +410,10 @@ def water_tower(s, at):
                 k0, k1 = 3-y0/10.5, 3-y1/10.5
                 s.tube([(math.sin(a)*k0, y0, math.cos(a)*k0), (math.sin(b)*k1, y1, math.cos(b)*k1)], .05, SILVER, 5)
         s.cyl((0, 0, 0), .45, 11, CREAM, seg=16)
-        s.lathe((0, 10.2, 0), [(.5, 0), (2.4, .7), (4.0, 2.0), (4.2, 3.4), (4.0, 4.6), (2.6, 5.8), (.4, 6.5), (0, 6.5)], "#ffbf2e", 44, sharp=60)
+        s.lathe((0, 10.2, 0), [(.5, 0), (2.4, .7), (4.0, 2.0), (4.2, 3.4), (4.0, 4.6), (2.6, 5.8), (.4, 6.5), (0, 6.5)], CREAM, 44, sharp=60)
         s.lathe((0, 12.0, 0), [(4.08, 0), (4.24, .1), (4.3, .5), (4.24, .9), (4.1, 1.0)], ORANGE, 44)
-        for x in (-1, 1):
-            with s.push((0, 14.1, 0), yaw=x*17): s.ball((0, 0, 4.08), .5, NAVY, (.7, 1.05, .3), 16, rows=10); s.ball((.12, .2, 4.2), .15, "#ffffff", (1, 1, .4), 8, rows=5)
-            with s.push((0, 13.5, 0), yaw=x*33): s.ball((0, 0, 4.1), .42, PINK, (1, .7, .25), 14, rows=8)
-        s.tube([(math.sin(math.radians(a))*4.2, 13.45-.35*math.cos(math.radians(a*6)), math.cos(math.radians(a))*4.2) for a in np.linspace(-9, 9, 9)], .09, NAVY, 7)
+        for i, c in enumerate("CHUBZ"):
+            with s.push((0, 13.9, 0), yaw=-36+18*i): s.text(c, (0, 0, 4.16), 1.25, NAVY, depth=.16)
         antenna(s, (0, 16.6, 0), 2.6, 1)
         s.drum((0, 0, 0), 3.0, 10)
 
@@ -461,23 +442,22 @@ def yard(s):
         s.box((0, 3.1, 0), (5.6, 2.6, .5), NAVY, .18, hit=True)
         s.box((0, 3.75, .27), (5.1, .95, .08), "#08141b", .03)
         s.text("T - 00:10", (0, 3.75, .33), .62, AMBER, glow="BeaconStrip", depth=.03)
-        s.text("DAYS SINCE LAST OOPS", (0, 2.85, .27), .26, CREAM, depth=.04)
+        s.text("DAYS WITHOUT INCIDENT", (0, 2.85, .27), .26, CREAM, depth=.04)
         s.text("0", (0, 2.3, .27), .5, ORANGE, glow="BeaconAmber", depth=.04)
         for x in (-2.4, 2.4): s.cyl((x, 4.4, 0), .16, .28, RED, seg=12, glow="BeaconAmber")
-    # Grandstand with bunting, looking at the pad.
+    # Viewing stand, looking at the pad.
     with s.push((-21.5, 0, 14.5), yaw=124):
         for i in range(5):
             s.box((0, .28+.42*i, -.9*i), (9.6, .56+.0*i, .95), CONCRETE if i % 2 else STONE, .06)
             s.box((0, .28+.42*i, -.9*i-.02), (9.6, .5+.84*0, .9), CONCRETE, .06)
-            for k in range(8): s.box((-4.1+1.17*k, .66+.42*i, -.9*i+.05), (.72, .2, .5), [ORANGE, TEAL, AMBER, SKY, PINK][(k+i) % 5], .07)
+            for k in range(8): s.box((-4.1+1.17*k, .66+.42*i, -.9*i+.05), (.72, .2, .5), NAVY, .07)
             s.box((0, .2*i, -.9*i-.3), (9.4, .42*i+.02, .5), STONE, .02) if i else None
         s.solid((0, 1, -1.9), (9.6, 2, 4.8))
-        for i in range(12): s.box((-4.4+.8*i, 1.0, -4.12), (.8, 2.0, .16), [TEAL, CREAM][i % 2], .03)      # painted back
-        s.box((0, 1.12, -4.22), (6.4, .95, .1), NAVY, .05); s.text("BEST SEATS IN SPACE", (0, 1.12, -4.29), .4, AMBER, yaw=180, depth=.06)
+        for i in range(12): s.box((-4.4+.8*i, 1.0, -4.12), (.8, 2.0, .16), CREAM, .03)      # panelled back
+        s.box((0, 1.12, -4.22), (6.4, .95, .1), NAVY, .05); s.text("VIEWING STAND", (0, 1.12, -4.29), .4, CREAM, yaw=180, depth=.06)
         for x in (-4.7, 4.7):
             s.tube([(x, 0, .6), (x, 4.6, .6)], .07, CREAM, 7); s.tube([(x, 0, -4.4), (x, 5.4, -4.4)], .07, CREAM, 7)
-            bunting(s, (x, 4.5, .6), (x, 5.3, -4.4), 6, .5)
-        bunting(s, (-4.7, 4.5, .6), (4.7, 4.5, .6), 13, .9); bunting(s, (-4.7, 5.3, -4.4), (4.7, 5.3, -4.4), 13, .8)
+        s.box((0, 5.3, -2.0), (10.2, .16, 5.6), NAVY, .05, pitch=-8); s.box((0, 5.02, .82), (10.2, .12, .14), ORANGE, .03)
     # The big ear.
     s.part("Ear")
     with s.push((44, 0, 4)):
@@ -499,7 +479,7 @@ def yard(s):
     # Direction post.
     with s.push((-7.6, 0, 13.4), yaw=160):
         s.tube([(0, 0, 0), (0, 3.6, 0)], .09, WOOD, 8)
-        for i, (t, c) in enumerate((("KRYOS", SKY), ("SNACKS", AMBER), ("HOME (LATER)", TEAL))):
+        for i, (t, c) in enumerate((("KRYOS", CREAM), ("CANTEEN", CREAM), ("HOME (LATER)", CREAM))):
             with s.push((0, 3.2-.62*i, 0), yaw=[24, -30, 8][i]):
                 s.prism((.75, 0, 0), [(-1.0, -.24), (.9, -.24), (1.25, 0), (.9, .24), (-1.0, .24)], .1, c)
                 s.text(t, (.7, 0, .07), .22, NAVY, depth=.03)
@@ -522,7 +502,7 @@ def port():
     farm(s)
     water_tower(s, (62, 0, -58))
     yard(s)
-    s.save()
+    s.close_gaps(); s.save()
 
 
 if __name__ == "__main__":

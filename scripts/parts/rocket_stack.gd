@@ -121,7 +121,7 @@ func assemble(parent: Node3D, collidable: bool) -> void:
 		if not entries.is_empty():
 			hardware.dress(model,entries[index],entries)
 		parent.add_child(model)
-		if collidable and part.id=="leg":
+		if collidable and part.is_leg():
 			hardware.install(parent,model,model.transform,1.,entries[index])
 		SetDressing.lights(model,part.id)
 		if collidable:

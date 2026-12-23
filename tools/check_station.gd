@@ -178,38 +178,34 @@ func hall_checks() -> void:
 	await scene_changed
 	var hall = current_scene
 	hall.tests = true
-	var orders = hall.orders
-	hall.player.position = orders.DESK + Vector3.BACK * 2.7
+	var desk = hall.contracts
+	hall.player.position = desk.DESK + Vector3.BACK * 2.7
 	await ticks(10)
-	orders.open()
+	desk.open()
 	await ticks(2)
-	check(orders.ui.visible and orders.grid.visible and not orders.board.visible, "Terminal opens on the Parts tab")
-	orders.tabs["contracts"].pressed.emit()
-	await ticks(2)
-	check(orders.board.visible and not orders.grid.visible and orders.board_title.text.contains("Supply run"), "Contracts tab shows Supply run")
-	check(orders.board_goal.text.contains("1 L + 1 S") and orders.board_goal.text.contains("Kettle Flats"), "Goal names the crates and the station")
-	orders.decline_button.pressed.emit()
-	check(orders.decline_button.disabled and Contracts.status() == Contracts.IDLE, "Decline is idle without a contract")
-	orders.accept_button.pressed.emit()
+	check(desk.ui.visible and not hall.orders.ui.visible and desk.board_title.text.contains("Supply run"), "Contracts terminal shows Supply run")
+	check(desk.board_goal.text.contains("1 L + 1 S") and desk.board_goal.text.contains("Kettle Flats"), "Goal names the crates and the station")
+	desk.decline_button.pressed.emit()
+	check(desk.decline_button.disabled and Contracts.status() == Contracts.IDLE, "Decline is idle without a contract")
+	desk.accept_button.pressed.emit()
 	await ticks(2)
 	check(Contracts.active() and Contracts.current().id == &"supply_kettle", "Accept starts the contract")
-	check(orders.accept_button.disabled and orders.board_status.text.begins_with("ACCEPTED"), "Board shows ACCEPTED")
+	check(desk.accept_button.disabled and desk.board_status.text == "ACCEPTED", "Board shows ACCEPTED")
 	var saved = JSON.parse_string(FileAccess.get_file_as_string(Contracts.SAVE))
 	check(saved is Dictionary and saved.get("status") == "active" and saved.get("id") == "supply_kettle", "Contract saved to %s" % Contracts.SAVE)
-	orders.decline_button.pressed.emit()
+	desk.decline_button.pressed.emit()
 	check(Contracts.status() == Contracts.IDLE, "Drop contract clears it")
 	for i in range(1,Contracts.LIST.size()):
-		orders.routes[i].pressed.emit()
-		orders.accept_button.pressed.emit()
+		desk.routes[i].pressed.emit()
+		desk.accept_button.pressed.emit()
 		var route: Dictionary = Contracts.LIST[i]
-		check(Contracts.active() and Contracts.current().id == route.id and orders.board_title.text.contains(route.client), "Board selects %s" % route.title)
+		check(Contracts.active() and Contracts.current().id == route.id and desk.board_title.text.contains(route.client), "Board selects %s" % route.title)
 		check(Contracts.accept(&"supply_kettle") != "", "An active contract cannot be overwritten")
 		check(workshop.decode(FileAccess.get_file_as_string(Contracts.hopper_design())) and workshop.valid(), "Long range Hopper loads and assembles")
-		orders.decline_button.pressed.emit()
-	orders.routes[0].pressed.emit()
-	orders.accept_button.pressed.emit()
-	orders.show_tab("parts")
-	check(orders.grid.visible and Contracts.active(), "Parts tab again, contract kept")
+		desk.decline_button.pressed.emit()
+	desk.routes[0].pressed.emit()
+	desk.accept_button.pressed.emit()
+	check(desk.states[0].text == "ACCEPTED" and desk.slip.visible, "The list and the printer slip show the running contract")
 	hall.close_console()
 	await ticks(2)
 

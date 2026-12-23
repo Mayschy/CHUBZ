@@ -1,6 +1,6 @@
 extends SceneTree
 ## v0.0.19 hangar QA: cargo must never get in the way of the assembly, the tall
-## mobile stair, and crate bookkeeping (no duplicates, no lost crates).
+## scissor lift, and crate bookkeeping (no duplicates, no lost crates).
 ## godot --headless --path . --fixed-fps 60 --script res://tools/check_hangar.gd
 
 var failures := 0
@@ -136,7 +136,6 @@ func run() -> void:
 	await bookkeeping()
 	await crate_under_rocket()
 	await dismantle_tall()
-	await stair_checks()
 	print("Failures: ", failures)
 	quit(1 if failures else 0)
 
@@ -339,12 +338,12 @@ func bookkeeping() -> void:
 		if body.get_meta("id") == "cargo" and body.has_meta("cargo"):
 			empty_bay = false
 	check(empty_bay, "The detached bay lies empty on the floor")
-	# A crate thrown on the stair deck rides it, one under the rocket gets rescued.
-	await _crate_on_stair()
+	# A crate thrown on the lift deck rides it, one under the rocket gets rescued.
+	await _crate_on_lift()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
-func _crate_on_stair() -> void:
+func _crate_on_lift() -> void:
 	var g = hall.gantry
 	g.set_height(6.0)
 	await ticks(5)
@@ -352,11 +351,11 @@ func _crate_on_stair() -> void:
 	for id in yard.crates:
 		if yard.crates[id].carrier == 0:
 			crate = yard.crates[id]
-	crate.global_position = g.to_global(Vector3((g.DECK_START + g.DECK_END) / 2, g.height + crate.half() + .3, 0))
+	crate.global_position = g.to_global(Vector3(0, g.height + crate.half() + .3, 0))
 	crate.linear_velocity = Vector3.ZERO
 	await ticks(90)
 	var on_deck: bool = g.over_deck(crate.global_position) and crate.global_position.y > g.height
-	check(on_deck, "A crate rests on the stair deck (y %.2f, deck %.1f)" % [crate.global_position.y, g.height])
+	check(on_deck, "A crate rests on the lift deck (y %.2f, deck %.1f)" % [crate.global_position.y, g.height])
 	hall.gantry_input = 1.0
 	await ticks(60)
 	hall.gantry_input = 0.0
@@ -421,81 +420,3 @@ func dismantle_tall() -> void:
 	for body in mine:
 		reach = reach and absf(body.global_position.x) < hall.INNER and absf(body.global_position.z) < hall.INNER
 	check(reach, "and inside the hall")
-
-
-# ---------------------------------------------------------------- the tall stair
-
-
-func stair_checks() -> void:
-	await enter_hall(cargo_rocket())
-	var g = hall.gantry
-	var player: CharacterBody3D = hall.player
-	check(g.MAX_H >= 17.0, "Stair deck goes up to %.0f m" % g.MAX_H)
-	g.set_height(g.MIN_H)
-	check(absf(g.foot_x - g.FOOT) < .001, "Low stair keeps its foot at the chassis")
-	g.set_height(11.0)
-	check(absf(g.foot_x - g.FOOT) < .001 and g.slope_deg() < 46.0, "At the old 11 m the stair is unchanged (%.1f deg)" % g.slope_deg())
-	var steepest := 0.0
-	var h: float = g.MIN_H
-	while h <= g.MAX_H + .01:
-		g.set_height(h)
-		steepest = maxf(steepest, g.slope_deg())
-		h += .5
-	check(steepest < 46.0, "Never steeper than 46 deg (Chubz walks up to 52; %.1f)" % steepest)
-	# Raise to the top with Q/E from the deck; the long flight slides out.
-	g.set_height(4.0)
-	await ticks(5)
-	player.global_position = g.to_global(Vector3((g.DECK_START + g.DECK_END) / 2, g.height + .2, 0))
-	player.velocity = Vector3.ZERO
-	await ticks(20)
-	check(hall.on_gantry(), "Chubz on the deck")
-	hall.gantry_input = 1.0
-	await until(func(): return g.height >= g.MAX_H, 900)
-	hall.gantry_input = 0.0
-	await ticks(30)
-	check(is_equal_approx(g.height, g.MAX_H), "E raises the deck to the new maximum (%.2f m)" % g.height)
-	check(player.global_position.y > g.MAX_H - .3 and hall.on_gantry(), "Chubz rode up and stands on the deck (y %.1f)" % player.global_position.y)
-	check(g.foot_x < g.FOOT - 3.0 and absf(g.global_position.y) < .3, "The lower flight slid out (foot %.1f m) and the stair stays on its wheels" % g.foot_x)
-	var steps: int = g.steps.multimesh.visible_instance_count
-	check(steps <= g.steps.multimesh.instance_count and steps >= 30, "Every step is drawn (%d of %d)" % [steps, g.steps.multimesh.instance_count])
-	# Walk up from the floor on foot.
-	var foot: Vector3 = g.to_global(Vector3(g.foot_x - 1.2, 0, 0))
-	player.global_position = foot + Vector3(0, .1, 0)
-	player.velocity = Vector3.ZERO
-	var deck_end: Vector3 = g.to_global(Vector3(g.DECK_END, 0, 0))
-	player.look_at_from_position(player.global_position, Vector3(deck_end.x, player.global_position.y, deck_end.z))
-	await ticks(5)
-	check(not hall.on_gantry() and player.global_position.y < .5, "Chubz starts on the floor at the foot")
-	player.forced_move = Vector2(0, -1)
-	var top := await until(func(): return g.over_deck(player.global_position + Vector3(0, .1, 0)) and player.global_position.y > g.height - .3, 900)
-	player.forced_move = Vector2.ZERO
-	await ticks(40)
-	check(top, "Chubz walks up the %.0f m stair on foot" % g.height)
-	check(player.is_on_floor() and player.global_position.y > g.height - .3 and g.over_deck(player.global_position + Vector3(0, .1, 0)), "and stands on the deck (y %.2f)" % player.global_position.y)
-	# Under the slid-out flight Chubz is not on the stair: Q / E do nothing there.
-	player.global_position = g.to_global(Vector3(g.FOOT - 3.0, 0, 0)) + Vector3(0, .05, 0)
-	player.velocity = Vector3.ZERO
-	await ticks(10)
-	check(player.global_position.y < .3 and not hall.on_gantry(), "Standing under the slid-out stair is not standing on it")
-	# Towing the long stair still works, with the foot slid out.
-	player.global_position = g.to_global(Vector3(g.FOOT - 2.5, 0, 0)) + Vector3(0, .1, 0)
-	player.velocity = Vector3.ZERO
-	player.look_at_from_position(player.global_position, Vector3(deck_end.x, player.global_position.y, deck_end.z))
-	await ticks(5)
-	var g0: Vector3 = g.global_position
-	hall.begin_tow()
-	player.forced_move = Vector2(0, 1)
-	await ticks(90)
-	player.forced_move = Vector2.ZERO
-	hall.end_tow()
-	await ticks(30)
-	check(hall.towing == false and g.global_position.distance_to(g0) > 2.0 and absf(g.global_position.y) < .3, "The 18 m stair still rolls when pulled (%.1f m)" % g.global_position.distance_to(g0))
-	# Down again: the foot returns under the chassis.
-	player.global_position = g.to_global(Vector3((g.DECK_START + g.DECK_END) / 2, g.height + .2, 0))
-	player.velocity = Vector3.ZERO
-	await ticks(10)
-	hall.gantry_input = -1.0
-	await until(func(): return g.height <= g.MIN_H, 900)
-	hall.gantry_input = 0.0
-	await ticks(30)
-	check(absf(g.foot_x - g.FOOT) < .001 and player.global_position.y < g.MIN_H + 1.0, "Lowered: foot back at the chassis, Chubz rode down (y %.1f)" % player.global_position.y)

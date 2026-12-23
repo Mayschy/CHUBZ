@@ -124,6 +124,8 @@ func run() -> void:
 	if express in ["dune","volcano"]:
 		design = "res://data/%s.json"%express
 	check(w.decode(FileAccess.get_file_as_string(design)), "Hopper design loads")
+	if OS.has_environment("CHUBZ_RCS"):
+		check(load("res://tools/gear_design.gd").refit(w), "Four R-4 blocks bolted on")
 	check(w.valid(), "Hopper design is valid")
 	change_scene_to_file("res://scenes/launch.tscn")
 	await scene_changed

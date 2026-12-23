@@ -1,17 +1,18 @@
 extends RefCounted
 ## Physical attachment hardware shared by the hoist, pad and separated stages.
 const Props = preload("res://scripts/props.gd")
-const Leg := preload("res://scripts/parts/landing_leg.gd")
+const LEGS := {&"leg":preload("res://scripts/parts/landing_leg.gd"),&"big_leg":preload("res://scripts/parts/titan_leg.gd")}
 const SMALL := preload("res://assets/models/engine_cover.glb")
 const LARGE := preload("res://assets/models/heavy_cover.glb")
 var legs: Array = []
+var cushioned := false          # some legs soften a landing, see absorb()
 
 
 static func dress(model: Node3D, row: Dictionary, rows: Array) -> void:
 	if row.id=="ladder":
 		model.add_to_group("chubz_ladder")
 		_ladder_mount(model,row,rows)
-	if row.id in ["lamp","leg","solar","sunbook","drogue"]:
+	if row.id in ["lamp","leg","rcs","solar","sunbook","drogue"]:
 		cabin_bracket(model,row,rows)
 	if row.id=="cargo":
 		# v18 cargo: doors, tractor beams and the crates in both cells.
@@ -55,7 +56,9 @@ func install(body: RigidBody3D, model: Node3D, frame: Transform3D, scale_factor:
 		var shape := Props.collider(body,Vector3.ONE)
 		shape.set_meta("uid",row.uid)
 		shapes.append(shape)
-	var leg := {"model":model,"frame":frame,"k":scale_factor,"row":row,"shapes":shapes,"value":float(row.get("extension",0.))}
+	var kit: GDScript = LEGS[StringName(row.id)]
+	var leg := {"model":model,"frame":frame,"k":scale_factor,"row":row,"shapes":shapes,"kit":kit,"value":float(row.get("extension",0.))}
+	cushioned = cushioned or kit.ABSORB<1.
 	legs.append(leg)
 	update_leg(leg)
 
@@ -63,23 +66,25 @@ func install(body: RigidBody3D, model: Node3D, frame: Transform3D, scale_factor:
 func update_leg(leg: Dictionary) -> void:
 	var t: float = leg.value
 	var k: float = leg.k
-	Leg.pose(leg.model,t)
-	var joints := Leg.joints(t)
-	var ends := [Leg.HIP,joints[2],joints[3]]
+	var kit: GDScript = leg.kit
+	kit.pose(leg.model,t)
+	var joints: Array = kit.joints(t)
+	var ends := [kit.HIP,joints[2],joints[3]]
 	for i in 2:
 		var length: float = ends[i].distance_to(ends[i+1])
-		leg.shapes[i].shape.size = Vector3(.112,length,.132)*k
+		leg.shapes[i].shape.size = Vector3(kit.BEAMS[i].x,length,kit.BEAMS[i].y)*k
 		leg.shapes[i].transform = leg.frame*Transform3D(Basis(Vector3.BACK,joints[i]),(ends[i]+ends[i+1])*k*.5)
 	var pad := Basis(Vector3.BACK,joints[4])
-	leg.shapes[2].shape.size = Vector3(.32,.08,.36)*k
-	leg.shapes[2].transform = leg.frame*Transform3D(pad,(Leg.sole(t)+pad.y*.04)*k)
+	leg.shapes[2].shape.size = kit.PLATE*k
+	leg.shapes[2].transform = leg.frame*Transform3D(pad,(kit.sole(t)+pad.y*kit.PLATE.y*.5)*k)
+	leg.shapes[2].set_meta("absorb",kit.ABSORB if t>.95 else 1.)
 
 
 func step(dt: float) -> void:
 	for leg in legs:
 		var goal := float(leg.row.get("deployed",false))
 		if leg.value==goal: continue
-		leg.value = move_toward(leg.value,goal,dt/1.35)
+		leg.value = move_toward(leg.value,goal,dt/leg.kit.SECONDS)
 		leg.row.extension = leg.value
 		update_leg(leg)
 
@@ -87,9 +92,15 @@ func step(dt: float) -> void:
 func lowest_y() -> float:
 	var low := 0.
 	for leg in legs:
-		var foot: Vector3 = leg.frame*(Leg.sole(leg.value)*leg.k)
+		var foot: Vector3 = leg.frame*(leg.kit.low(leg.value)*leg.k)
 		low = minf(low,foot.y)
 	return low
+
+
+## Share of a contact speed that shape `index` of the body passes on to the hull.
+func absorb(body: RigidBody3D, index: int) -> float:
+	var shape := body.shape_owner_get_owner(body.shape_find_owner(index))
+	return shape.get_meta("absorb",1.) if shape else 1.
 
 
 static func _ladder_mount(model:Node3D,row:Dictionary,rows:Array) -> void:

@@ -156,7 +156,7 @@ def kettle():
     service(s, TEAL, "#e2603c", "tea", title="KETTLE FLATS")
     for i, p in enumerate(((-46, 46), (-49, 41), (47, 30), (50, 12), (-47, 24))): plant(s, (p[0], 0, p[1]), 1.6, WOOD, i)
     dish(s, (46.5, 0, 20), 2.4, "Dish", 1.4)
-    s.save()
+    s.close_gaps(); s.save()
 
 
 def polar():
@@ -243,7 +243,7 @@ def polar():
     with s.push((3.5, 0, 46), yaw=-25, roll=6):                    # snowed-in buggy
         buggy(s, (0, -.1, 0), 0, "#c65a3a"); drift(s, (0, .25, .3), 1.5, .9)
     crate(s, (7.5, -.2, 49), 1.2, WOOD, 20); crate(s, (9.1, -.5, 49.6), 1.3, STEEL, -14); drift(s, (8.2, 0, 50.2), 1.8, 1.0)
-    s.save()
+    s.close_gaps(); s.save()
 
 
 def dune():
@@ -352,7 +352,7 @@ def dune():
     buggy(s, (30, 0, 45), 160, AMBER); crate(s, (33, 0, 46.5), 1.1, WOOD, 12); crate(s, (34.4, 0, 46), 1.0, TEAL, -20)
     service(s, MUD, TEAL, "straw", (19, 0, 45.5), "DUNE SEA", "#7a3f2a")
     dish(s, (-44, 0, 44), 2.2, "Dish", 1.1, color="#f2ead6")
-    s.save()
+    s.close_gaps(); s.save()
 
 
 def ridge():
@@ -428,7 +428,7 @@ def ridge():
         s.ball((0, .1, 0), .5, "#ff8a3a", (1, .5, 1), 12, "BeaconAmber", 6)
         for a in (30, 140, 250): s.box((math.sin(math.radians(a))*2.3, .3, math.cos(math.radians(a))*2.3), (1.7, .5, .55), WOOD, .2, yaw=a)
         s.smoke((0, .6, 0), "ash", .7); s.lamp((0, 1.2, 0), "#ff9a4a", 9, 6.)
-    s.save()
+    s.close_gaps(); s.save()
 
 
 def volcano():
@@ -495,7 +495,7 @@ def volcano():
     s.part("Yard")
     truck(s, (-28, 0, 46.5), 80, ORANGE, "crates"); buggy(s, (28, 0, 45.6), 210, AMBER)
     dish(s, (45, 0, -20), 2.4, "Dish", 1.0)
-    s.save()
+    s.close_gaps(); s.save()
 
 
 ALL = {"kettle": kettle, "polar": polar, "dune": dune, "ridge": ridge, "volcano": volcano}
