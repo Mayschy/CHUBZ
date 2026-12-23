@@ -134,7 +134,7 @@ func seat_body() -> RocketBody:
 ## Why Chubz may or may not leave right now: [state, text]. state is "ok",
 ## "wait" (will open by itself) or "locked".
 func exit_state() -> Array:
-	if get_parent().get("cabin") and get_parent().cabin.walking(): return ["locked","U   Strap in first"]
+	if get_parent().get("cabin") and get_parent().cabin.walking(): return ["locked",""]
 	var body := seat_body()
 	if body.broken:
 		return ["locked",""]

@@ -38,6 +38,7 @@ func _draw_face() -> void:
 	if telemetry.map_visible:
 		return
 	var state: Array = access.exit_state
+	if state[1]=="": return
 	var tint := OPEN if state[0]=="ok" else WAIT if state[0]=="wait" else SHUT
 	if access.flash>0 and state[0]!="ok":
 		tint = tint.lerp(Color("#ff6f5c"),clampf(access.flash,0,1)*absf(sin(access.flash*14)))

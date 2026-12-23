@@ -48,6 +48,11 @@ static func sample(kind: String, seconds: float, random: RandomNumberGenerator) 
 				amplitude=.52*tanh(1.6*sin(phase*(460-220*t))+.6*sin(phase*(695-327*t)))*smoothstep(0,.04,t)
 			"clank":
 				amplitude=(.42*sin(phase*1120)+.23*sin(phase*2431)+.14*noise)*exp(-14*t)
+			"siren":
+				# Two soft notes, down and up, twice.
+				var beat := fmod(t,.46)
+				var tone := phase*(523. if beat<.2 else 392.)
+				amplitude = .4*(sin(tone)+.35*sin(2*tone))*smoothstep(0,.012,fmod(beat,.2))*exp(-7*fmod(beat,.2))*(1. if t<.9 else 0.)
 			"hum":
 				amplitude = .09*sin(phase*60)+.045*sin(phase*121)+1.4*body+.24*air
 			"valve":

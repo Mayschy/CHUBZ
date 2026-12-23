@@ -28,6 +28,45 @@ static func mesh(kind: String) -> ArrayMesh:
 	return m
 
 
+## The same tree from a few hundred metres: some 25 triangles in the same colours.
+static func distant(kind: String) -> ArrayMesh:
+	var key := kind+"_far"
+	if _meshes.has(key):
+		return _meshes[key]
+	var near: Array = mesh(kind).surface_get_arrays(0)
+	var points: PackedVector3Array = near[Mesh.ARRAY_VERTEX]
+	var colours: PackedColorArray = near[Mesh.ARRAY_COLOR]
+	var box := mesh(kind).get_aabb()
+	# Average colour of the crown, low and high.
+	var sums := [Color(0,0,0,0),Color(0,0,0,0)]
+	for i in points.size():
+		var h := points[i].y/box.size.y
+		if h>.3: sums[int(h>.62)] += Color(colours[i],1.0)
+	var low: Color = Color(sums[0]/sums[0].a,1.0)
+	var high: Color = Color(sums[1]/sums[1].a,1.0)
+	var g := Geo.new()
+	g.height = box.size.y
+	var conifer := kind in ["spruce","fir","spruce_snow","pine"]
+	var trunk := Color("#e5e0d4") if kind=="birch" else Color("#5b4334")
+	_limb(g,Vector3.ZERO,Vector3(0,box.size.y*.4,0),.2,.12,3,trunk,trunk,[],false)
+	if conifer:
+		for tier in [[.15,.66,1.0],[.48,1.0,.62]]:
+			var r: float = box.size.x*.44*tier[2]
+			for k in 6:
+				var a := TAU*k/6
+				var b := TAU*(k+1)/6
+				var n := Vector3(cos((a+b)*.5),.55,sin((a+b)*.5))
+				g.tri(g.add(Vector3(cos(a)*r,box.size.y*tier[0],sin(a)*r),n,low),g.add(Vector3(cos(b)*r,box.size.y*tier[0],sin(b)*r),n,low),g.add(Vector3(0,box.size.y*tier[1],0),n,high))
+	else:
+		_ico()
+		var r := Vector3(box.size.x*.46,box.size.y*.27,box.size.z*.46)
+		var first := g.v.size()
+		for p in _ico_v: g.add(Vector3(0,box.size.y*.71,0)+p*r,p,low.lerp(high,p.y*.5+.5))
+		for i in range(0,_ico_f.size(),3): g.tri(first+_ico_f[i],first+_ico_f[i+1],first+_ico_f[i+2])
+	_meshes[key] = g.commit(material(kind))
+	return _meshes[key]
+
+
 ## Material used by the mesh of a kind (shared; duplicate before changing).
 static func material(kind: String) -> ShaderMaterial:
 	var group := "rock"

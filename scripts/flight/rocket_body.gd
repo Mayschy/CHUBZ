@@ -325,7 +325,7 @@ func _burn(dt: float) -> void:
 	if bus.plasma:
 		for i in engines:
 			var engine:Dictionary=stack.entries[i]
-			if engine.id=="aurora" and engine.get("active",false):
+			if engine.id=="aurora" and engine.get("active",false) and not engine.get("fault",false):
 				requested+=throttle*engine.limit/100.*RocketForces.aurora_limit(altitude())
 	# Share the last fractional tick fairly across parallel plasma engines.
 	var electric_limit:=minf(1.,bus.charge/(requested*dt)) if requested>0 else 0.
@@ -339,7 +339,7 @@ func _burn(dt: float) -> void:
 			row.remaining -= used
 			reserved += row.remaining
 		else:
-			row.power = throttle*row.limit/100.0 if row.get("active",false) else 0.0
+			row.power = throttle*row.limit/100.0 if row.get("active",false) and not row.get("fault",false) else 0.0
 			if spec.id=="aurora":
 				row.power *= RocketForces.aurora_limit(altitude())
 				row.power*=electric_limit

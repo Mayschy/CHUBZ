@@ -21,6 +21,7 @@ func run():
 	var f = current_scene
 	for i in 12: await physics_frame
 	var p = f.pilot
+	if OS.has_environment("KRYOS_DEAD_WING"): f.rocket.bus.panels[0].fault = true   # career: one wing broken all the way
 	print("Design ",f.express," fuel ",f.rocket.fuel," mass ",f.rocket.mass)
 	# Exercise the real flight controller, Jolt, tank draining and contact patches.
 	f.set_process(false)

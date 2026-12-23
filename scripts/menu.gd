@@ -12,6 +12,9 @@ var solo_box: VBoxContainer
 var panels: Dictionary = {}
 var tabs: Dictionary = {}
 var backing: Panel
+var rules_box: VBoxContainer
+var rules_text: Label
+var rules: Dictionary = {}     # career (bool) -> its button
 
 const LOGO := "res://assets/brand/logo.png"
 const LOGO_WIDTH := 420.0
@@ -130,6 +133,7 @@ func _interface() -> void:
 	motto.custom_minimum_size.y = 62
 	_name_row()
 	_mode_row()
+	_rules_row()
 	solo_box = VBoxContainer.new()
 	solo_box.add_theme_constant_override("separation",13)
 	actions.add_child(solo_box)
@@ -230,9 +234,35 @@ func _mode_row() -> void:
 		tabs[mode] = tab
 
 
+## Career or creative: for Solo and for the host. Guests get the host's choice.
+func _rules_row() -> void:
+	rules_box = VBoxContainer.new()
+	rules_box.add_theme_constant_override("separation",7)
+	actions.add_child(rules_box)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation",8)
+	rules_box.add_child(row)
+	for career in [true,false]:
+		var button := Navigation.button(row,"Career" if career else "Creative",_choose.bind(career))
+		button.custom_minimum_size.y = 50
+		rules[career] = button
+	rules_text = SetDressing.label(rules_box,"",18)
+	rules_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rules_text.custom_minimum_size = Vector2(420,48)
+	rules_text.modulate = Color("#98e2d6")
+	_choose(Session.career)
+
+
+func _choose(career: bool) -> void:
+	if not Session.is_client(): Session.set_career(career)
+	for key in rules: SetDressing.style_button(rules[key],"go" if key==career else "secondary")
+	rules_text.text = "Things break in flight. Grab a wrench and fix them together." if career else "The sandbox: every part, nothing ever breaks."
+
+
 ## Solo keeps the original menu; Host and Join open the online lobby panels.
 func show_mode(mode: String) -> void:
 	solo_box.visible = mode == "solo"
+	rules_box.visible = mode != "join"
 	for key in panels:
 		panels[key].visible = key == mode
 	for key in tabs:

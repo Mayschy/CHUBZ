@@ -57,6 +57,10 @@ const BOOK:={
 	"dance":[4,20,1,["That is my song!","Shake that suit!","Boop, boop, boop!"]],
 	"joke":[3,10,1,["Hihi!","Stop, my visor is fogging!"]],
 	"lights":[2,15,0,["Ooh, disco.","Better. I saw nothing. Now I see that."]],
+	"fault_engine":[8,5,2,["The engine sneezed and died!","Uh oh. No more whoosh.","Engine says no. Who has the wrench?"]],
+	"fault_lights":[7,5,0,["Who sat on the light switch?","It is dark! Hold my hand!","Fuse box! Where is the fuse box?"]],
+	"fault_solar":[7,5,2,["A wing went to sleep!","The sun fell off our panel.","Somebody unplugged the sun."]],
+	"repaired":[7,5,3,["Fixed! I only used two screws!","Good as new. Newer!","Repaired! There is one part left over.","We are engineers now!"]],
 	"record":[5,60,3,["Higher than ever!","New high score!"]],
 }
 var flight

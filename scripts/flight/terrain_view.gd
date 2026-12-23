@@ -80,11 +80,24 @@ func _ready() -> void:
 		else:
 			node.visibility_range_end = 900.0 if kind in Flora.TREES else (420.0 if kind in ["bush_berry","hummock","tumbleweed","cactus_barrel"] else 650.0)
 			node.visibility_range_end_margin = 60
+			# The scattered square ends SPAN cells from the camera: grow out of the ground before that.
+			node.material_override = _edge(kind)
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if Flora.casts_shadow(kind) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.extra_cull_margin = 400
 		node.name = "Flora_"+kind
 		add_child(node)
 		scatter[kind] = node
+
+
+var edges := {}
+
+func _edge(kind: String) -> ShaderMaterial:
+	var base := Flora.material(kind)
+	if not edges.has(base):
+		edges[base] = base.duplicate()
+		edges[base].set_shader_parameter("fade_near",Scatter.CELL*Scatter.SPAN*.78)
+		edges[base].set_shader_parameter("fade_far",Scatter.CELL*Scatter.SPAN*.98)
+	return edges[base]
 
 
 func _exit_tree() -> void:

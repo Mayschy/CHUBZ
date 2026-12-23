@@ -14,6 +14,7 @@ var indoor: bool = false
 var hall_scale: float = 1.0
 var hall_model: String = ""
 var structure: Node3D
+var port: SiteModel
 var sun := DirectionalLight3D.new()
 var sky_mat := ShaderMaterial.new()
 var fixtures: Array = []
@@ -60,7 +61,7 @@ func _ready() -> void:
 	sun.directional_shadow_max_distance = (55*hall_scale) if indoor else 180
 	sun.light_angular_distance = .62
 	add_child(sun)
-	var site := load((hall_model if hall_model != "" else "res://assets/models/hall.glb") if indoor else "res://assets/models/range.glb") as PackedScene
+	var site := load((hall_model if hall_model != "" else "res://assets/models/hall.glb") if indoor else "res://assets/models/backdrop.glb") as PackedScene
 	structure = site.instantiate()
 	if indoor and hall_model == "":
 		structure.scale = Vector3.ONE*hall_scale
@@ -85,16 +86,13 @@ func _ready() -> void:
 				window.emission = Color("#9e7244") if mat.resource_name.begins_with("BeaconWindow") else Color("#ffdeab")
 				emissive.append(window)
 	if not indoor:
-		structure.add_child(preload("res://scripts/flight/port_detail.gd").new())
+		port = SiteModel.new()
+		structure.add_child(port.build("port"))
 		add_child(preload("res://scripts/landscape.gd").new())
-	for x in [-1,1]:
-		for z in [-1,1]:
-			fixtures.append(Props.lamp(self,Vector3(5*x,7,5*z)*hall_scale if indoor else Vector3(8*x,8,7*z),
-				Color("#ceeaff") if x<0 else Color("#ffdfb6"),23*hall_scale if indoor else 23))
-	if not indoor:
-		for i in range(1,6):
-			fixtures.append(Props.lamp(self,Vector3(-8*i,5,-12*i),Color("#ffd299"),16))
 	if indoor:
+		for x in [-1,1]:
+			for z in [-1,1]:
+				fixtures.append(Props.lamp(self,Vector3(5*x,7,5*z)*hall_scale,Color("#ceeaff") if x<0 else Color("#ffdfb6"),23*hall_scale))
 		probe = ReflectionProbe.new()
 		probe.size = Vector3(31,20,31)*hall_scale
 		probe.origin_offset = Vector3.DOWN*6*hall_scale
@@ -152,8 +150,9 @@ func illuminate(value: float) -> void:
 	artificial = value
 	sky_mat.set_shader_parameter("solar",sun.basis.z)
 	for lamp in fixtures:
-		lamp.light_energy = (1.2+value*3.2) if indoor else value*10
+		lamp.light_energy = 1.2+value*3.2
 		lamp.visible = lamp.light_energy>.01
+	if port: port.light(value)
 	for mat in emissive:
 		mat.emission_energy_multiplier = (.82 if indoor else .04)+value*2.7
 

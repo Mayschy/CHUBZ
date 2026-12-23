@@ -241,7 +241,7 @@ func host_cargo() -> void:
 	var sa = await ask(a, "fstate")
 	check(seated and sa is Dictionary and not sa.outside, "Both back in their seats")
 
-	# ---- flight: launch, land 40 m east of the pad
+	# ---- flight: launch, land 65 m east of the pad
 	var pad: PackedFloat64Array = f.world.planet(f.rocket.global_position)
 	f._ignite()
 	await until(func(): return f.launched, 2)

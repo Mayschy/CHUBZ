@@ -333,7 +333,7 @@ func build_board(rows: VBoxContainer) -> void:
 		var route := Button.new()
 		route.text = Contracts.LIST[i].client.trim_suffix(" Station")
 		route.toggle_mode = true
-		route.custom_minimum_size = Vector2(192, 40)
+		route.custom_minimum_size = Vector2(164, 40)
 		route.add_theme_font_size_override("font_size", 20)
 		route.add_theme_stylebox_override("pressed", surface("#127e79", "#a7ffeb"))
 		route.pressed.connect(select_route.bind(i))
@@ -353,7 +353,7 @@ func build_board(rows: VBoxContainer) -> void:
 	board_brief.modulate = Color("#cfe6e4")
 	lines.add_child(board_brief)
 	var terms := Label.new()
-	terms.text = "Crates: wait on the launch pad once you take the contract. Load them into a G-01 Cargo Bay.\nSet both crates on the ground within 120 m of the pad centre. Fuel at each station is free.\nSaved Rockets: choose Hopper XL for long routes or Polar Express for Polar Cap."
+	terms.text = "Crates: wait on the launch pad once you take the contract. Load them into a G-01 Cargo Bay.\nSet both crates on the ground within 120 m of the pad centre or the flag. Fuel at each station is free.\nSaved Rockets: Hopper XL for long routes, Polar Express for Polar Cap, Kryos Express for Kryos."
 	terms.add_theme_font_size_override("font_size",19)
 	terms.modulate = Color("#97d4d7")
 	lines.add_child(terms)
@@ -420,6 +420,11 @@ func refresh_board() -> void:
 			board_status.modulate = Color("#cfe6e4")
 	if done>0:
 		board_status.text += "     (done %d×)" % done
+	if Session.career and not Session.is_client():
+		var book := Contracts._own()
+		var total := 0
+		for id in book.done: total += int(book.done[id])
+		board_status.text += "\nCAREER  ·  %d deliveries  ·  %d repairs" % [total,int(book.get("repairs",0))]
 	accept_button.text = "Accepted" if state==Contracts.ACTIVE else ("Accept again" if state==Contracts.COMPLETE else "Accept")
 	decline_button.text = "Drop contract" if state!=Contracts.IDLE else "Decline"
 	accept_button.disabled = guest or Contracts.active()

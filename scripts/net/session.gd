@@ -9,8 +9,8 @@ signal status_changed(text: String)
 enum Mode {SOLO, HOST, CLIENT}
 
 const NetCode := preload("res://scripts/net/net_code.gd")
-const GAME_VERSION := "0.0.36"
-const PROTOCOL := 2                   # 2: online flight (v0.0.14)
+const GAME_VERSION := "0.0.37"
+const PROTOCOL := 3                   # 3: career and creative (v0.0.37)
 const PORT := 7777
 const MAX_PLAYERS := 3
 const PROFILE := "user://profile.cfg"
@@ -23,6 +23,9 @@ const HALL := "hall"
 const PAD := "pad"                     # everyone flies together (scripts/net/flight_net.gd)
 
 var expedition := {}
+## Career breaks things and keeps its own book; creative is the sandbox. A guest plays the host's mode.
+var career := false
+var _own_career := false
 var nick: String = DEFAULT_NAME
 var mode: Mode = Mode.SOLO
 ## peer_id -> {"name": String, "color": Color}
@@ -95,14 +98,40 @@ func set_nick(text: String) -> bool:
 	if not valid_name(text):
 		return false
 	nick = text.strip_edges()
-	var file := ConfigFile.new()
-	file.set_value("profile","name",nick)
-	file.save(PROFILE)
+	_store("name",nick)
 	if mode == Mode.HOST:
 		players[1].name = nick
 		roster.rpc(players)
 		roster_changed.emit()
 	return true
+
+
+func _store(key: String, value: Variant) -> void:
+	var file := ConfigFile.new()
+	file.load(PROFILE)
+	file.set_value("profile",key,value)
+	file.save(PROFILE)
+
+
+## Solo or host, in the menu: career or creative.
+func set_career(on: bool) -> void:
+	if is_client(): return
+	career = on
+	_own_career = on
+	_store("career",on)
+	Contracts.revision += 1
+	if is_host():
+		rules.rpc(on)
+		share_contract()
+	roster_changed.emit()
+
+
+## Guest: the mode the host plays.
+@rpc("authority", "reliable")
+func rules(on: bool) -> void:
+	career = on
+	Contracts.revision += 1
+	roster_changed.emit()
 
 
 func _load_profile() -> void:
@@ -111,6 +140,8 @@ func _load_profile() -> void:
 		var saved = file.get_value("profile","name",DEFAULT_NAME)
 		if saved is String and valid_name(saved):
 			nick = saved.strip_edges()
+		_own_career = bool(file.get_value("profile","career",false))
+		career = _own_career
 
 
 ## "Name · line" for crew captions.
@@ -230,6 +261,7 @@ const SCENE_CALLS := {
 	"CargoNet": ["cargo_hello", "cargo_ask"],
 	"Station": ["station_hold"],          # v20 station: a guest holds E at the fuel pump
 	"Warp": ["warp_ask"],                 # v22 warp: a guest proposes, votes or stops
+	"Faults": ["fault_hold"],             # career: a guest holds the repair key
 }
 var scene_calls_dropped: int = 0      # host: calls for a scene it is no longer in (tests)
 
@@ -400,6 +432,7 @@ func hello(client_version: String, protocol: int, client_name: String) -> void:
 	roster.rpc(players)
 	roster_changed.emit()
 	world_state.rpc_id(peer, Navigation.world_seconds, Navigation.day_offset, Navigation.weather_seed)
+	rules.rpc_id(peer, career)
 	contract_state.rpc_id(peer, Contracts.packed())   # v20 station
 	if host_scene == PAD:
 		flight_layout.rpc_id(peer, Workshop.encode())
@@ -532,6 +565,7 @@ func leave(reason := "", to_menu := true) -> void:
 		multiplayer.multiplayer_peer.close()
 		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	mode = Mode.SOLO
+	career = _own_career
 	players = {}
 	host_scene = ""
 	flight_ready = false
@@ -617,6 +651,15 @@ func station_event(kind: String, args: Array) -> void:
 func warp_state(data: Array) -> void:
 	var scene := get_tree().current_scene
 	var node := scene.get_node_or_null("Warp") if scene else null
+	if node:
+		node.receive_state(data)
+
+
+## Career: host -> guests, what is broken and how far the repairs are.
+@rpc("authority", "reliable")
+func fault_state(data: Array) -> void:
+	var scene := get_tree().current_scene
+	var node := scene.get_node_or_null("Faults") if scene else null
 	if node:
 		node.receive_state(data)
 

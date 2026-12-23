@@ -60,6 +60,7 @@ var chord: Array[AudioStreamPlayer]
 var hum: AudioStreamPlayer
 var horn: AudioStreamPlayer
 var clank: AudioStreamPlayer
+var siren: AudioStreamPlayer
 var roar: AudioStreamPlayer          # Atlas, Cyclone
 var buzz: AudioStreamPlayer          # Copperbell
 var grain: AudioStreamPlayer         # solid booster
@@ -91,6 +92,7 @@ func _ready() -> void:
 	hum = voice("hum",3.0)
 	horn=voice("horn",.46)
 	clank=voice("clank",.33)
+	siren=voice("siren",.95)
 	roar = engine_voice("burn_heavy")
 	buzz = engine_voice("burn_light")
 	grain = engine_voice("burn_solid")
@@ -345,6 +347,13 @@ func _process(dt: float) -> void:
 		var real := dt/maxf(Engine.time_scale,1.)
 		burned = burned+real if power>0 else 0.0
 	loop_level(hum,.18 if hall else 0.,dt)
+
+
+## Career: something broke (true) or was repaired.
+func alarm(bad: bool) -> void:
+	siren.pitch_scale = 1.0 if bad else 1.5
+	level(siren,.42 if bad else .3)
+	if not muted_driver: siren.play()
 
 
 func toy(id:int):

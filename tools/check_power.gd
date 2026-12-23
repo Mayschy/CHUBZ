@@ -21,7 +21,7 @@ func run():
 	check(b.wings.size()==2 and b.wings[0].leaves.size()==5,"Five leaves per wing")
 	var mixed=preload("res://scripts/flight/power_bus.gd").new()
 	mixed.configure([{"id":"solar"},{"id":"sunbook"}])
-	check(mixed.rated_kw==1740,"Mixed solar arrays")
+	check(mixed.rating()==1740,"Mixed solar arrays")
 	var wing=b.wings[0]
 	wing.fold(1.)
 	check(is_equal_approx(wing.leaves[4].position.x-wing.leaves[0].position.x,4*1.18),"Horizontal span")

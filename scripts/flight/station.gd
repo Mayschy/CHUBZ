@@ -25,6 +25,7 @@ const REST_SPEED := .5           # crates and rockets slower than this are "rest
 const BANNER_SECONDS := 6.0
 
 var flight: FlightSession
+var flag := preload("res://scripts/flight/flag_site.gd").new()   # Kryos: the flag is the whole station
 var sites: Array = []            # [{station, center (PackedFloat64Array), basis, node}]
 var placed_origin: Vector3i = Vector3i(1 << 30, 0, 0)
 var clock: float = 0.0
@@ -77,6 +78,7 @@ func _ready() -> void:
 		var center := PackedFloat64Array([dir.x * r, dir.y * r, dir.z * r])
 		sites.append({"station": info, "center": center, "basis": World.tangent(center), "node": site})
 	_place()
+	add_child(flag)
 	var hose_mat := Props.paint(Color("#1d262d"), .5)
 	hose_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	hose = Props.mesh(self, hose_mesh, Vector3.ZERO, hose_mat)
@@ -160,12 +162,14 @@ func fuel_target(i: int) -> RocketBody:
 
 
 func _physics_process(delta: float) -> void:
-	if flight.world.icy: return
-	_place()
+	var icy: bool = flight.world.icy
+	flag.place(flight.world)
 	clock += delta
-	_local_hold(delta)
+	if not icy:
+		_place()
+		_local_hold(delta)
 	if authority():
-		_pump(delta)
+		if not icy: _pump(delta)
 		judge_timer -= delta
 		if judge_timer <= 0.0:
 			judge_timer = .5
@@ -272,16 +276,23 @@ func receive_event(kind: String, args: Array) -> void:
 # ---------------------------------------------------------------- contract
 
 
+## Great-circle metres from the scene point p to a contract's station, INF on the other world.
+func goal_distance(id: StringName, p: Vector3) -> float:
+	if flight.world.icy or id == Stations.FLAG.id:
+		if not flight.world.icy or id != Stations.FLAG.id: return INF
+		var q := flight.world.planet(p)
+		return Stations.flag_distance(Vector3(q[0], q[1], q[2]))
+	for i in sites.size():
+		if sites[i].station.id == id: return distance_to(i, p)
+	return INF
+
+
 ## Authority: count the crates resting in the zone of the contract's station.
 func _judge() -> void:
 	var contract := Contracts.current()
 	var station_id: StringName = contract.get("station", &"kettle") if not contract.is_empty() else &"kettle"
-	var index := -1
-	for i in sites.size():
-		if sites[i].station.id == station_id:
-			index = i
 	zone_counts = {"L": 0, "S": 0}
-	if index < 0 or flight.cargo == null:
+	if flight.cargo == null:
 		return
 	for crate in flight.cargo.loose():
 		if not is_instance_valid(crate) or crate.carrier != 0 or crate.arrive > 0.0 or not crate.is_inside_tree():
@@ -290,7 +301,7 @@ func _judge() -> void:
 			continue
 		# A slow throw can briefly pass through zero velocity.
 		var bottom: float = flight.ground.agl(crate.global_position) - crate.half()
-		if absf(bottom) < .15 and distance_to(index, crate.global_position) <= Contracts.ZONE:
+		if absf(bottom) < .15 and goal_distance(station_id, crate.global_position) <= Contracts.ZONE:
 			zone_counts[crate.kind] = int(zone_counts.get(crate.kind, 0)) + 1
 	if not Contracts.active() or contract.is_empty():
 		return
@@ -324,8 +335,11 @@ func _celebrate() -> void:
 
 func _process(delta: float) -> void:
 	if flight.world.icy:
-		chip.hide()
 		pump_panel.hide()
+		hose.visible = false
+		flag.blink(clock)
+		_flag_hud()
+		_banner(delta)
 		return
 	for s in sites:
 		var elevation := Navigation.solar_dir().dot(s.basis.y)
@@ -396,20 +410,7 @@ func _hud(delta: float) -> void:
 				index = i
 	var info: Dictionary = sites[index].station
 	var metres := Stations.distance(info, p)
-	var up := p.normalized()
-	var north := (Vector3(0, 0, 1) - up * up.z)
-	if north.length() < .01:
-		north = Vector3(1, 0, 0) - up * up.x
-	north = north.normalized()
-	var east := up.cross(north)
-	var to := (Stations.direction(info) - up * up.dot(Stations.direction(info)))
-	bearing_deg = fposmod(rad_to_deg(atan2(to.dot(east), to.dot(north))), 360.0)
-	var cam := get_viewport().get_camera_3d()
-	if cam:
-		var look := -cam.global_basis.z
-		look = look - up * up.dot(look)
-		if look.length() > .01:
-			heading_deg = fposmod(rad_to_deg(atan2(look.dot(east), look.dot(north))), 360.0)
+	_point(p, Stations.direction(info))
 	var title: String = String(info.title).to_upper()
 	var line := Contracts.objective()
 	if not flight.launched and Contracts.active():
@@ -431,6 +432,11 @@ func _hud(delta: float) -> void:
 		nav_line.text = "%s   %s   ·   bearing %03d°" % [title, _km(metres), roundi(bearing_deg) % 360]
 	arrow.visible = metres > Contracts.ZONE * .5
 	arrow.queue_redraw()
+	# The flag is on another world: say how to get there instead of a bearing.
+	var kryos: bool = Contracts.active() and contract.station == Stations.FLAG.id
+	if kryos and metres > Stations.FLAT:
+		nav_line.text = "KRYOS FLAG   ·   Kryos Express flies there on G"
+		arrow.visible = false
 	# Navigation only while somebody waits for the crates, on a hop to the
 	# station, or close enough to look for the pump.
 	var wanted: bool = Contracts.active() or (flight.hopper and flight.express != &"kryos") or metres <= Stations.FLAT
@@ -467,6 +473,50 @@ func _hud(delta: float) -> void:
 	for s in sites:
 		if s.node.screen.text != screen_text:
 			s.node.screen.text = screen_text
+	_banner(delta)
+
+
+## On Kryos: the way to the flag, and the crates of its contract.
+func _flag_hud() -> void:
+	if not is_instance_valid(flight.rocket): return
+	var here: Vector3 = flight.boarding.player.global_position if flight.boarding.outside and is_instance_valid(flight.boarding.player) else flight.rocket.global_position
+	var q := flight.world.planet(here)
+	var p := Vector3(q[0], q[1], q[2])
+	var metres := Stations.flag_distance(p)
+	_point(p, Stations.direction(Stations.FLAG))
+	var ours: bool = Contracts.active() and Contracts.current().station == Stations.FLAG.id
+	goal_line.text = Contracts.objective()
+	goal_line.visible = goal_line.text != ""
+	if ours and metres <= Contracts.ZONE:
+		nav_line.text = "AT THE FLAG   ·   crates in zone   L %d/1   S %d/1" % [mini(int(zone_counts.get("L", 0)), 1), mini(int(zone_counts.get("S", 0)), 1)]
+	elif metres < 12.0:
+		nav_line.text = "THE FLAG   ·   somebody was here before you"
+	else:
+		nav_line.text = "KRYOS FLAG   %s   ·   bearing %03d°" % [_km(metres), roundi(bearing_deg) % 360]
+	arrow.visible = metres > 12.0
+	arrow.queue_redraw()
+	chip.visible = (flight.boarding.outside or ours) and not flight.mission.open and not flight.chart.visible
+
+
+## Bearing to `goal` (unit direction) from planet point p, and where the camera looks.
+func _point(p: Vector3, goal: Vector3) -> void:
+	var up := p.normalized()
+	var north := (Vector3(0, 0, 1) - up * up.z)
+	if north.length() < .01:
+		north = Vector3(1, 0, 0) - up * up.x
+	north = north.normalized()
+	var east := up.cross(north)
+	var to := (goal - up * up.dot(goal))
+	bearing_deg = fposmod(rad_to_deg(atan2(to.dot(east), to.dot(north))), 360.0)
+	var cam := get_viewport().get_camera_3d()
+	if cam:
+		var look := -cam.global_basis.z
+		look = look - up * up.dot(look)
+		if look.length() > .01:
+			heading_deg = fposmod(rad_to_deg(atan2(look.dot(east), look.dot(north))), 360.0)
+
+
+func _banner(delta: float) -> void:
 	if banner_left > 0.0:
 		banner_left = maxf(0.0, banner_left - delta)
 		banner.modulate.a = clampf(banner_left / .8, 0.0, 1.0)

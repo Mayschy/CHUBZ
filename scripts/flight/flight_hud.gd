@@ -235,6 +235,7 @@ func refresh(t: FlightSession.Telemetry, delta: float) -> void:
 			hint = flight.pilot.mode+"    X  Cut"
 		if flight.pilot.mode=="Kryos orbit":
 			hint = "Kryos orbit    X  Hold"
+		if flight.faults and flight.faults.engine_out(): hint = "Engine offline"
 		info += "%s   %.1f km\nG   %s"%[destination,distance*.001,hint]
 	else:
 		info += flight.staging.remaining()

@@ -1059,7 +1059,7 @@ func lift_checks(f, a: int) -> void:
 	check(gone, "v19: Alfa back in the seat, the lift hides again on the host")
 
 
-## Cut the engine, put the rocket 20 m above flat ground 40 m east of the pad,
+## Cut the engine, put the rocket 20 m above flat ground 65 m east (the big dish stands at 44) of the pad,
 ## falling slowly, hold 4 m/s to 0.3 m (check_landing.gd teleport + descend).
 ## Not on the pad itself: before 1ce1766 stepping out there shattered the rocket
 ## (Chubz against the hull counted as a 66.9 m/s impact); the pad itself is not under test here.
@@ -1068,7 +1068,7 @@ func land(f, pad: PackedFloat64Array) -> void:
 	f.rocket.throttle = 0
 	var b = f.rocket
 	var up := Vector3(pad[0], pad[1], pad[2]).normalized()
-	var east := Vector3.RIGHT.slide(up).normalized()*40.0
+	var east := Vector3.RIGHT.slide(up).normalized()*65.0
 	var target := PackedFloat64Array([pad[0]+up.x*20+east.x, pad[1]+up.y*20+east.y, pad[2]+up.z*20+east.z])
 	b.global_transform = Transform3D(Basis(Quaternion(Vector3.UP, up)), f.world.local(target))
 	b.linear_velocity = -up*4.0

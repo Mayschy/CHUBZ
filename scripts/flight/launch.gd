@@ -77,6 +77,8 @@ var cargo: Node = null
 var station: Node = null
 ## v28 warp: up to x100 time warp with a crew vote online (scripts/flight/warp.gd).
 var warp: Node = null
+## Career breakdowns and repairs (scripts/flight/faults.gd).
+var faults: Node = null
 var angles: Vector2 = Vector2(.51,.21)
 var aim: Vector2 = Vector2(.51,.21)
 var zoom: float = 1.0
@@ -178,6 +180,9 @@ func _ready() -> void:
 	add_child(social)
 	cabin=preload("res://scripts/flight/horizon.gd").new()
 	add_child(cabin)
+	faults = preload("res://scripts/flight/faults.gd").new()
+	faults.flight = self
+	add_child(faults)
 
 
 func _leave_seat() -> void:

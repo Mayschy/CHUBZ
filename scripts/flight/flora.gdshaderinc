@@ -24,8 +24,11 @@ void vertex() {
 		VERTEX += vec3(s, 0.0, cos(t * 1.3 + phase) * 0.45) * (sway * w * w);
 	}
 	if (fade_far > 0.0) {
-		float d = distance(root, CAMERA_POSITION_WORLD);
-		float k = 1.0 - smoothstep(fade_near, fade_far, d);
+		// Along the ground; from above things stay in sight about twice as long.
+		vec3 way = root - CAMERA_POSITION_WORLD;
+		vec3 up = normalize(MODEL_MATRIX[1].xyz);
+		float h = dot(way, up);
+		float k = 1.0 - smoothstep(fade_near, fade_far, max(length(way - up * h), abs(h) * 0.55));
 		VERTEX = root + (VERTEX - root) * k;
 	}
 }

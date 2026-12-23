@@ -198,97 +198,12 @@ def hangar():
     for i in range(-5,6):
         box(amber,(i,15.092,.27),(.63,.09,.19))
 
-range_only = "--range-only" in sys.argv
+range_only = "--backdrop-only" in sys.argv
 if not range_only:
     hangar()
     hall = finish("hall")
-def spaceport():
-    for radius,level,material in [(13,.004,concrete),(8,.006,steel),(6,.008,alloy),(5.85,.01,asphalt),(2,.012,dark)]:
-        disk(material,0,0,level,radius,.001)
-    stripe(ivory,7.63,.19,.01)
-    stripe(amber,5.25,.25,.013,96,4)
-    stripe(amber,2.4,.09,.014)
-    for i in range(16):
-        a = i*tau/16
-        box(lamp,(cos(a)*8.5,sin(a)*8.5,.018),(.16,.52,.025),a)
-    box(asphalt,(0,49,.001),(8,76,.003))
-    box(asphalt,(0,42,.001),(160,7,.002))
-    box(asphalt,(-48,47,.001),(9,17,.002))
-    for i in range(-19,20):
-        if abs(i)>1:
-            box(ivory,(i*4,42,.004),(2,.11,.002))
-    for y in range(15,84,5):
-        box(ivory,(0,y,.005),(.14,2,.002))
-    for side in (-1,1):
-        for y in [-10,10]:
-            x = side*11
-            rod(steel,(x,y,0),(x,y,8),.16)
-            box(steel,(x,y,8.2),(1.72,.41,.91))
-            for i in [-.52,0,.52]:
-                box(lamp,(x+i,y,8.2),(.46,.43,.65))
-        for i in range(10):
-            x = side*13.8
-            box(alloy,(x,i*2-9,.56),(.07,.08,1.12))
-            for z in (.54,1.1):
-                box(amber,(x,i*2-9,z),(.054,2,.057))
-        box(concrete,(side*19,24,.002),(2,30,.003))
-        for i in range(4):
-            x,y = side*(25+i*14),26
-            box(ivory,(x,y,3),(12,14,6))
-            box(teal,(x,y,4.35),(12.15,14.12,1.4))
-            box(steel,(x,y,6.1),(12.4,14.4,.3))
-            box(steel,(x-2,y-7.03,1.8),(5,.12,3.6))
-            door(x+3,y-7.13)
-            for j in range(7):
-                box(window,(x+j*1.6-4.8,y-7.11,4.4),(1.41,.1,.97))
-        for i in range(3):
-            x = side*(29+7*i)
-            disk(ivory,x,57,0,3,11)
-            disk(teal,x,57,8.4,3.05,.78)
-            rod(alloy,(x,57,11),(x,57,12),3,32,.8)
-    for x in (-11,-9):
-        for y in (4,6):
-            box(red,(x,y,10),( .23,.23,20))
-            for i in range(5):
-                z = i*4
-                rod(ivory,(x,4,z),(x,6,z+4),.088)
-                rod(red,(-11,y,z),(-9,y,z+4),.096)
-    for z in range(4,21,4):
-        box(steel,(-10,5,z),(3.1,3.1,.22))
-        box(lamp,(-10,3.41,z),(2.8,.14,.12))
-        for x in (-11.46,-8.54):
-            box(amber,(x,5,z+.9),(.055,3,.055))
-            for y in (3.55,5,6.45):
-                box(amber,(x,y,z+.45),(.055,.055,.9))
-    rod(alloy,(-10,5,20),(-10,5,25),.1)
-    disk(signal,-10,5,25,.22,.38)
-    box(wall,(-48,68,10.5),(32,32,21))
-    box(steel,(-48,68,21.2),(33,33,.52))
-    box(teal,(-48,68,1.2),(32.4,32.4,2.4))
-    for x in range(-63,-32,2):
-        for z in (6,10,14):
-            # Both facades have the same sixteen bays. The east wall spans Y=52..84.
-            y = x+116
-            if abs(x+48)>6:
-                box(steel,(x,51.936,z),(1.91,.132,3.76))
-                box(window,(x,51.856,z),(1.72,.05,3.55))
-                box(alloy,(x,51.809,z),(1.8,.075,.105))
-            box(steel,(-31.94,y,z),(.138,1.91,3.76))
-            box(window,(-31.85,y,z),(.062,1.72,3.55))
-            box(alloy,(-31.8,y,z),(.075,1.8,.105))
-    for z in (4,16):
-        box(teal,(-31.89,68,z),(.27,32,.21))
-        box(teal,(-48,51.87,z),(32,.27,.21))
-    for x in (-54,-42):
-        box(steel,(x,51.6,7.88),(.53,.87,15.76))
-        for z in (2,7,12):
-            box(lamp,(x,51.14,z),(.23,.09,1.48))
-    for x in (-63,-33):
-        disk(signal,x,53,21.46,.17,.35)
-    box(steel,(-48,51.42,7.65),(11.3,.52,15.3))
-    for i in range(30):
-        box(wall,(-48,51.12,i*.5+.25),(10.6,.24,.46))
-    box(amber,(-48,51.22,15.8),(12,.48,.86))
+def backdrop():
+    """Painted hills around the menu. The spaceport itself: tools/build_port.py."""
     for layer,(dist,height,mat) in enumerate([(195,22,grass),(315,48,pine),(480,85,slate)]):
         for i in range(45):
             a = tau*i/45
@@ -299,8 +214,8 @@ def spaceport():
             rod(mat,(x,y,-3),(x+9,y,h*.84),r,13,r*.26)
             rod(snow if h>90 else mat,(x+9,y,h*.84),(x+12,y,h),r*.26,13,r*.046)
 
-spaceport()
-site = finish("range")
+backdrop()
+site = finish("backdrop")
 if not range_only:
     for obj in hall.objects:
         obj.location.x += 115

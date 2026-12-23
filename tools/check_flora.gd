@@ -4,7 +4,7 @@ extends SceneTree
 ## - inside the locked zone (30 km around the pad and stations) the scatter
 ##   places objects exactly where the pre-v22 generator did
 ##   (tools/flora_baseline.json), also with a biome forced, and adds no grass;
-## - the launch-site groups (scripts/landscape.gd) keep their spots;
+## - the wood around the pad (scripts/landscape.gd) thins out and avoids buildings;
 ## - each biome gets its own set beyond the locked zone;
 ## - no collision objects; shadows only on trees.
 ## godot --headless --path . --fixed-fps 60 --script res://tools/check_flora.gd
@@ -39,7 +39,7 @@ func run() -> void:
 	var baseline = JSON.parse_string(FileAccess.get_file_as_string("res://tools/flora_baseline.json"))
 	_meshes()
 	_locked(baseline)
-	_landscape(baseline)
+	_landscape()
 	_biomes()
 	_nodes()
 	print("Failures: %d" % failures)
@@ -115,21 +115,29 @@ func _locked(baseline: Dictionary) -> void:
 	view.free()
 
 
-func _landscape(baseline: Dictionary) -> void:
-	var got := FloraProbe.landscape_rows()
-	for key in baseline.landscape:
-		var ref: Dictionary = baseline.landscape[key]
-		var row: Dictionary = got.get(key,{})
-		expect(row.get("hash","") == ref.hash, "launch site %s: %d spots unchanged" % [key,ref.count])
+func _landscape() -> void:
 	var land = load("res://scripts/landscape.gd").new()
 	land._ready()
-	var shown := 0
-	var kinds := []
-	for node in land.get_children():
-		shown += node.multimesh.instance_count
-		kinds.append(String(node.name).trim_prefix("Flora_"))
-	var objects: int = baseline.landscape.trunks.count+baseline.landscape.shrubs.count+baseline.landscape.blades.count
-	expect(shown == objects, "launch site draws one model per spot (%d of %d) %s" % [shown,objects,kinds])
+	# Rings of 60 m: the wood thins out, no ring may drop to a third of the one before it.
+	var rings := []
+	var blocked := 0
+	for at: Vector3 in land.spots:
+		var ring := int(Vector2(at.x,at.z).length()/60)
+		while rings.size()<=ring: rings.append(0)
+		rings[ring] += 1
+		if not land.room(at.x,at.z,0): blocked += 1
+	var density := []
+	for i in rings.size(): density.append(rings[i]*1000.0/(PI*3600*(2*i+1)))
+	var cliff := 1.0
+	for i in range(2,9): cliff = minf(cliff,density[i]/density[i-1])
+	expect(land.spots.size()>1500 and land.spots.size()<5000,"the wood has %d trees" % land.spots.size())
+	expect(cliff>.4,"the wood thins out without an edge: trees per 1000 m2 by ring %s" % [density.map(func(d): return snappedf(d,.1))])
+	expect(density[9]<1.2,"at %d m it is as thin as the plains" % (9*60))
+	expect(blocked==0,"no tree in a building or on a road (%d)" % blocked)
+	var far := 0
+	for kind in ["spruce","fir","broadleaf","birch"]:
+		far = maxi(far,Flora.distant(kind).surface_get_arrays(0)[Mesh.ARRAY_INDEX].size()/3)
+	expect(far<=100,"distant trees cost %d triangles at most" % far)
 	land.free()
 
 
@@ -186,7 +194,7 @@ func _nodes() -> void:
 	expect(bodies == 0 and shapes == 0, "vegetation has no collision (%d bodies, %d shapes)" % [bodies,shapes])
 	var wrong := []
 	for node in view.find_children("Flora_*","MultiMeshInstance3D",true,false)+land.find_children("Flora_*","MultiMeshInstance3D",true,false):
-		var kind := String(node.name).trim_prefix("Flora_")
+		var kind := String(node.name).trim_prefix("Flora_").rstrip("0123456789")
 		var casts: bool = node.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if kind in ["grass","flowers","tuft","tuft_flower","bush","bush_berry","hummock"] and casts:
 			wrong.append(kind)

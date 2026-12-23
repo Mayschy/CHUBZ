@@ -21,6 +21,9 @@ func toggle(f: FlightSession) -> void:
 	if f.finished and not f.world.icy:
 		status = "Relaunch for a new trip"
 		return
+	if f.rocket.on_ground and f.faults and f.faults.engine_out():
+		status = "Fix the engine first"
+		return
 	if f.rocket.bus.capacity<=0:
 		status="Battery required"
 		return
@@ -42,7 +45,7 @@ func toggle(f: FlightSession) -> void:
 			resume = "Capture"
 			pole = f.rocket.up().cross(f.rocket.linear_velocity).normalized()
 		mode = resume if resume else "Launch"
-		if mode=="Kryos orbit": mode = "Ice descent"
+		if mode=="Kryos orbit": mode = "Flag approach"
 	status = "Resume"
 
 
@@ -110,12 +113,15 @@ func step(f: FlightSession) -> void:
 				mode = "Departure window"
 		"Departure window":
 			_burn(f,Vector3.ZERO)
+			if stranded(f): return
 			if up.dot(target.normalized())>.28 and (east.dot(target)>0 or up.dot(target.normalized())>.8):
 				mode = "Home transfer" if icy else "Kryos transfer"
 		"Kryos transfer","Home transfer":
 			if icy!=returning:
 				mode = "Home approach" if returning else "Capture"
-				pole = up.cross(side).normalized() if side.length()>5 else up.cross(Vector3.RIGHT).normalized()
+				# Choose the capture plane through the flag: the orbit then carries us there.
+				var plane := up.cross(up if returning else Stations.direction(Stations.FLAG))
+				pole = plane.normalized() if plane.length()>.05 else up.cross(side).normalized() if side.length()>5 else up.cross(Vector3.RIGHT).normalized()
 				return
 			_track(f,target,7)
 		"Capture":
@@ -128,7 +134,18 @@ func step(f: FlightSession) -> void:
 					hold_until = f.duration+90
 		"Kryos orbit":
 			_burn(f,Vector3.ZERO)
-			if f.duration>=hold_until: mode = "Ice descent"
+			if stranded(f):
+				hold_until = maxf(hold_until,f.duration+10)
+				return
+			var ahead := up.angle_to(Stations.direction(Stations.FLAG))*r.length()
+			if f.duration>=hold_until or (ahead<34000 and side.dot(Stations.direction(Stations.FLAG))>0 and f.duration>=hold_until-75): mode = "Flag approach"
+		"Flag approach":
+			var goal := Stations.flag_point(Stations.FLAG_SPOT).normalized()
+			var gap := up.angle_to(goal)*r.length()
+			var horizontal := goal.slide(up).normalized()*_approach(gap,480,3.2,14)
+			var hold := _approach(92000-r.length(),200,3,14)
+			_track(f,up*hold+horizontal,4,-up*horizontal.length_squared()/r.length())
+			if gap<120 and side.length()<14: mode = "Ice descent"
 		"Home approach":
 			var goal := Vector3.UP
 			var gap := up.angle_to(goal)*r.length()
@@ -141,14 +158,22 @@ func step(f: FlightSession) -> void:
 			var agl := f.ground.agl(b.position)+b.stack.hardware.lowest_y()
 			var down := minf(icy_speed(agl,icy),maxf(1.35,agl*.30))
 			var lateral := Vector3.ZERO
-			if not icy:
-				lateral = Vector3.UP.slide(up)*r.length()*.065
-				lateral = lateral.limit_length(22)
+			var spot := Stations.flag_point(Stations.FLAG_SPOT).normalized() if icy else Vector3.UP
+			if not icy or up.angle_to(spot)*r.length()<900:
+				lateral = spot.slide(up)*r.length()*.065
+				lateral = lateral.limit_length(9 if icy else 22)
 			var tau := clampf(agl*.001,.38,3)
 			_track(f,lateral-up*down,tau,curve)
 			if agl<(.8 if icy else .48):
 				_burn(f,Vector3.ZERO)
 				status = "Return to Chubterra" if icy else "Home"
+
+
+## Waits on the safe orbit while the engine is broken (career mode).
+func stranded(f: FlightSession) -> bool:
+	if not f.faults or not f.faults.engine_out(): return false
+	status = "Engine offline"
+	return true
 
 
 func icy_speed(h: float, icy: bool) -> float:

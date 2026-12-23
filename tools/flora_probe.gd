@@ -59,31 +59,3 @@ static func scatter_rows(spot: Dictionary) -> Dictionary:
 		all.append(text)
 	out["hash"] = "|".join(all).sha256_text()
 	return out
-
-
-## Launch-site groups of scripts/landscape.gd (trunks, crowns, shrubs, blades).
-static func landscape_rows() -> Dictionary:
-	var land = load("res://scripts/landscape.gd").new()
-	land._ready()
-	var groups := {}
-	if "poses" in land and not land.poses.is_empty():
-		groups = land.poses
-	else:
-		var names := ["trunks", "crowns", "shrubs", "blades"]
-		var batches: Array = land.get_children()
-		for i in names.size():
-			var mm: MultiMesh = batches[i].multimesh
-			var list := []
-			for k in mm.instance_count:
-				list.append(mm.get_instance_transform(k))
-			groups[names[i]] = list
-	var out := {}
-	for key in groups:
-		var lines := PackedStringArray()
-		for t: Transform3D in groups[key]:
-			lines.append("%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f" % [
-				t.basis.x.x, t.basis.x.y, t.basis.x.z, t.basis.y.x, t.basis.y.y, t.basis.y.z,
-				t.basis.z.x, t.basis.z.y, t.basis.z.z, t.origin.x, t.origin.y, t.origin.z])
-		out[key] = {"count": lines.size(), "hash": "\n".join(lines).sha256_text(), "first": lines.slice(0, 2)}
-	land.free()
-	return out

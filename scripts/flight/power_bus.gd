@@ -3,7 +3,6 @@ extends RefCounted
 const CAPACITY := 410.0
 const ARRAY_KW := 540.0
 const SUNFOLD_KW := 1200.0
-var rated_kw:=0.0
 var batteries:Array[Dictionary]=[]
 var panels:Array[Dictionary]=[]
 var plasma := false
@@ -23,8 +22,14 @@ func configure(rows:Array):
 				charge+=row.get("energy",CAPACITY)
 			"solar","sunbook":
 				panels.append(row)
-				rated_kw+=SUNFOLD_KW if row.id=="sunbook" else ARRAY_KW
 			"aurora": plasma=true
+
+## What the wings that work can give.
+func rating() -> float:
+	var total:=0.0
+	for row in panels:
+		if not row.get("fault",false): total+=SUNFOLD_KW if row.id=="sunbook" else ARRAY_KW
+	return total
 
 func toggle():
 	if not panels.is_empty(): opened=not opened
@@ -38,7 +43,7 @@ func advance(body,dt:float):
 	var sun:Vector3=Engine.get_main_loop().root.get_node("Navigation").solar_dir()
 	var r:Vector3=body.world.radial(body.position)
 	if r.dot(sun)<0 and r.cross(sun).length()<body.world.radius: return
-	generation=rated_kw
+	generation=rating()
 	charge=minf(capacity,charge+generation*dt/3600.)
 
 func supply(request:float,dt:float) -> void:

@@ -44,6 +44,11 @@ const Kit = preload("res://scripts/social/kit.gd")
 const Chubz = preload("res://scripts/chubz/chubz.gd")
 var seat_prop:Node3D
 var seat_item:=0
+var gloom := 0.0               # 0 lights on .. 1 out
+var shade := 0.0
+var glows: Array = []          # [material, energy]
+var fuse: StandardMaterial3D
+var emergency: OmniLight3D
 var opposite: Chubz
 var saved: Dictionary = {}          # GeometryInstance3D -> [layers, cast_shadow]
 var look: Vector2 = Vector2.ZERO    # yaw, pitch (smoothed)
@@ -140,6 +145,7 @@ func enable() -> bool:
 		# The walls are one-sided: without this the sun shines through them.
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
 	light_cabin(interior,kind)
+	_own_glows()
 	saved.clear()
 	for mesh in model.find_children("*","GeometryInstance3D",true,false):
 		saved[mesh] = [mesh.layers,mesh.cast_shadow]
@@ -164,6 +170,74 @@ static func light_cabin(cabin: Node3D, module: String) -> void:
 		lamp.omni_attenuation = .8
 		lamp.light_cull_mask = INTERIOR_LAYER
 		lamp.light_specular = .35
+		lamp.set_meta("energy",row[2])
+
+
+## Fuse box of the Horizon: a small door with a lamp, green or a blinking red.
+static func add_fuse_box(cabin: Node3D) -> StandardMaterial3D:
+	var at: Vector3 = preload("res://scripts/flight/faults.gd").FUSE
+	var box := Node3D.new()
+	box.name = "FuseBox"
+	cabin.add_child(box)
+	box.position = at
+	box.rotation.y = atan2(-at.x,-at.z)
+	var shell := Props.paint(Color("#e0dccd"),.45,.1)
+	var trim := Props.paint(Color("#f0692a"),.45,.1)
+	var dark := Props.paint(Color("#27323b"),.5,.3)
+	Props.box(box,Vector3(.24,.30,.07),Vector3.ZERO,trim)
+	Props.box(box,Vector3(.205,.265,.075),Vector3(0,0,.004),shell)
+	Props.box(box,Vector3(.03,.07,.02),Vector3(.075,-.01,.048),dark)
+	for i in 3: Props.box(box,Vector3(.09,.012,.01),Vector3(-.03,-.05-.028*i,.043),dark)
+	var tag := Props.tag(box,"FUSES",Vector3(-.02,.045,.0435),48,.00062,0)
+	tag.modulate = Color("#27323b")
+	var lamp := Props.lit(Props.paint(Color("#5dff9a")),Color("#5dff9a"),2.0)
+	var bulb := SphereMesh.new()
+	bulb.radius = .019
+	bulb.height = .038
+	Props.mesh(box,bulb,Vector3(-.03,.098,.044),lamp)
+	for m in box.find_children("*","GeometryInstance3D",true,false): m.layers = 1|INTERIOR_LAYER
+	return lamp
+
+
+## Career: the lamps of a broken Horizon flicker out, one red emergency light stays.
+func _dim(delta: float) -> void:
+	if kind!="horizon" or not flight.faults: return
+	var out: bool = flight.faults.lights_out(flight.boarding.seat_uid)
+	gloom = move_toward(gloom,float(out),delta*1.6)
+	if gloom==shade and not out: return
+	shade = gloom
+	var left := 1.0-gloom
+	if gloom>0. and gloom<1.: left *= .35+.65*float(sin(gloom*61.)>.1)
+	for node in interior.get_children():
+		if node is OmniLight3D and node.has_meta("energy"): node.light_energy = float(node.get_meta("energy"))*left
+	for m in glows: m[0].emission_energy_multiplier = m[1]*lerpf(.03,1.,left)
+	if not is_instance_valid(emergency):
+		emergency = Props.lamp(interior,Vector3(0,1.2,0),Color("#ff3a24"),3.4,0.)
+		emergency.light_cull_mask = INTERIOR_LAYER
+	var pulse := .5+.5*sin(Time.get_ticks_msec()*.0042)
+	emergency.light_energy = gloom*(.10+.16*pulse)
+	fuse.albedo_color = Color("#ff3a24") if out else Color("#5dff9a")
+	fuse.emission = fuse.albedo_color
+	fuse.emission_energy_multiplier = 1.+7.*pulse*float(out)
+
+
+## Own copies of the glowing materials, so one dark cabin does not dim the next.
+func _own_glows() -> void:
+	glows.clear()
+	gloom = 0.
+	shade = 0.
+	if kind!="horizon": return
+	fuse = add_fuse_box(interior)
+	var copies := {}
+	for mesh in interior.find_children("*","MeshInstance3D",true,false):
+		if mesh.get_parent().name=="FuseBox" or not mesh.mesh: continue
+		for i in mesh.mesh.get_surface_count():
+			var m := mesh.get_active_material(i) as StandardMaterial3D
+			if not m or not m.emission_enabled or m.resource_name=="": continue
+			if not copies.has(m):
+				copies[m] = m.duplicate()
+				glows.append([copies[m],m.emission_energy_multiplier])
+			mesh.set_surface_override_material(i,copies[m])
 
 
 ## Leave the view. The flight camera becomes current again unless a Chubz
@@ -256,6 +330,7 @@ func _process(delta: float) -> void:
 	var weight := 1.0-exp(-14.0*delta)
 	look = look.lerp(aim,weight)
 	camera.fov = lerpf(camera.fov,fov_target,weight)
+	_dim(delta)
 	_place()
 
 

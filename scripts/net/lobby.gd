@@ -5,6 +5,7 @@ const HINT := "Your friend must be on the same network: LAN, Radmin VPN or Tails
 
 var kind: String = "host"          # "host" or "join"
 var status: Label
+var hint: Label
 var code_label: Label
 var address: OptionButton
 var copy: Button
@@ -44,7 +45,7 @@ func _ready() -> void:
 		code_field.text_submitted.connect(func(_t): _join())
 		add_child(code_field)
 		join_button = Navigation.button(self, "Join", _join, true)
-	var hint := SetDressing.label(self, HINT, 18)
+	hint = SetDressing.label(self, HINT, 18)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.modulate = Color("#98e2d6")
 	list = SetDressing.label(self, "", 22)
@@ -102,7 +103,7 @@ func _refresh() -> void:
 	var names := []
 	for peer in Session.players:
 		names.append("•  %s%s" % [Session.players[peer].name, "   (host)" if peer == 1 else ""])
-	list.text = ("Players %d / %d\n" % [Session.players.size(), Session.MAX_PLAYERS] + "\n".join(names)) if mine and not names.is_empty() else ""
+	list.text = ("Players %d / %d\n" % [Session.players.size(), Session.MAX_PLAYERS] + "\n".join(names) + ("\nMode:  %s" % ("Career" if Session.career else "Creative") if kind == "join" else "")) if mine and not names.is_empty() else ""
 	if kind == "host":
 		open.visible = not mine
 		for node in [code_label, address, copy, start]:
@@ -111,4 +112,5 @@ func _refresh() -> void:
 		code_field.editable = not mine
 		join_button.visible = not mine
 	close.visible = mine
+	hint.visible = not mine      # room for the code, the crew and the rules
 	status.text = Session.status

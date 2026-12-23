@@ -9,6 +9,7 @@ extends RefCounted
 ## show the mirror and keep their own saved state untouched.
 
 const SAVE := "user://contracts.json"
+const CAREER := "user://career.json"      # career mode keeps its own book, with repairs
 ## Crate kinds a delivery needs on the ground in the station zone.
 const LIST := [
 	{"id": &"supply_kettle", "title": "Supply run", "station": &"kettle",
@@ -19,7 +20,7 @@ const LIST := [
 	{"id": &"polar_heat", "title": "Cold feet", "station": &"polar",
 		"need": {"L": 1, "S": 1},
 		"goal": "Deliver 1 L + 1 S to Polar Cap (470 km)",
-		"brief": "The polar crew ordered heated boots. The boots are in the large crate. The batteries are in the small one. Please bring both before the next shift.",
+		"brief": "Nobody has worked at Polar Cap since the big storm, but the station still orders heated boots every month. Boots in the large crate, batteries in the small one. Please do not ask who signs for them.",
 		"client": "Polar Cap Station"},
 	{"id": &"dune_water", "title": "Dry spell", "station": &"dune",
 		"need": {"L": 1, "S": 1},
@@ -31,6 +32,11 @@ const LIST := [
 		"goal": "Deliver 1 L + 1 S to Ash Ridge (350 km)",
 		"brief": "Ash Ridge lost its antenna in a storm. Take a new mast and the mounting kit up to the mountain station. The crew is tired of shouting.",
 		"client": "Ash Ridge Station"},
+	{"id": &"kryos_flag", "title": "Ice breaker", "station": &"kryos",
+		"need": {"L": 1, "S": 1},
+		"goal": "Deliver 1 L + 1 S to the flag on Kryos",
+		"brief": "There is a flag on Kryos. Nobody remembers planting it. The office wants a proper camp next to it one day, so somebody has to bring the first two crates. Kryos Express knows the way and lands beside the flag by itself.",
+		"client": "Kryos Flag"},
 ]
 ## Crates count when they rest within this many metres of the station centre.
 const ZONE := 120.0
@@ -40,7 +46,7 @@ const COMPLETE := "complete"
 
 ## {"id": StringName as String, "status": "" | "active" | "complete", "done": {id: count}, "log": [...]}
 static var _state: Dictionary = {}
-static var _loaded := false
+static var _loaded := ""          # the file _state came from
 ## Guest: the host's state as received, {} before the first update.
 static var mirror: Dictionary = {}
 ## Bumped on every change (local or mirrored) so UIs can refresh cheaply.
@@ -54,12 +60,29 @@ static func by_id(id: StringName) -> Dictionary:
 	return {}
 
 
+static func blank() -> Dictionary:
+	return {"id": "", "status": IDLE, "done": {}, "log": [], "repairs": 0}
+
+
+## The save of the mode this machine plays (a guest writes into the host's mode).
+static func book() -> String:
+	var session := _session()
+	return CAREER if session and session.career else SAVE
+
+
+## Career: the crew finished a repair.
+static func repaired() -> void:
+	var s := _own()
+	s.repairs = int(s.get("repairs", 0)) + 1
+	save()
+
+
 static func _own() -> Dictionary:
-	if not _loaded:
-		_loaded = true
-		_state = {"id": "", "status": IDLE, "done": {}, "log": []}
-		if FileAccess.file_exists(SAVE):
-			var data = JSON.parse_string(FileAccess.get_file_as_string(SAVE))
+	if _loaded != book():
+		_loaded = book()
+		_state = blank()
+		if FileAccess.file_exists(_loaded):
+			var data = JSON.parse_string(FileAccess.get_file_as_string(_loaded))
 			if data is Dictionary:
 				for key in ["id", "status"]:
 					if data.get(key) is String:
@@ -68,6 +91,7 @@ static func _own() -> Dictionary:
 					_state.done = data.done
 				if data.get("log") is Array:
 					_state.log = data.log
+				_state.repairs = int(data.get("repairs", 0))
 			if _state.status not in [ACTIVE, COMPLETE] or by_id(StringName(_state.id)).is_empty():
 				_state.id = ""
 				_state.status = IDLE
@@ -108,6 +132,8 @@ static func active() -> bool:
 
 
 static func hopper_design() -> String:
+	if active() and current().station == &"kryos":
+		return "res://data/kryos_express.json"
 	if active() and current().station != &"kettle":
 		return "res://data/hopper_xl.json"
 	return "res://data/hopper.json"
@@ -190,15 +216,15 @@ static func packed() -> Dictionary:
 
 
 static func save() -> void:
-	var file := FileAccess.open(SAVE, FileAccess.WRITE)
+	var file := FileAccess.open(book(), FileAccess.WRITE)
 	if file:
 		file.store_string(JSON.stringify(_own(), "\t"))
 
 
 ## Test hook: forget everything (memory and file).
 static func reset() -> void:
-	_state = {"id": "", "status": IDLE, "done": {}, "log": []}
-	_loaded = true
+	_state = blank()
+	_loaded = book()
 	mirror = {}
 	revision += 1
 	save()

@@ -244,6 +244,7 @@ func _process(dt):
 		if Navigation.page=="": Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
 	elif hint.visible:
 		hint.text="HORIZON    •    I  Cabin     U  Unstrap at 70 km / 1×     Enter  Buddy Beat"
+	if walking() and not flight.faults.job.is_empty(): hint.text="FUSE BOX    •    "+flight.faults.job.text
 	if beat.playing(): hint.text="BUDDY BEAT    •    ←  ↓  ↑  →  on the beat     Enter  Leave"
 
 func _exit_tree():

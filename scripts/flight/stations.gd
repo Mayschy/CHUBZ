@@ -26,7 +26,29 @@ const LIST := LEGACY + [
 ]
 
 
+## The only landmark on Kryos: a flag on a flat ice plain. Kryos Express lands beside
+## it and the Kryos contract is judged there. Not in LIST: terrain, map and pumps are
+## Chubterra business.
+const FLAG := {"id": &"kryos", "title": "Kryos Flag", "icy": true,
+	"dir": Vector3(-.496619, .074692, .864749), "radius": 75000.0}
+const FLAG_SPOT := 34.0   # metres from the flag to where the Express puts its feet
+
+
+## Planet-centred point `side` metres beside the flag, on the ice.
+static func flag_point(side := 0.0) -> Vector3:
+	var up: Vector3 = (FLAG.dir as Vector3).normalized()
+	var east := up.cross(Vector3.UP).normalized()
+	var p := (up*float(FLAG.radius)+east*side).normalized()
+	return p*(float(FLAG.radius)+Terrain.frost(p))
+
+
+static func flag_distance(p: Vector3) -> float:
+	return float(FLAG.radius)*(FLAG.dir as Vector3).normalized().angle_to(p)
+
+
 static func direction(station: Dictionary) -> Vector3:
+	if station.has("dir"):
+		return (station.dir as Vector3).normalized()
 	var az := deg_to_rad(float(station.azimuth))
 	var ang := float(station.range)/Terrain.RADIUS
 	return Vector3(cos(az)*sin(ang), cos(ang), sin(az)*sin(ang))

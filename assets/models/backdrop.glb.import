@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bnlhjjeyqgp31"
-path="res://.godot/imported/range.glb-106660079639eee67dcc7417df2fb644.scn"
+uid="uid://cml0ivde4mpxk"
+path="res://.godot/imported/backdrop.glb-f74195e06ad3fed50f55a88a41015f46.scn"
 
 [deps]
 
-source_file="res://assets/models/range.glb"
-dest_files=["res://.godot/imported/range.glb-106660079639eee67dcc7417df2fb644.scn"]
+source_file="res://assets/models/backdrop.glb"
+dest_files=["res://.godot/imported/backdrop.glb-f74195e06ad3fed50f55a88a41015f46.scn"]
 
 [params]
 
@@ -42,5 +42,5 @@ materials/extract_format=0
 materials/extract_path=""
 _subresources={}
 gltf/naming_version=2
-gltf/embedded_image_handling=2
-gltf/texture_map_mode=0
+gltf/embedded_image_handling=1
+gltf/texture_map_mode=1
