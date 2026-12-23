@@ -53,7 +53,7 @@ func book_checks():
 	for client in Career.CLIENTS:
 		var jobs := CareerJobs.of(client)
 		if client!=&"office":
-			check(jobs.size() in [5,6],"%s has %d jobs" % [Career.CLIENTS[client].name,jobs.size()])
+			check(jobs.size() in [5,6,7],"%s has %d jobs" % [Career.CLIENTS[client].name,jobs.size()])
 			for n in 5:
 				if not jobs.any(func(c): return c.level==n and not c.once): check(false,"%s: nothing to repeat at level %d" % [client,n])
 		var last := -1
@@ -66,7 +66,7 @@ func book_checks():
 				var far: float = load("res://scripts/ui/route_picture.gd").distance(c)
 				if c.station!=&"kryos" and far>475000: check(false,"%s: %d km is out of reach" % [c.id,far/1000])
 			if c.kind=="passenger": sound = sound and c.passenger==client and c.from==client and "lounge" in CareerJobs.parts_of(c.design)
-			elif c.kind!="flight": sound = sound and c.need=={"L":1,"S":1} and "cargo" in CareerJobs.parts_of(c.design)
+			elif c.kind!="flight": sound = sound and c.need.values().reduce(func(a,b): return a+b)==2 and c.need.keys().all(func(k): return k!="W" and k in Cargo.KINDS) and "cargo" in CareerJobs.parts_of(c.design)
 			if not sound:
 				check(false,"Row %s" % c.id)
 				sound = true

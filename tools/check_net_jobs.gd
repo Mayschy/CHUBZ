@@ -18,10 +18,11 @@ func view() -> Dictionary:
 	var j=jobs()
 	if j==null: return {}
 	var st=flight().station
-	return {"goal":String(j.goal()),"map":String(flight().chart.goal),"task":j.task(),"line":st.goal_line.text,"gauges":st.gauges.visible,"gauge":st.gauges.cells[0].label.text if st.gauges.cells else "",
+	return {"goal":String(j.goal()),"map":String(flight().chart.goal),"task":j.task(),"line":st.goal_line.text,"gauges":st.gauges.visible,"gauge":" | ".join(st.gauges.cells.map(func(c): return c.label.text)),
 		"riding":String(j.riding),"seat":j.seat_uid,"run":j.run,"note":j.note,"banner":st.banner.visible,"title":st.banner_title.text,"sub":st.banner_sub.text,"pay":st.banner_pay.text,"pay_on":st.banner_pay.visible,
 		"new":st.banner_new.text,"reward":Contracts.last_reward,"status":Contracts.status(),"money":Career.money(),"level":Career.level(&"kettle"),"mine":flight().boarding.seat_uid,
-		"taken":flight().boarding.taken.keys(),"notice":flight().boarding.notice,"crates":flight().cargo.crates.size()}
+		"taken":flight().boarding.taken.keys(),"notice":flight().boarding.notice,"crates":flight().cargo.crates.size(),"goods":flight().cargo.crates.values().map(func(c): return [c.kind,c.cond]),"blasts":flight().cargo.care.shown,
+		"bay":flight().rocket.stack.entries.filter(func(r): return r.id=="cargo").map(func(r): return Cargo.conditions(r))}
 
 func client_command(command:String,args:Array):
 	match command:
@@ -76,7 +77,7 @@ func host_run():
 	await on_pad(a)
 	var f=flight()
 	var g:Dictionary=await ask(a,"jobs")
-	check(g.goal=="kettle" and g.map=="kettle" and g.line.contains("THE GOOD PLATES") and g.crates==0,"The guest is sent to Kettle Flats: %s"%g.line)
+	check(g.goal=="kettle" and g.map=="kettle" and g.line.contains("LOST PROPERTY") and g.crates==0,"The guest is sent to Kettle Flats: %s"%g.line)
 	f._ignite()
 	f.throttle_command=0.
 	await seconds(.5)
@@ -88,7 +89,7 @@ func host_run():
 	check(f.cargo.crates.size()==2 and g.crates==2,"Both see two crates")
 	for id in f.cargo.crates.keys(): f.cargo.remove(f.cargo.crates[id])
 	for row in f.rocket.stack.entries:
-		if row.id=="cargo": row.cargo=["L","S"]
+		if row.id=="cargo": row.cargo=["hens","S"]
 	f.rocket.stack.refresh_cargo()
 	await seconds(1.5)
 	g=await ask(a,"jobs")
@@ -101,7 +102,7 @@ func host_run():
 	for i in 2:
 		var spot:Vector3=f.world.local(surface(&"home",20.+2.*i))
 		spot-=f.world.up(spot)*(f.ground.agl(spot)-.5)
-		f.cargo.spawn(["L","S"][i],Transform3D(Basis(),spot))
+		f.cargo.spawn(["hens","S"][i],Transform3D(Basis(),spot))
 	var purse:=Career.money()
 	check(await until(func(): return Contracts.status()==Contracts.COMPLETE,12),"The plates are home")
 	await seconds(1.)
@@ -147,17 +148,33 @@ func host_run():
 	f=flight()
 	for id in f.cargo.crates.keys(): f.cargo.remove(f.cargo.crates[id])
 	for row in f.rocket.stack.entries:
-		if row.id=="cargo": row.cargo=["L","S"]
+		if row.id=="cargo": row.cargo=["soup","soup"]
 	f.rocket.stack.refresh_cargo()
 	await seconds(1.)
 	f._ignite()
 	await seconds(3.)
 	g=await ask(a,"jobs")
 	check(g.gauges and g.gauge.contains("left") and g.run.clock>.5,"The guest sees the clock: %s"%g.gauge)
-	f.jobs.run.clock=14.*60.
+	f.jobs.run.clock=18.*60.
 	await seconds(1.)
 	g=await ask(a,"jobs")
 	check(g.note==f.jobs.note and g.note!="" and g.title=="NOT THIS TIME","And that it is too late: %s"%g.note)
+	# The goods on the guest's screen.
+	for row in f.rocket.stack.entries:
+		if row.id=="cargo": Cargo.set_condition(row,1,.5)
+	var spot:Vector3=f.world.local(surface(&"home",40.))
+	spot-=f.world.up(spot)*(f.ground.agl(spot)-.3)
+	var tnt:CargoCrate=f.cargo.spawn("dynamite",Transform3D(Basis(),spot))
+	await seconds(.4)
+	tnt.cond=.4
+	await seconds(.5)
+	g=await ask(a,"jobs")
+	check(g.goods.any(func(c): return c[0]=="dynamite" and c[1]<.7),"The guest sees nervous dynamite: %s"%[g.goods])
+	check(g.bay.size()==1 and absf(g.bay[0][1]-.5)<.06,"and what happened in the bay: %s"%[g.bay])
+	tnt.cond=0.
+	await seconds(1.)
+	g=await ask(a,"jobs")
+	check(g.blasts==1 and f.cargo.care.shown==1 and not g.goods.any(func(c): return c[0]=="dynamite"),"Both see it go off (%d)"%g.blasts)
 	await host_leaves([a],"jobs")
 	Contracts.reset()
 	finish()

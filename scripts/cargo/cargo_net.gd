@@ -149,7 +149,7 @@ func _send_state(always := true) -> void:
 	var coords := PackedFloat64Array()
 	for id in yard.crates:
 		var crate: CargoCrate = yard.crates[id]
-		ints.append_array([id, Cargo.code(crate.kind), crate.carrier])
+		ints.append_array([id, Cargo.code(crate.kind) | ceili(crate.cond * 20.0) << 8, crate.carrier])
 		var pose: Array = yard._pack(crate.global_transform)
 		var q: Quaternion = pose[1]
 		coords.append_array(pose[0])
@@ -161,7 +161,8 @@ func _send_state(always := true) -> void:
 	ints.append(loaded.size())
 	for row in loaded:
 		var cells := Cargo.contents(row)
-		ints.append_array([int(row.uid), Cargo.code(cells[0]), Cargo.code(cells[1])])
+		var state := Cargo.conditions(row)
+		ints.append_array([int(row.uid), Cargo.code(cells[0]) | ceili(state[0] * 20.0) << 8, Cargo.code(cells[1]) | ceili(state[1] * 20.0) << 8])
 	# v19: bays with open doors (R), after the cells.
 	ints.append(yard.door_open.size())
 	for uid in yard.door_open:
@@ -197,7 +198,8 @@ func cargo_state(ints: PackedInt32Array, coords: PackedFloat64Array) -> void:
 	var present := {}
 	for c in n:
 		var id := ints[i]
-		var kind: String = Cargo.KINDS[clampi(ints[i + 1], 1, Cargo.KINDS.size()-1)]
+		var kind: String = Cargo.KINDS[clampi(ints[i + 1] & 255, 1, Cargo.KINDS.size()-1)]
+		var cond := (ints[i + 1] >> 8) / 20.0
 		var carrier := ints[i + 2]
 		i += 3
 		var base := c * 7
@@ -212,6 +214,7 @@ func cargo_state(ints: PackedInt32Array, coords: PackedFloat64Array) -> void:
 			crate = yard.spawn(kind, at, id)
 			crate.goal = at
 			crate.has_goal = true
+		crate.cond = cond
 		if crate.carrier != carrier:
 			if carrier == 0:
 				crate.release(at)
@@ -234,8 +237,10 @@ func cargo_state(ints: PackedInt32Array, coords: PackedFloat64Array) -> void:
 	var m := ints[i]
 	i += 1
 	var cells := {}
+	var states_of := {}
 	for c in m:
-		cells[ints[i]] = [Cargo.KINDS[clampi(ints[i + 1], 0, Cargo.KINDS.size()-1)], Cargo.KINDS[clampi(ints[i + 2], 0, Cargo.KINDS.size()-1)]]
+		cells[ints[i]] = [Cargo.KINDS[clampi(ints[i + 1] & 255, 0, Cargo.KINDS.size()-1)], Cargo.KINDS[clampi(ints[i + 2] & 255, 0, Cargo.KINDS.size()-1)]]
+		states_of[ints[i]] = [(ints[i + 1] >> 8) / 20.0, (ints[i + 2] >> 8) / 20.0]
 		i += 3
 	if i < ints.size():
 		var opened := {}
@@ -248,12 +253,14 @@ func cargo_state(ints: PackedInt32Array, coords: PackedFloat64Array) -> void:
 			continue
 		var want: Array = cells.get(int(row.uid), ["", ""])
 		if Cargo.contents(row) == want:
+			if want != ["", ""]:
+				row.cargo_state = states_of[int(row.uid)]
 			continue
 		var bay: CargoBay = yard.bay_by_uid(int(row.uid))
 		if bay and (bay.busy(0) or bay.busy(1)):
 			continue          # a beam animation is running: the next state settles it
 		for slot in Cargo.SLOTS:
-			Cargo.set_slot(row, slot, want[slot])
+			Cargo.set_slot(row, slot, want[slot], states_of.get(int(row.uid), [1.0, 1.0])[slot])
 		if bay and yard.flight:
 			var body := yard.vehicle_of(bay) as RocketBody
 			if body:

@@ -42,6 +42,7 @@ var r_down: float = -1.0              # local: msec R went down near a bay
 const TAP := 350                      # R shorter than this toggles the doors
 ## Test hooks: forced_focus replaces the aim-based focus; actions counts what ran.
 var actions: Array = []
+var care: Node = null                 # flight: scripts/cargo/goods_care.gd
 ## Test hook: hall tests normally skip the look-at-the-bay test; true keeps it.
 var real_aim: bool = false
 
@@ -54,6 +55,11 @@ func _ready() -> void:
 	_build_prompt()
 	if hall:
 		Corner.build(self, hall, authority())
+	if flight:
+		care = preload("res://scripts/cargo/goods_care.gd").new()
+		care.yard = self
+		care.flight = flight
+		add_child(care)
 	if Session.online():
 		net = preload("res://scripts/cargo/cargo_net.gd").new()
 		net.yard = self
@@ -239,6 +245,7 @@ func _physics_process(delta: float) -> void:
 		var body: Node3D = pair[1]
 		var crate: CargoCrate = carriers.get(body)
 		body.set("carry_slow", Cargo.SLOW[crate.kind] if crate else 1.0)
+		body.set("carry_jump", Goods.trait_of(crate.kind, "jump", 1.0) if crate else 1.0)
 		body.set("cargo_hands", _hands(body, crate.global_transform, crate) if crate else [])
 	_doors()
 	if flight and authority():
@@ -306,6 +313,7 @@ func pad_supply() -> Array:
 	var need: Dictionary = Contracts.current().get("need", {})
 	if need.is_empty():
 		return made
+	purge(need)
 	var have := {}
 	for id in crates:
 		have[crates[id].kind] = int(have.get(crates[id].kind, 0)) + 1
@@ -325,6 +333,28 @@ func pad_supply() -> Array:
 			made.append(kind)
 			n += 1
 	return made
+
+
+## Spoiled goods of a contract go before new ones are handed out.
+func purge(need: Dictionary) -> void:
+	for id in crates.keys():
+		var crate: CargoCrate = crates[id]
+		if need.has(crate.kind) and Goods.ruined(crate.kind, crate.cond):
+			remove(crate)
+	for bay in bays():
+		var cells := Cargo.contents(bay.row)
+		for i in Cargo.SLOTS:
+			if need.has(cells[i]) and Goods.ruined(cells[i], Cargo.conditions(bay.row)[i]):
+				Cargo.set_slot(bay.row, i, "")
+				_mass_changed(bay)
+
+
+## A word for one player only.
+func whisper(peer: int, text: String) -> void:
+	if peer == Session.me():
+		say(text)
+	elif net:
+		net.tell(peer, text)
 
 
 ## v21: a loaded G-01 leaving the hangar rocket (detach, Dismantle all) drops
@@ -476,7 +506,7 @@ func _drop_local(throw: bool) -> void:
 	var s := player.global_basis.get_scale().x
 	var velocity: Vector3 = player.velocity if player is CharacterBody3D else Vector3.ZERO
 	if throw:
-		velocity += (-player.camera.global_basis.z + player.global_basis.y.normalized() * .35).normalized() * THROW * s
+		velocity += (-player.camera.global_basis.z + player.global_basis.y.normalized() * .35).normalized() * THROW * s * Goods.trait_of(crate.kind, "throw", 1.0)
 	actions.append("throw" if throw else "drop")
 	request("drop", [_pack(at), velocity / maxf(s, .01), throw])
 
@@ -547,6 +577,8 @@ func do_take(peer: int, id: int) -> String:
 	var slack := 2.0 if peer != Session.me() else 1.0
 	if torso(body).distance_to(crate.global_position) > (Cargo.PICK_REACH + 1.0) * k * slack:
 		return "Too far away"
+	if care and care.hot.has(peer) and Goods.trait_of(crate.kind, "burns") > 0.0:
+		return "Your gloves are still smoking"
 	crate.hold(peer)
 	return ""
 
@@ -606,7 +638,7 @@ func do_load(peer: int, uid: int, slot: int) -> String:
 		return "Get closer to the bay"
 	var from := crate.global_position
 	var kind := crate.kind
-	Cargo.set_slot(bay.row, slot, kind)
+	Cargo.set_slot(bay.row, slot, kind, crate.cond)
 	bay.pull_in(slot, from, kind)
 	remove(crate)
 	_mass_changed(bay)
@@ -632,9 +664,13 @@ func do_unload(peer: int, uid: int, slot: int) -> String:
 		kind = Cargo.contents(bay.row)[slot]
 	if not _in_reach(peer, body, bay):
 		return "Get closer to the bay"
+	if care and care.hot.has(peer) and Goods.trait_of(kind, "burns") > 0.0:
+		return "Your gloves are still smoking"
+	var cond: float = Cargo.conditions(bay.row)[slot]
 	Cargo.set_slot(bay.row, slot, "")
 	var from := bay.slot_global(slot)
 	var crate := spawn(kind, Transform3D(bay.global_basis.orthonormalized(), from))
+	crate.cond = cond
 	crate.hold(peer)
 	crate.arrive = CargoBay.TRANSFER
 	crate.arrive_from = from

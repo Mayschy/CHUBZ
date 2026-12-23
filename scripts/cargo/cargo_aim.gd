@@ -114,14 +114,17 @@ func describe(f: Dictionary) -> String:
 	match f.action:
 		"take":
 			var c: CargoCrate = f.crate
-			return "%s   %d kg      LMB / E   pick up" % [Cargo.TITLE[c.kind], Cargo.MASS[c.kind]]
+			return "%s      LMB / E   pick up" % label(c)
 		"load":
 			return "LMB / E   load into %s      RMB   throw" % bay_title
 		"unload":
 			return "LMB / E   take a crate from %s" % bay_title
 		"drop":
 			var c: CargoCrate = f.crate
-			var line := "%s   %d kg      LMB   put down      RMB   throw" % [Cargo.TITLE[c.kind], Cargo.MASS[c.kind]]
+			var line := "%s      LMB   put down      RMB   throw" % label(c)
+			var heat: float = yard.care.burn.get(Session.me(), 0.0) if yard.care else 0.0
+			if heat > .25:
+				line = "Hot hands   %s\n" % "▮".repeat(ceili(heat * 8.0)) + line
 			if f.has("bay"):
 				var bay: CargoBay = f.bay
 				if not yard.allowed(bay):
@@ -130,6 +133,12 @@ func describe(f: Dictionary) -> String:
 					line = "%s is full\n" % bay_title + line
 			return line
 	return ""
+
+
+## "Eggs   82%   60 kg"
+func label(c: CargoCrate) -> String:
+	var word := Goods.state_word(c.kind, c.cond)
+	return "%s%s   %d kg" % [Cargo.TITLE[c.kind], "   " + word if word != "" else "", Cargo.MASS[c.kind]]
 
 
 ## The carried crate's pose, or a nearby free one; Transform3D() when blocked.

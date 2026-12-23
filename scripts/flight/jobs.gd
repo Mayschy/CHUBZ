@@ -41,6 +41,7 @@ var rested := 0.0
 var landings := 0
 var flying := false
 var last_dir := Vector3.ZERO
+var shares := []              # part of the pay each counted crate is worth
 var cable := {}               # peer -> when they left the hatch
 
 
@@ -90,7 +91,14 @@ func goal_direction() -> Vector3:
 
 
 func limit(key: String, fallback := 0.0) -> float:
-	return float(job().get("limits",{}).get(key,fallback))
+	var c := job()
+	var most: Dictionary = c.limits if not c.is_empty() else Goods.limits(Contracts.current().get("need",{})) if Contracts.active() else {}
+	return float(most.get(key,fallback))
+
+
+## The goods have left their owner: sun and heat count from now on.
+func under_way() -> bool:
+	return Contracts.active() and (job().is_empty() or collected())
 
 
 ## Peak g the goods on board stand, 0 without such a limit. The hop autopilot flies by it.
@@ -117,8 +125,9 @@ func aboard() -> Dictionary:
 	for body in _bodies():
 		if body.broken: continue
 		for row in body.stack.entries:
-			for k in Cargo.contents(row):
-				if k!="": count[k] = int(count.get(k,0))+1
+			var cells := Cargo.contents(row)
+			for i in cells.size():
+				if cells[i]!="" and not Goods.ruined(cells[i],Cargo.conditions(row)[i]): count[cells[i]] = int(count.get(cells[i],0))+1
 	return count
 
 
@@ -215,10 +224,37 @@ func _measure(dt: float) -> void:
 		run.g = maxf(run.g,smooth_g)
 		run.rolling = true
 	if run.rolling: run.clock += dt
-	if c.limits.has("g") and run.g>c.limits.g:
-		_fail("%.1f g. The limit was %.1f." % [run.g,c.limits.g])
-	elif c.limits.has("minutes") and run.clock>c.limits.minutes*60.:
-		_fail("Too late. %d minutes were agreed." % c.limits.minutes)
+	if c.strict.has("g") and run.g>c.strict.g:
+		_fail("%.1f g. The limit was %.1f." % [run.g,c.strict.g])
+	elif c.limits.has("minutes"):
+		# As good as new for half of the time, then it goes.
+		var left := clampf(2.-2.*run.clock/(c.limits.minutes*60.),0.,1.)
+		if left<1.: flight.cargo.care.age(left)
+		if left<=0.: _fail("Too late. "+Goods.trait_of(_clocked(c.need),"ruin",""))
+
+
+func _clocked(need: Dictionary) -> String:
+	for k in need:
+		if Goods.trait_of(k,"clock",false): return k
+	return ""
+
+
+## Goods of this kind are beyond saving. Enough of them may be left.
+func spoiled(what: String) -> void:
+	var need: Dictionary = Contracts.current().get("need",{})
+	if not Contracts.active() or not need.has(what) or note!="": return
+	if not job().is_empty() and not collected(): return
+	if not flight.launched: return
+	var good: int = aboard().get(what,0)
+	for id in flight.cargo.crates:
+		var crate: CargoCrate = flight.cargo.crates[id]
+		good += int(crate.kind==what and crate.cond>0.)
+	if good<int(need[what]): _fail(Goods.trait_of(what,"ruin",""))
+
+
+## Other scenes' business that has to reach the guests: see receive_event.
+func news(what: String, args: Array) -> void:
+	_tell(what,args)
 
 
 ## The rocket came down somewhere with the goods on board.
@@ -226,7 +262,7 @@ func _touched() -> void:
 	var c := job()
 	if c.is_empty() or note!="" or c.kind=="flight" or not collected(): return
 	if distance(c.station,flight.rocket.position)>LANDING: return
-	if c.limits.has("soft") and run.touch>c.limits.soft: _fail("Touched down at %.1f m/s. Under %.1f was agreed." % [run.touch,c.limits.soft])
+	if c.strict.has("soft") and run.touch>c.strict.soft: _fail("Touched down at %.1f m/s. Under %.1f was agreed." % [run.touch,c.strict.soft])
 	elif c.limits.has("night") and not Navigation.is_night(flight.world.radial(flight.rocket.position).normalized()): _fail("Landed in broad daylight.")
 	else: run.welcome = true
 
@@ -249,7 +285,7 @@ func _judge() -> void:
 		return
 	_source(c)
 	if note!="": return
-	var landed: bool = run.welcome or not (c.limits.has("soft") or c.limits.has("night"))
+	var landed: bool = run.welcome or not (c.strict.has("soft") or c.strict.has("night"))
 	if c.kind=="passenger":
 		if riding==&"": return
 		var where := Seats.locate(_bodies(),seat_uid)
@@ -261,15 +297,21 @@ func _judge() -> void:
 ## Crates resting in the zone of the contract's destination.
 func _count(c: Dictionary) -> void:
 	var place: StringName = c.get("station",&"kettle")
-	var zone := {"L": 0, "S": 0}
+	var zone := {}
+	for k in c.get("need",{}): zone[k] = 0
 	flight.station.zone_counts = zone
+	shares.clear()
 	if place==&"": return
 	for crate in flight.cargo.loose():
 		if not is_instance_valid(crate) or crate.carrier!=0 or crate.arrive>0. or not crate.is_inside_tree(): continue
-		if crate.linear_velocity.length()>REST_SPEED: continue
+		if not zone.has(crate.kind) or crate.cond<=0.: continue
+		var floats: bool = Goods.trait_of(crate.kind,"floats",false) and not flight.world.icy
+		if crate.linear_velocity.length()>(1.5 if floats else REST_SPEED): continue
 		# A slow throw can briefly pass through zero velocity.
 		var bottom: float = flight.ground.agl(crate.global_position)-crate.half()
-		if absf(bottom)<.15 and distance(place,crate.global_position)<=Contracts.ZONE: zone[crate.kind] = int(zone.get(crate.kind,0))+1
+		if (absf(bottom)<.15 or floats and bottom<3.) and distance(place,crate.global_position)<=Contracts.ZONE:
+			zone[crate.kind] += 1
+			shares.append(Goods.share(crate.cond))
 
 
 ## Standing at a station once is enough to know whoever lives there.
@@ -336,6 +378,7 @@ func _source(c: Dictionary) -> void:
 	if run.picked or c.from==HOME and not run.late: return
 	for pair in flight.cargo.everyone(): away = minf(away,distance(c.from,pair[1].global_position))
 	if away>PICKUP or c.from==HOME and not beside: return
+	flight.cargo.purge(c.need)
 	for id in flight.cargo.crates:
 		var k: String = flight.cargo.crates[id].kind
 		load[k] = int(load.get(k,0))+1
@@ -440,7 +483,9 @@ func _complete() -> void:
 		for peer in Session.players: crew.append(Session.player_name(peer))
 	else: crew.append(Session.nick)
 	var id := String(Contracts.current().id)
-	Contracts.complete(crew)
+	var quality := 1.
+	if not shares.is_empty(): quality = shares.reduce(func(a,b): return a+b)/shares.size()
+	Contracts.complete(crew,quality)
 	_leave()
 	var reward := Contracts.last_reward if Career.on() else {}
 	if Session.is_host(): Session.send(Callable(Session,"rpc").bind("station_event","complete",[id,crew,reward]),96)
@@ -454,6 +499,7 @@ func _tell(what: String, args: Array) -> void:
 
 func receive_event(what: String, args: Array) -> void:
 	match what:
+		"blast": flight.cargo.care.show_blast(flight.world.local(args[0]))
 		"fail": flight.station.plate("NOT THIS TIME",String(args[0])+"\n"+retry_text(),true)
 		"lost": flight.station.plate("PASSENGER LOST",String(args[0]),true)
 		"aboard": flight.station.plate("%s IS ABOARD" % String(Career.CLIENTS[StringName(args[0])].name).to_upper(),"One seat of the Vista is taken.",false)
@@ -501,5 +547,5 @@ func task() -> String:
 		var who: String = Career.CLIENTS[c.passenger].name
 		if riding!=&"": return "%s is aboard. Land at %s" % [who,to]
 		return "%s is on the way to the rocket" % who if waited>0. else "Collect %s at %s" % [who,from]
-	if collected() or c.kind=="delivery" and not run.late: return "Bring 1 L + 1 S to %s" % to
-	return "Load 1 L + 1 S at %s" % from
+	if collected() or c.kind=="delivery" and not run.late: return "Bring %s to %s" % [Goods.list(c.need),to]
+	return "Load %s at %s" % [Goods.list(c.need),from]

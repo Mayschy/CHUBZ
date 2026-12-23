@@ -9,11 +9,17 @@ extends RefCounted
 ## optional field older builds ignore).
 
 const Props = preload("res://scripts/props.gd")
-const KINDS := ["", "S", "L", "W"]      # W = wreck salvage, L handling
-const MASS := {"S": 30.0, "L": 80.0, "W": 80.0}
-const SIZE := {"S": .44, "L": .62, "W": .62}      # edge, rocket scale (the hall shows K = 2)
-const TITLE := {"S": "Crate S", "L": "Crate L", "W": "Wreck core (L)"}
-const SLOW := {"S": .85, "L": .6, "W": .6}       # walking speed while carrying
+const Look = preload("res://scripts/cargo/goods_look.gd")
+## W = wreck salvage, L handling. The rest are the goods of goods.gd. Order is the network code.
+const KINDS := ["", "S", "L", "W", "dynamite", "eggs", "glass", "soup", "ice", "hens", "balloon", "lava", "anvil", "film"]
+const MASS := {"S": 30.0, "L": 80.0, "W": 80.0, "dynamite": 35.0, "eggs": 60.0, "glass": 70.0, "soup": 40.0, "ice": 90.0,
+	"hens": 50.0, "balloon": 8.0, "lava": 110.0, "anvil": 240.0, "film": 25.0}
+const SIZE := {"S": .44, "L": .62, "W": .62, "dynamite": .44, "eggs": .62, "glass": .62, "soup": .44, "ice": .62,
+	"hens": .62, "balloon": .44, "lava": .44, "anvil": .5, "film": .44}      # edge, rocket scale (the hall shows K = 2)
+const TITLE := {"S": "Crate S", "L": "Crate L", "W": "Wreck core (L)", "dynamite": "Dynamite", "eggs": "Eggs", "glass": "Glass",
+	"soup": "Hot soup", "ice": "Ice", "hens": "Hens", "balloon": "Balloon", "lava": "Lava", "anvil": "Anvil", "film": "Film"}
+const SLOW := {"S": .85, "L": .6, "W": .6, "dynamite": .75, "eggs": .6, "glass": .55, "soup": .8, "ice": .6,
+	"hens": .6, "balloon": 1.0, "lava": .7, "anvil": .36, "film": .9}       # walking speed while carrying
 const MODEL := {"S": "res://assets/models/crate_small.glb", "L": "res://assets/models/crate_large.glb"}
 const BAY_ID := "cargo"
 const SLOTS := 2
@@ -37,11 +43,25 @@ static func contents(row: Dictionary) -> Array:
 	return result
 
 
-static func set_slot(row: Dictionary, slot: int, kind: String) -> void:
+## Condition of the goods in the two cells, 1 when nothing is known.
+static func conditions(row: Dictionary) -> Array:
+	var list: Array = row.get("cargo_state", [])
+	return [list[0], list[1]] if list.size() == SLOTS else [1.0, 1.0]
+
+
+static func set_condition(row: Dictionary, slot: int, cond: float) -> void:
+	var list := conditions(row)
+	list[slot] = cond
+	row.cargo_state = list
+
+
+static func set_slot(row: Dictionary, slot: int, kind: String, cond := 1.0) -> void:
 	var list := contents(row)
 	list[slot] = kind
+	set_condition(row, slot, cond)
 	if list == ["", ""]:
 		row.erase("cargo")
+		row.erase("cargo_state")
 	else:
 		row.cargo = list
 
@@ -113,4 +133,6 @@ static func crate_model(kind: String) -> Node3D:
 			for i in 5:
 				Props.box(core,Vector3(.035,.04,.54),Vector3(.26*side,0,0)+Vector3.UP*(i-2)*.064,frame)
 		return core
+	if not MODEL.has(kind):
+		return Look.build(kind)
 	return load(MODEL[kind]).instantiate()

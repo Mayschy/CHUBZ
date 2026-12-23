@@ -19,19 +19,19 @@ const LIST := [
 		"brief": "The Kettle Flats crew ran out of tea bags and spare bolts at the same time. Nobody is sure which crisis is worse. Fly one large and one small crate over, set them down on the pad and try not to land on the kettle.",
 		"client": "Kettle Flats Station"},
 	{"id": &"polar_heat", "title": "Cold feet", "station": &"polar",
-		"need": {"L": 1, "S": 1},
-		"goal": "Deliver 1 L + 1 S to Polar Cap (470 km)",
-		"brief": "Nobody has worked at Polar Cap since the big storm, but the station still orders heated boots every month. Boots in the large crate, batteries in the small one. Please do not ask who signs for them.",
+		"need": {"hens": 1, "balloon": 1},
+		"goal": "Deliver the hens and the balloon to Polar Cap (470 km)",
+		"brief": "Nobody has worked at Polar Cap since the big storm, but somebody there still orders company. One crate of hens, which walks by day, and one weather balloon, which does not stay where you put it. Please do not ask who signs for them.",
 		"client": "Polar Cap Station"},
 	{"id": &"dune_water", "title": "Dry spell", "station": &"dune",
-		"need": {"L": 1, "S": 1},
-		"goal": "Deliver 1 L + 1 S to Dune Sea (400 km)",
-		"brief": "The water recycler at Dune Sea keeps dispensing sand. Bring the replacement filters and a crate of emergency lemonade.",
+		"need": {"glass": 1, "eggs": 1},
+		"goal": "Deliver the glass and the eggs to Dune Sea in one piece (400 km)",
+		"brief": "A vase and two hundred eggs for a dinner at Dune Sea. The vase stands 4.5 g, the eggs stand 4, the guests stand nothing. Fly gently, land softly and do not throw anything.",
 		"client": "Dune Sea Station"},
 	{"id": &"ridge_radio", "title": "Radio silence", "station": &"ridge",
-		"need": {"L": 1, "S": 1},
-		"goal": "Deliver 1 L + 1 S to Ash Ridge (350 km)",
-		"brief": "Ash Ridge lost its antenna in a storm. Take a new mast and the mounting kit up to the mountain station. The crew is tired of shouting.",
+		"need": {"dynamite": 1, "anvil": 1},
+		"goal": "Deliver the dynamite and the anvil to Ash Ridge (350 km)",
+		"brief": "Ash Ridge wants a hole for the new antenna mast. The anvil is for the careful method. The dynamite is for the afternoon. It does not like to be shaken, dropped or thrown, and it takes the rocket along when it goes.",
 		"client": "Ash Ridge Station"},
 	{"id": &"kryos_flag", "title": "Ice breaker", "station": &"kryos",
 		"need": {"L": 1, "S": 1},
@@ -40,7 +40,7 @@ const LIST := [
 		"client": "Kryos Flag"},
 ]
 ## Crates count when they rest within this many metres of the station centre.
-const ZONE := 120.0
+const ZONE := 800.0             # the hop autopilot may come down half a kilometre away
 const IDLE := ""
 const ACTIVE := "active"
 const COMPLETE := "complete"
@@ -330,13 +330,13 @@ static func decline() -> String:
 
 
 ## Solo or host: the delivery happened. Records it and tells the guests.
-static func complete(crew: Array) -> void:
+static func complete(crew: Array, quality := 1.0) -> void:
 	if _client() or not active():
 		return
 	var s := _own()
 	if Career.on():
 		var c := current()
-		last_reward = Career.reward(c)
+		last_reward = Career.reward(c, quality)
 		last_reward.merge({"id": c.id, "title": c.title})
 	s.status = COMPLETE
 	s.done[s.id] = int(s.done.get(s.id, 0)) + 1

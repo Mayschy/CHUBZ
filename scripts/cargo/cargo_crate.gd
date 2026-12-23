@@ -5,6 +5,7 @@ extends RigidBody3D
 ## clients keep every crate frozen and place it from the host's state.
 
 var kind: String = "S"
+var cond: float = 1.0                 # condition of the goods, see goods.gd
 var net_id: int = 0
 var carrier: int = 0                  # peer carrying it, 0 when loose
 var k: float = 1.0                    # scene scale: hall K = 2, pad and planet 1

@@ -215,7 +215,7 @@ func build_window() -> void:
 	board_brief = Desk.text(right,"",21,Color("#c3cfce"))
 	board_brief.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	board_brief.custom_minimum_size = Vector2(980,88)
-	var terms := Desk.text(right,"Crates wait on the launch pad once you take the contract. Load them into a G-01 Cargo Bay.\nSet both down within 120 m of the pad centre or the flag. Fuel at the stations is free.\nSaved Rockets: Hopper XL for long routes, Polar Express for Polar Cap, Kryos Express for Kryos.",18,Desk.MUTED)
+	var terms := Desk.text(right,"Crates wait on the launch pad once you take the contract. Load them into a G-01 Cargo Bay.\nSet both down within 800 m of the pad centre or the flag. Fuel at the stations is free.\nSaved Rockets: Hopper XL for long routes, Polar Express for Polar Cap, Kryos Express for Kryos.",18,Desk.MUTED)
 	terms.add_theme_constant_override("line_spacing",4)
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -242,7 +242,7 @@ func _row(parent: Node, i: int) -> void:
 	button.pressed.connect(select_route.bind(i))
 	routes.append(button)
 	var crates := []
-	for kind in c.need: crates.append("%d %s" % [c.need[kind],kind])
+	for kind in c.need: crates.append(Goods.list({kind:c.need[kind]}))
 	for row in [[c.client,25,Desk.WARM,"bold",18],["%s   ·   %s" % [Route.distance_text(c)," + ".join(crates)],19,Desk.MUTED,"",58]]:
 		var line := Desk.text(button,row[0],row[1],row[2],row[3])
 		line.position = Vector2(24,row[4])

@@ -215,15 +215,16 @@ static func top_up() -> int:
 
 
 ## A contract is done: pays, raises the reputation, returns {pay, rep, client, opened: part ids}.
-static func reward(contract: Dictionary) -> Dictionary:
+## `quality`: how much of the pay the goods are still worth.
+static func reward(contract: Dictionary, quality := 1.) -> Dictionary:
 	var client: StringName = contract.get("client_id",&"office")
 	var before := level(client)
 	var s := Contracts._own()
-	var pay := int(contract.get("pay",0))
+	var pay := roundi(int(contract.get("pay",0))*quality/10.)*10 if quality<1. else int(contract.get("pay",0))
 	s.money = money()+pay
 	s.earned = int(s.get("earned",0))+pay
 	var points := int(contract.get("rep",0))
 	s.rep[String(client)] = rep(client)+points
 	var opened := []
 	for n in range(before+1,level(client)+1): opened.append_array(CLIENTS[client].opens[n])
-	return {"pay":pay,"rep":points,"client":client,"opened":opened,"level":level(client)}
+	return {"quality":quality,"pay":pay,"rep":points,"client":client,"opened":opened,"level":level(client)}

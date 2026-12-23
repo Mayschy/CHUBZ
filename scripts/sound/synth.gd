@@ -46,6 +46,10 @@ static func sample(kind: String, seconds: float, random: RandomNumberGenerator) 
 				amplitude = (.64*(noise-mid)+.21*sin(phase*740))*exp(-27*t)
 			"horn":
 				amplitude=.52*tanh(1.6*sin(phase*(460-220*t))+.6*sin(phase*(695-327*t)))*smoothstep(0,.04,t)
+			"boom":
+				# A thump that slides down, a crack in front and a long roll behind it.
+				amplitude = 1.1*sin(TAU*(34.*t+9.*(1.-exp(-7.*t))))*exp(-3.2*t)+.9*(noise-low)*exp(-34.*t)+(5.5*low+9.*body)*exp(-2.1*t)*smoothstep(0.,.05,t)
+				amplitude = .8*tanh(1.5*amplitude)*smoothstep(seconds,seconds-.3,t)
 			"clank":
 				amplitude=(.42*sin(phase*1120)+.23*sin(phase*2431)+.14*noise)*exp(-14*t)
 			"siren":

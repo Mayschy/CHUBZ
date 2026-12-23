@@ -44,6 +44,8 @@ var puppet: bool = false
 var jetpack: Node3D = null
 # v18 cargo: a carried crate slows the walk and holds both gloves (scripts/cargo/cargo_yard.gd).
 var carry_slow: float = 1.0
+var carry_jump: float = 1.0
+var toss: float = 0.0          # m/s straight up: something went off nearby
 var tow_slow: float = 1.0         # v0.0.38: pulling the scissor lift with its deck up
 var cargo_hands: Array = []
 var holding_rail := false
@@ -298,10 +300,13 @@ func _move(delta: float, level: Basis) -> void:
 		# Damped buoyancy keeps the eyes above the lake, even after a jump.
 		var target := clampf((depth-FLOAT_DEPTH)*9.0,-.5,3.0)
 		velocity.y = lerpf(maxf(velocity.y,-.75),target,1.0-exp(-14.0*delta))
+	elif toss > 0.0:
+		velocity.y = toss*unit*2.0
+		toss = 0.0
 	elif is_on_floor():
 		velocity.y = 0.0
 		if jump:
-			velocity.y = JUMP*unit
+			velocity.y = JUMP*unit*carry_jump
 	else:
 		velocity.y = maxf(velocity.y - GRAVITY * (.17 if lake_world and lake_world.icy else 1.0) * unit * delta,-45.0)
 	slide(level)

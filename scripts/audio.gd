@@ -61,6 +61,7 @@ var hum: AudioStreamPlayer
 var horn: AudioStreamPlayer
 var clank: AudioStreamPlayer
 var siren: AudioStreamPlayer
+var bang: AudioStreamPlayer
 var roar: AudioStreamPlayer          # Atlas, Cyclone
 var buzz: AudioStreamPlayer          # Copperbell
 var grain: AudioStreamPlayer         # solid booster
@@ -93,6 +94,7 @@ func _ready() -> void:
 	horn=voice("horn",.46)
 	clank=voice("clank",.33)
 	siren=voice("siren",.95)
+	bang=voice("boom",2.6)
 	roar = engine_voice("burn_heavy")
 	buzz = engine_voice("burn_light")
 	grain = engine_voice("burn_solid")
@@ -354,6 +356,13 @@ func alarm(bad: bool) -> void:
 	siren.pitch_scale = 1.0 if bad else 1.5
 	level(siren,.42 if bad else .3)
 	if not muted_driver: siren.play()
+
+
+## Dynamite, `far` metres away.
+func boom(far: float) -> void:
+	bang.pitch_scale = randf_range(.9,1.05)
+	level(bang,.95/(1.+far/60.))
+	if not muted_driver: bang.play()
 
 
 func toy(id:int):

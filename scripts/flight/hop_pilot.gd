@@ -42,6 +42,7 @@ var entry_thrust := 0.0
 var entry_flow := 0.0
 ## A career contract may limit the g on board (jobs.gd): burns stay this far below it.
 const GENTLE := .84
+const SOFT_BURN := 3.6         # g, when the touchdown matters as well
 var soft_accel := INF          # m/s^2 of thrust, INF without such a limit
 var cushion := 1.5             # m above the ground where the brake burn is done
 const ENTRY_ASL := 70000.0
@@ -54,13 +55,16 @@ func pick(f) -> void:
 	var sites := [{"dir": Vector3.UP, "level": 0.0, "title": "Launch pad"}]
 	soft_accel = INF
 	cushion = 1.5
+	# Legs reach the ground before the hull: a soft landing slows down higher up.
+	if f.jobs and (f.jobs.limit("soft") > 0.0 or f.jobs.gentle() > 0.0): cushion = 7.0
+	if f.jobs and f.jobs.gentle() > 0.0:
+		soft_accel = f.jobs.gentle()*GENTLE*RocketForces.STANDARD_GRAVITY
+		# The harder the brake burn, the less exact its last metres.
+		if f.jobs.limit("soft") > 0.0: soft_accel = minf(soft_accel,SOFT_BURN*RocketForces.STANDARD_GRAVITY)
 	if f.jobs and not f.jobs.job().is_empty():
 		# The career sends every rocket where the current leg of the job ends, an Express too.
 		var goal: StringName = f.jobs.goal()
 		var place := {"title": "Launch pad", "dir": Vector3.UP, "level": 0.0} if goal == CareerJobs.HOME else Stations.by_id(goal)
-		# Legs reach the ground before the hull: a soft landing slows down higher up.
-		if f.jobs.limit("soft") > 0.0 or f.jobs.gentle() > 0.0: cushion = 7.0
-		if f.jobs.gentle() > 0.0: soft_accel = f.jobs.gentle()*GENTLE*RocketForces.STANDARD_GRAVITY
 		if not place.is_empty() and Stations.distance(place, here) >= 20000.0:
 			target = Stations.direction(place)
 			target_level = place.level

@@ -331,11 +331,11 @@ func flight_checks() -> void:
 	var yard = f.cargo
 	var away: Array = []
 	for kind in ["L", "S"]:
-		var spot := site_point(f, Vector3(300.0 if kind == "L" else 302.0, 1.0, 40.0))
+		var spot := site_point(f, Vector3(1000.0 if kind == "L" else 1002.0, 1.0, 40.0))
 		away.append(yard.spawn(kind, Transform3D(f.station.sites[0].node.global_basis, spot)))
 	await ticks(150)
 	var rest: bool = away.all(func(c): return absf(f.ground.agl(c.global_position) - c.half()) < .2)
-	check(rest, "Crates rest on the plateau 300 m out")
+	check(rest, "Crates rest on the plateau 1000 m out")
 	check(Contracts.active() and st.completions == 0 and st.zone_counts.L == 0 and st.zone_counts.S == 0, "Crates outside the zone do not complete the contract")
 	var big = yard.spawn("L", Transform3D(f.station.sites[0].node.global_basis, site_point(f, Vector3(8, 1.0, 6))))
 	await ticks(90)

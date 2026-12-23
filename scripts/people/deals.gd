@@ -55,8 +55,10 @@ static func titles(parts: Array) -> String:
 static func terms(contract: Dictionary) -> Array:
 	var out := []
 	for kind in contract.get("need",{}):
-		if int(contract.need[kind])>0: out.append("%d × crate %s" % [contract.need[kind],kind])
-	var limits: Dictionary = contract.get("limits",{})
+		if int(contract.need[kind])>0: out.append(Goods.list({kind:contract.need[kind]}))
+	for kind in contract.get("need",{}):
+		if Goods.TABLE.has(kind): out.append(String(Goods.TABLE[kind].tag).get_slice("  ",1))
+	var limits: Dictionary = contract.get("strict",contract.get("limits",{}))
 	for key in limits:
 		var v: Variant = limits[key]
 		match String(key):

@@ -42,7 +42,7 @@ var hold_timer: float = 0.0
 var state_timer: float = 0.0
 var pumped: float = 0.0          # kg pumped this flight (tests, HUD)
 # contract
-var zone_counts: Dictionary = {"L": 0, "S": 0}
+var zone_counts: Dictionary = {}
 var banner_left: float = 0.0
 var completions: int = 0         # banners shown on this machine (tests)
 # HUD
@@ -250,19 +250,19 @@ func _pump(delta: float) -> void:
 
 
 func _state() -> Array:
-	return [int(pumping), fill, pumper, pump_site, pump_note, zone_counts.get("L", 0), zone_counts.get("S", 0)]
+	return [int(pumping), fill, pumper, pump_site, pump_note, zone_counts]
 
 
 ## Guest: the host's pump and contract progress.
 func receive_state(data: Array) -> void:
-	if data.size() < 7:
+	if data.size() < 6:
 		return
 	pumping = bool(data[0])
 	fill = float(data[1])
 	pumper = int(data[2])
 	pump_site = int(data[3])
 	pump_note = String(data[4])
-	zone_counts = {"L": int(data[5]), "S": int(data[6])}
+	zone_counts = data[5] if data[5] is Dictionary else {}
 	target = flight.rocket if pumping else null
 
 
@@ -294,6 +294,8 @@ func celebrate(reward := {}) -> void:
 		banner_left = BANNER_SECONDS + 3.0
 		var who: Dictionary = Career.CLIENTS[StringName(reward.client)]
 		banner_pay.text = "+ %s   ·   %s  +%d   ·   level %d" % [Career.cash(reward.pay), who.name, reward.rep, reward.level]
+		if reward.get("quality", 1.0) < .995:
+			banner_sub.text += "\nThe goods had a hard time: %d%% of the pay" % roundi(reward.quality * 100.0)
 		banner_pay.show()
 		if not reward.opened.is_empty():
 			banner_new.text = "Opened:  " + ",  ".join(reward.opened.map(func(id): return Workshop.CATALOG[id].title))
@@ -406,7 +408,7 @@ func _hud(delta: float) -> void:
 	if not flight.launched and Contracts.active() and (ours.is_empty() or ours.kind == "delivery"):
 		var aboard := Cargo.loaded(flight.rocket.stack.entries)
 		line = "%s   ·   %d/2 aboard" % [contract.title.to_upper(),aboard]
-		if aboard<2: line += "   ·   Hold F to exit and load crates" if not flight.boarding.outside else "   ·   Load L + S into G-01"
+		if aboard<2: line += "   ·   Hold F to exit and load crates" if not flight.boarding.outside else "   ·   Load %s into G-01" % Goods.list(contract.need)
 	goal_line.text = line
 	goal_line.visible = line != ""
 	gauges.refresh(flight)
@@ -414,7 +416,7 @@ func _hud(delta: float) -> void:
 	if metres <= Contracts.ZONE and Contracts.active() and not contract.need.is_empty() and goal == contract.station:
 		var parts := []
 		for kind in contract.need:
-			parts.append("%s %d/%d" % [kind, mini(int(zone_counts.get(kind, 0)), int(contract.need[kind])), int(contract.need[kind])])
+			parts.append("%s %d/%d" % [Goods.title(kind), mini(int(zone_counts.get(kind, 0)), int(contract.need[kind])), int(contract.need[kind])])
 		nav_line.text = "AT %s   ·   crates in zone   %s" % [title, "   ".join(parts)]
 	elif metres <= Stations.PAD * 1.3:
 		nav_line.text = "AT %s   ·   on the pad   ·   free fuel at the pump, west edge" % title
@@ -483,7 +485,7 @@ func _flag_hud() -> void:
 	gauges.refresh(flight)
 	nav_line.show()
 	if ours and metres <= Contracts.ZONE:
-		nav_line.text = "AT THE FLAG   ·   crates in zone   L %d/1   S %d/1" % [mini(int(zone_counts.get("L", 0)), 1), mini(int(zone_counts.get("S", 0)), 1)]
+		nav_line.text = "AT THE FLAG   ·   crates in zone   %s" % "   ".join(Contracts.current().need.keys().map(func(kind): return "%s %d/%d" % [Goods.title(kind), mini(int(zone_counts.get(kind, 0)), int(Contracts.current().need[kind])), int(Contracts.current().need[kind])]))
 	elif metres < 12.0:
 		nav_line.text = "THE FLAG   ·   somebody was here before you"
 	else:

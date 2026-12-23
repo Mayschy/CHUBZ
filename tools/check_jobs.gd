@@ -97,9 +97,20 @@ func land(place: StringName, speed := 1.5, east := 0.):
 	await ticks(35)
 
 
+## The crates of the contract, one name each.
+func goods() -> Array:
+	var out := []
+	var need: Dictionary = Contracts.current().get("need",{})
+	for k in need:
+		for i in need[k]: out.append(k)
+	return out if not out.is_empty() else ["L","S"]
+
+
 func load_up(on := true):
 	for row in f.rocket.stack.entries:
-		if row.id=="cargo": row.cargo = ["L","S"] if on else ["",""]
+		if row.id=="cargo":
+			row.cargo = goods() if on else ["",""]
+			row.erase("cargo_state")
 	f.rocket.stack.refresh_cargo()
 	f.rocket._update_mass()
 	if on:
@@ -109,6 +120,9 @@ func load_up(on := true):
 
 ## Both crates out of the bay and onto the ground, `far` metres from the middle of a place.
 func unload(place: StringName, far := 12.):
+	var state := [1.,1.]
+	for row in f.rocket.stack.entries:
+		if row.id=="cargo": state = Cargo.conditions(row)
 	load_up(false)
 	var d := direction(place)
 	var side := Vector3(0,0,1).cross(d).normalized()
@@ -116,7 +130,7 @@ func unload(place: StringName, far := 12.):
 		var q := (d+side*(far+1.4*i)/Terrain.RADIUS).normalized()*Terrain.RADIUS
 		var spot: Vector3 = f.world.local(PackedFloat64Array([q.x,q.y,q.z]))
 		spot -= f.world.up(spot)*(f.ground.agl(spot)-.5)
-		f.cargo.spawn(["L","S"][i],Transform3D(f.world.tangent(f.world.planet(spot)),spot))
+		f.cargo.spawn(goods()[i],Transform3D(f.world.tangent(f.world.planet(spot)),spot)).cond = state[i]
 	await ticks(110)
 
 
@@ -152,11 +166,11 @@ func run():
 
 
 func _book():
-	book({&"kettle":26})
+	book({&"kettle":46})
 	check(Contracts.accept(&"kettle_eggs")=="","A contract of the career is taken")
 	check(Contracts.gate(Contracts.by_id(&"kettle_tea"))=="Drop the current contract first","One at a time")
 	Contracts._loaded = ""
-	check(Contracts.active() and Contracts.current().id==&"kettle_eggs" and Contracts.met(&"kettle") and Career.rep(&"kettle")==26,"Contract, reputation and clients survive a restart")
+	check(Contracts.active() and Contracts.current().id==&"kettle_eggs" and Contracts.met(&"kettle") and Career.rep(&"kettle")==46,"Contract, reputation and clients survive a restart")
 	var file := FileAccess.open(Contracts.CAREER,FileAccess.WRITE)
 	file.store_string('{"id":"supply_kettle","status":"active","done":{"supply_kettle":3},"log":[],"repairs":4}')
 	file.close()
@@ -297,8 +311,8 @@ func _delivery():
 	await land(&"kettle",1.5,30.)
 	check(Contracts.met(&"kettle"),"Now we know Crumb")
 	check(not done(),"Crates in the bay are not delivered")
-	await unload(&"kettle",300.)
-	check(not done(),"Nor 300 m away")
+	await unload(&"kettle",950.)
+	check(not done(),"Nor 950 m away")
 	for id in f.cargo.crates.keys(): f.cargo.remove(f.cargo.crates[id])
 	await unload(&"kettle")
 	check(done() and Career.money()==purse+3000 and Career.rep(&"kettle")==10 and Career.level(&"kettle")==1,"Delivered: 3 000 and level 1")
@@ -338,7 +352,7 @@ func _limits():
 	check(f.pilot.soft_accel<4.*9.81,"The autopilot knows about the eggs (%.1f m/s²)" % f.pilot.soft_accel)
 	await hover(&"kettle",9000.)
 	await burn(1.6)
-	check(f.jobs.note.contains("The limit was 4.0") and f.station.banner_title.text=="NOT THIS TIME","Too much g: %s" % f.jobs.note)
+	check(f.jobs.note.contains("omelette") and f.station.banner_title.text=="NOT THIS TIME","Too much g: %s" % f.jobs.note)
 	await frames()
 	check(words().contains("Failed") and Contracts.active(),"The plate says so and the contract stays: "+words())
 	await land(&"kettle",1.5,30.)
@@ -362,7 +376,7 @@ func _limits():
 	await hover(&"kettle",4000.)
 	await ticks(30)
 	check(f.jobs.run.clock>.3,"Then it runs")
-	f.jobs.run.clock = 14.*60.-.2
+	f.jobs.run.clock = 18.*60.-.2
 	await ticks(30)
 	check(f.jobs.note.contains("Too late"),"Cold soup: "+f.jobs.note)
 	Contracts.decline()
@@ -427,7 +441,7 @@ func _return():
 	await ticks(60)
 	check(low>-.1 and high<.15,"They stand on the asphalt (%.2f, %.2f)" % [low,high])
 	await frames()
-	check(words().contains("Load 1 L + 1 S at Kettle Flats"),"Plate: "+words())
+	check(words().contains("Load Hens + Crate S at Kettle Flats"),"Plate: "+words())
 	await load_up()
 	check(f.jobs.collected() and f.jobs.goal()==&"home","Loaded: now home")
 	f.pilot.pick(f)
@@ -437,11 +451,11 @@ func _return():
 	await land(&"home",1.5,200.)
 	await frames()
 	check(f.station.nav_line.text.contains("SPACEPORT"),"Plate: "+f.station.nav_line.text)
-	await unload(&"home",130.)
-	check(not done(),"130 m from the pad is not home")
+	await unload(&"home",950.)
+	check(not done(),"950 m from the pad is not home")
 	for id in f.cargo.crates.keys(): f.cargo.remove(f.cargo.crates[id])
 	await unload(&"home",25.)
-	check(done() and Contracts.last_reward.pay==3500,"The plates are home")
+	check(done() and Contracts.last_reward.pay>3300,"The plates are home (%d)" % Contracts.last_reward.pay)
 
 	# A flight that ends early starts over.
 	await pad("hopper",&"kettle_dishes")
@@ -466,12 +480,13 @@ func _parcel():
 	f.pilot.pick(f)
 	check(f.pilot.target_name=="Caldera Station","Autopilot: the Caldera")
 	await hover(&"volcano",3000.)
-	f.jobs.run.clock = 16.*60.-.1
+	f.jobs.run.clock = 28.*60.-.1
 	await ticks(20)
 	check(f.jobs.note.contains("Too late"),"Frozen")
 	await land(&"polar",1.5,30.)
 	await ticks(40)
-	check(f.jobs.note=="" and f.jobs.run.clock==0.,"Warm ones again at the Polar Cap")
+	check(f.jobs.note=="" and f.jobs.run.clock==0. and f.cargo.crates.size()==2,"Fresh ones again at the Polar Cap")
+	await load_up()
 	await land(&"volcano",1.5,30.)
 	await unload(&"volcano")
 	check(done() and Contracts.last_reward.client==&"polar","Delivered, Nobody pays")
@@ -584,7 +599,7 @@ func _kryos():
 	for i in 2:
 		var spot: Vector3 = flag.global_position+flag.global_basis.x*(3.+2.*i)
 		spot -= up*(f.ground.agl(spot)-1.)
-		f.cargo.spawn(["L","S"][i],Transform3D(flag.global_basis,spot))
+		f.cargo.spawn(goods()[i],Transform3D(flag.global_basis,spot))
 	await ticks(420)
 	check(done() and Contracts.last_reward.pay==15000,"Ice breaker pays 15 000")
 

@@ -156,4 +156,4 @@ static func _place(c: Control, at: Vector2, lean: float, tint: Color, name: Stri
 	var up := Vector2(sin(lean),-cos(lean))
 	c.draw_circle(at,11,Color("#0a141b"),true,-1,true)
 	c.draw_circle(at,8,tint,true,-1,true)
-	c.draw_string(SetDressing.font("bold"),at-up*4+Vector2(20 if side<0 else -320,5),name,HORIZONTAL_ALIGNMENT_LEFT if side<0 else HORIZONTAL_ALIGNMENT_RIGHT,300,17,Desk.WARM)
+	c.draw_string(SetDressing.font("bold"),Vector2(at.x-up.x*4+(20 if side<0 else -320),minf(at.y-up.y*4+5,c.size.y-8)),name,HORIZONTAL_ALIGNMENT_LEFT if side<0 else HORIZONTAL_ALIGNMENT_RIGHT,300,17,Desk.WARM)

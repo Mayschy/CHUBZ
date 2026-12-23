@@ -67,7 +67,7 @@ func refresh(flight) -> void:
 	var c: Dictionary = jobs.job()
 	var rows := []
 	if c.is_empty():
-		put(rows)
+		put(_goods(flight) if Contracts.active() else [])
 		return
 	var b: RocketBody = flight.rocket
 	var run: Dictionary = jobs.run
@@ -85,6 +85,7 @@ func refresh(flight) -> void:
 			if high: rows.append(["B   Wave" if flight.boarding.eva.active else "Engines off, hold F",1.,SetDressing.PROMPT])
 	elif jobs.note!="": rows.append([jobs.note,1.,BAD])
 	else:
+		rows.append_array(_goods(flight))
 		if c.limits.has("g"):
 			var peak: float = run.g
 			rows.append(["%.1f g   ·   peak %.1f of %.1f" % [jobs.smooth_g if jobs.collected() else 1.,peak,c.limits.g],peak/c.limits.g,TIGHT if peak>c.limits.g*.8 else GOOD])
@@ -92,11 +93,31 @@ func refresh(flight) -> void:
 			var left: float = c.limits.minutes*60.-run.clock
 			rows.append([clock(left)+(" left" if run.rolling else " from lift-off"),left/(c.limits.minutes*60.),TIGHT if left<120. else GOOD])
 		if c.limits.has("soft"): rows.append(_speed(flight,c.limits.soft))
-		if c.limits.has("night"):
+		if c.limits.has("night") or c.need.has("film"):
 			var id: StringName = c.station
 			var dark := Navigation.is_night(Vector3.UP if id==jobs.HOME else Stations.direction(Stations.by_id(id)))
 			rows.append(["Night there now" if dark else "Daylight there now",1. if dark else 0.,GOOD if dark else TIGHT])
 	put(rows)
+
+
+## One cell for every kind that can be spoiled: the worst crate of it.
+func _goods(flight) -> Array:
+	var need: Dictionary = Contracts.current().get("need",{})
+	var worst := {}
+	for body in flight.jobs._bodies():
+		for row in body.stack.entries:
+			var cells := Cargo.contents(row)
+			for i in cells.size():
+				if need.has(cells[i]): worst[cells[i]] = minf(worst.get(cells[i],1.),Cargo.conditions(row)[i])
+	for id in flight.cargo.crates:
+		var crate = flight.cargo.crates[id]
+		if is_instance_valid(crate) and need.has(crate.kind): worst[crate.kind] = minf(worst.get(crate.kind,1.),crate.cond)
+	var rows := []
+	for kind in need:
+		var cond: float = worst.get(kind,1.)
+		var word := Goods.state_word(kind,cond)
+		if word!="": rows.append(["%s   %s" % [Goods.title(kind),word],cond,GOOD if cond>=Goods.FINE else TIGHT if cond>.4 else BAD])
+	return rows
 
 
 func _speed(flight, most: float) -> Array:
