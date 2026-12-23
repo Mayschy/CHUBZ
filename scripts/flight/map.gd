@@ -15,6 +15,7 @@ const SPACE = Color("#040b16")
 const PANEL_W := Panels.WIDTH
 
 var telemetry: Telemetry
+var goal: StringName = &""      # where the running contract wants the ship now (jobs.gd)
 var angles: Vector2 = Vector2(0,.38)
 var zoom: float = 1.0
 var focus: bool = false
@@ -365,7 +366,8 @@ func _pad(c: CanvasItem, at: Vector2, behind: bool) -> void:
 	c.draw_rect(Rect2(at-Vector2(7,7),Vector2(14,14)),Color(0.02,.07,.11,.9*alpha))
 	c.draw_rect(Rect2(at-Vector2(7,7),Vector2(14,14)),Color(Ink.ORANGE,alpha),false,2.5)
 	c.draw_line(at+Vector2(0,-4),at+Vector2(0,4),Color(Color.WHITE,alpha),2)
-	_label(c,at+Vector2(-62,-10),"PAD",Color(Color.WHITE,alpha),15)
+	if goal==CareerJobs.HOME: c.draw_arc(at,11+pulse/1.6*18,0,TAU,40,Color(Ink.TEAL,alpha*(1-pulse/1.6)),2,true)
+	_label(c,at+Vector2(-62 if goal!=CareerJobs.HOME else -132,-10),"PAD" if goal!=CareerJobs.HOME else "GOAL   ·   PAD",Color(Color.WHITE,alpha),15)
 
 
 func _desert(c: CanvasItem, rect := Rect2()) -> void:
@@ -392,13 +394,13 @@ func _desert(c: CanvasItem, rect := Rect2()) -> void:
 
 func _station(c: CanvasItem, at: Vector2, station: Dictionary, behind: bool) -> void:
 	var alpha := .45 if behind else 1.0
-	var goal: bool = Contracts.current().get("station",&"")==station.id and Contracts.active()
-	if goal:
+	var ours: bool = goal==station.id
+	if ours:
 		var t := pulse/1.6
 		c.draw_arc(at,11+t*18,0,TAU,40,Color(Ink.TEAL,alpha*(1-t)),2,true)
 	Ink.helipad(c,at,9,Vector2(3.5,5),Ink.TEAL,alpha,2)
 	var name := String(station.title).to_upper()
-	_label(c,at+Vector2(16,-10),name+("   ·   GOAL" if goal else ""),Color(Ink.TEAL if goal else Ink.ICE,alpha),15)
+	_label(c,at+Vector2(16,-10),name+("   ·   GOAL" if ours else ""),Color(Ink.TEAL if ours else Ink.ICE,alpha),15)
 
 
 func _ship(c: CanvasItem, at: Vector2, heading: Vector2, behind: bool) -> void:
@@ -455,9 +457,9 @@ func _paint_chart(c: CanvasItem) -> void:
 			uv.x = ship_uv.x+fposmod(uv.x-ship_uv.x+.5,1.0)-.5
 			lo = lo.min(uv)
 			hi = hi.max(uv)
-		var goal := Contracts.current()   # v20 station: keep the contract's station in view
-		if not goal.is_empty():
-			var uv := _uv(Stations.direction(Stations.by_id(goal.station)))
+		var station := Stations.by_id(goal)   # v20 station: keep the contract's station in view
+		if not station.is_empty():
+			var uv := _uv(Stations.direction(station))
 			uv.x = ship_uv.x+fposmod(uv.x-ship_uv.x+.5,1.0)-.5
 			lo = lo.min(uv)
 			hi = hi.max(uv)

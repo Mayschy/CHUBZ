@@ -214,10 +214,11 @@ func resume() -> void:
 func go(path: String) -> void:
 	var scene := get_tree().current_scene
 	# Revalidate after confirmation. The online world keeps moving behind Esc.
-	if path==HALL and scene is FlightSession and not Session.is_client() and not scene.can_return_home():
+	if path==HALL and scene is FlightSession and not Session.is_client() and not Career.on() and not scene.can_return_home():
 		resume()
 		return
 	resume()
+	path = Career.leave(scene,path)
 	# v22 warp (scripts/flight/warp.gd): never carried out of a flight.
 	Engine.time_scale = 1.0
 	Engine.physics_ticks_per_second = 60
@@ -243,11 +244,15 @@ func loading() -> bool:
 
 func leave(path: String) -> void:
 	var scene := get_tree().current_scene
-	if path==HALL and scene is FlightSession and not scene.can_return_home():
+	if path==HALL and scene is FlightSession and not Career.on() and not scene.can_return_home():
 		return
-	if scene.scene_file_path == PAD and scene.launched and not scene.finished:
+	# Cargo or a passenger collected for a contract is lost with the flight.
+	var aboard: bool = Career.on() and scene.scene_file_path==PAD and scene.launched and Contracts.active() and not scene.jobs.run.is_empty() and Contracts.current().get("from",&"home")!=&"home" and scene.jobs.collected()
+	if scene.scene_file_path == PAD and scene.launched and (not scene.finished or aboard):
 		var rows := _panel("confirm","End this flight?")
 		SetDressing.label(rows,"Flight progress will be lost. Your rocket stays in the workshop.",22)
+		if Career.on(): SetDressing.label(rows,"You get back %s of %s. Parts standing on the ground return more." % [Career.cash(Career.open_refund(scene.standing())),Career.cash(int(Career.bill().get("total",0)))],22)
+		if aboard: SetDressing.label(rows,"The contract is not finished: what you collected is still with the rocket. Unload it at the goal first.",22)
 		button(rows,"End Flight",go.bind(path),true)
 		button(rows,"Cancel",pause_game)
 	else:
@@ -321,12 +326,12 @@ func pause_game() -> void:
 	if Session.is_client():
 		pass                    # the host decides where everyone goes
 	elif workshop or hall:
-		button(rows,"Go to Launch Pad",go.bind(PAD)).disabled = not Workshop.valid()
+		button(rows,"Go to Launch Pad",go.bind(PAD)).disabled = not Workshop.valid() or Career.refusal()!=""
 	else:
 		# v22: the ways home of the old mission plate (Relaunch / Return), host and Solo.
 		button(rows,"Relaunch from Pad",leave.bind(PAD))
-		if scene.can_return_home():
-			button(rows,"Return to Workshop",leave.bind(HALL))
+		if scene.can_return_home() or Career.on():
+			button(rows,"Return to Workshop"+("   ·   refund "+Career.cash(Career.open_refund(scene.standing())) if Career.on() else ""),leave.bind(HALL))
 	button(rows,"Settings",settings)
 	button(rows,"Main Menu",leave.bind(MENU))
 	button(rows,"Exit Game",leave.bind(""))

@@ -10,5 +10,5 @@ static func build(_yard: Node3D, hall: HallSession, stock: bool) -> void:
 		var plate := hall.legend(hall,Vector3(at.x,.68,29.04),(Workshop.CATALOG[Cargo.BAY_ID] as RocketPart).title.to_upper(),.17)
 		plate.rotation.x = deg_to_rad(-62)
 		plate.visibility_range_end = 26
-		if stock:
+		if stock and Career.is_open(Cargo.BAY_ID):
 			hall.spawn_part(Cargo.BAY_ID,at)

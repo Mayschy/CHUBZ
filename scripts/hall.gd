@@ -154,6 +154,9 @@ func _ready() -> void:
 		add_child(net)
 	social = preload("res://scripts/social/actions.gd").new()
 	add_child(social)
+	var till := preload("res://scripts/hall_till.gd").new()
+	till.hall = self
+	add_child(till)
 
 
 # ---------------------------------------------------------------- world

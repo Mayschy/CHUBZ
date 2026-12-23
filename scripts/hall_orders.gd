@@ -58,6 +58,7 @@ func open() -> void:
 	if not ui.grid: ui.build()
 	ui.visible = true
 	ui.show_queue(tube.id,waiting_ids())
+	ui.refresh_locks()
 	status.text = "Pick a part. It comes down the tube onto the platform."
 
 
@@ -106,6 +107,8 @@ func order(id: String) -> void:
 func request(id: String, peer := 0) -> String:
 	if not id in Workshop.CATALOG:
 		return "Unknown part."
+	if not Career.is_open(id):
+		return "Not open yet: "+Career.lock_text(id)
 	if queue.size()>=QUEUE_MAX:
 		return "The queue is full. %d parts are already waiting." % QUEUE_MAX
 	if tube.id=="" and queue.is_empty():

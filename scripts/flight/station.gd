@@ -6,12 +6,11 @@ extends Node3D
 ## - Fuel pump: a Chubz outside holds E at the pump while a rocket stands on the
 ##   station plateau (within Stations.FLAT): the liquid tanks fill in about
 ##   FILL_SECONDS, solid S-04 grains are never refilled. Free.
-## - Contract: an accepted delivery (Contracts) completes when the crates it
-##   needs rest on the ground within Contracts.ZONE of the station.
+## - Contract: jobs.gd judges it; the objective plate and the banner are here.
 ## - HUD: objective line, distance and bearing to the station for everybody
 ##   (pilot included), pump prompt / progress and the CONTRACT COMPLETE banner.
 ##
-## Authority: Solo and the online host pump fuel and judge the contract. Guests
+## Authority: Solo and the online host pump fuel. Guests
 ## send "I hold E" (Session.to_host -> station_hold); the host answers with
 ## Session.station_state (10 Hz) and Session.station_event (completion).
 
@@ -44,7 +43,6 @@ var state_timer: float = 0.0
 var pumped: float = 0.0          # kg pumped this flight (tests, HUD)
 # contract
 var zone_counts: Dictionary = {"L": 0, "S": 0}
-var judge_timer: float = 0.0
 var banner_left: float = 0.0
 var completions: int = 0         # banners shown on this machine (tests)
 # HUD
@@ -61,6 +59,9 @@ var pump_bar: ProgressBar
 var banner: PanelContainer
 var banner_title: Label
 var banner_sub: Label
+var banner_pay: Label
+var banner_new: Label
+var gauges := preload("res://scripts/flight/jobs_hud.gd").new()   # limits and progress of a career job
 var hose: MeshInstance3D
 var hose_mesh := ImmediateMesh.new()
 
@@ -170,10 +171,6 @@ func _physics_process(delta: float) -> void:
 		_local_hold(delta)
 	if authority():
 		if not icy: _pump(delta)
-		judge_timer -= delta
-		if judge_timer <= 0.0:
-			judge_timer = .5
-			_judge()
 		if Session.is_host():
 			state_timer -= delta
 			if state_timer <= 0.0:
@@ -271,7 +268,7 @@ func receive_state(data: Array) -> void:
 
 func receive_event(kind: String, args: Array) -> void:
 	if kind == "complete":
-		_celebrate()
+		celebrate(args[2] if args.size() > 2 else {})
 
 
 # ---------------------------------------------------------------- contract
@@ -288,47 +285,34 @@ func goal_distance(id: StringName, p: Vector3) -> float:
 	return INF
 
 
-## Authority: count the crates resting in the zone of the contract's station.
-func _judge() -> void:
-	var contract := Contracts.current()
-	var station_id: StringName = contract.get("station", &"kettle") if not contract.is_empty() else &"kettle"
-	zone_counts = {"L": 0, "S": 0}
-	if flight.cargo == null:
-		return
-	for crate in flight.cargo.loose():
-		if not is_instance_valid(crate) or crate.carrier != 0 or crate.arrive > 0.0 or not crate.is_inside_tree():
-			continue
-		if crate.linear_velocity.length() > REST_SPEED:
-			continue
-		# A slow throw can briefly pass through zero velocity.
-		var bottom: float = flight.ground.agl(crate.global_position) - crate.half()
-		if absf(bottom) < .15 and goal_distance(station_id, crate.global_position) <= Contracts.ZONE:
-			zone_counts[crate.kind] = int(zone_counts.get(crate.kind, 0)) + 1
-	if not Contracts.active() or contract.is_empty():
-		return
-	for kind in contract.need:
-		if int(zone_counts.get(kind, 0)) < int(contract.need[kind]):
-			return
-	var crew := []
-	if Session.online():
-		for peer in Session.players:
-			crew.append(Session.player_name(peer))
-	else:
-		crew.append(Session.nick)
-	Contracts.complete(crew)
-	if Session.is_host():
-		Session.send(Callable(Session, "rpc").bind("station_event", "complete", [String(contract.id), crew]), 48)
-	_celebrate()
-
-
-func _celebrate() -> void:
+## The contract is done (jobs.gd, or the host said so). `reward`: Contracts.last_reward in Career.
+func celebrate(reward := {}) -> void:
 	completions += 1
-	banner_left = BANNER_SECONDS
 	var c := Contracts.current()
-	banner_sub.text = "%s  ·  %s" % [c.get("title", "Delivery"), c.get("client", "Station")]
-	banner.show()
+	plate("CONTRACT COMPLETE", "%s  ·  %s" % [c.get("title", "Delivery"), c.get("client", "Station")], false)
+	if not reward.is_empty():
+		banner_left = BANNER_SECONDS + 3.0
+		var who: Dictionary = Career.CLIENTS[StringName(reward.client)]
+		banner_pay.text = "+ %s   ·   %s  +%d   ·   level %d" % [Career.cash(reward.pay), who.name, reward.rep, reward.level]
+		banner_pay.show()
+		if not reward.opened.is_empty():
+			banner_new.text = "Opened:  " + ",  ".join(reward.opened.map(func(id): return Workshop.CATALOG[id].title))
+			banner_new.show()
 	if Navigation.sound and Navigation.sound.has_method("release_air"):
 		Navigation.sound.release_air()
+
+
+## Big news in the middle of the screen for a few seconds.
+func plate(title: String, text: String, bad: bool) -> void:
+	banner_left = BANNER_SECONDS
+	banner_title.text = title
+	banner_title.add_theme_color_override("font_color", SetDressing.ORANGE if bad else SetDressing.HATCH_OPEN)
+	(banner.get_theme_stylebox("panel") as StyleBoxFlat).border_color = SetDressing.ORANGE if bad else SetDressing.HATCH_OPEN
+	banner_sub.text = text
+	banner_pay.hide()
+	banner_new.hide()
+	banner.reset_size()
+	banner.show()
 
 
 # ---------------------------------------------------------------- HUD and hose
@@ -393,10 +377,10 @@ func _hud(delta: float) -> void:
 	# Objective and the way to the station (closest one without a contract).
 	var contract := Contracts.current()
 	var index := 0
-	if Contracts.active():
-		for i in sites.size():
-			if sites[i].station.id == contract.station:
-				index = i
+	var goal: StringName = flight.jobs.goal()
+	for i in sites.size():
+		if sites[i].station.id == goal:
+			index = i
 	if not is_instance_valid(flight.rocket):
 		return
 	var here: Vector3 = flight.boarding.player.global_position if flight.boarding.outside and is_instance_valid(flight.boarding.player) else flight.rocket.global_position
@@ -405,22 +389,29 @@ func _hud(delta: float) -> void:
 	if flight.express != &"" and not Contracts.active():
 		for i in sites.size():
 			if sites[i].station.id == flight.express: index = i
-	elif not Contracts.active():
+	elif goal == &"":
 		for i in range(1, sites.size()):
 			if Stations.distance(sites[i].station, p) < Stations.distance(sites[index].station, p):
 				index = i
 	var info: Dictionary = sites[index].station
+	if goal == CareerJobs.HOME:
+		info = {"title": "Spaceport", "dir": Vector3.UP}
 	var metres := Stations.distance(info, p)
 	_point(p, Stations.direction(info))
 	var title: String = String(info.title).to_upper()
 	var line := Contracts.objective()
-	if not flight.launched and Contracts.active():
+	var ours: Dictionary = flight.jobs.job()
+	if not ours.is_empty():
+		line = "%s   ·   %s" % [ours.title.to_upper(), flight.jobs.task()]
+	if not flight.launched and Contracts.active() and (ours.is_empty() or ours.kind == "delivery"):
 		var aboard := Cargo.loaded(flight.rocket.stack.entries)
 		line = "%s   ·   %d/2 aboard" % [contract.title.to_upper(),aboard]
 		if aboard<2: line += "   ·   Hold F to exit and load crates" if not flight.boarding.outside else "   ·   Load L + S into G-01"
 	goal_line.text = line
 	goal_line.visible = line != ""
-	if metres <= Contracts.ZONE and not contract.is_empty() and Contracts.active():
+	gauges.refresh(flight)
+	nav_line.visible = ours.get("kind", "") != "flight"
+	if metres <= Contracts.ZONE and Contracts.active() and not contract.need.is_empty() and goal == contract.station:
 		var parts := []
 		for kind in contract.need:
 			parts.append("%s %d/%d" % [kind, mini(int(zone_counts.get(kind, 0)), int(contract.need[kind])), int(contract.need[kind])])
@@ -431,7 +422,7 @@ func _hud(delta: float) -> void:
 		nav_line.text = "AT %s   ·   %.0f m to the pad" % [title, metres]
 	else:
 		nav_line.text = "%s   %s   ·   bearing %03d°" % [title, _km(metres), roundi(bearing_deg) % 360]
-	arrow.visible = metres > Contracts.ZONE * .5
+	arrow.visible = metres > Contracts.ZONE * .5 and nav_line.visible
 	arrow.queue_redraw()
 	# The flag is on another world: say how to get there instead of a bearing.
 	var kryos: bool = Contracts.active() and contract.station == Stations.FLAG.id
@@ -486,8 +477,11 @@ func _flag_hud() -> void:
 	var metres := Stations.flag_distance(p)
 	_point(p, Stations.direction(Stations.FLAG))
 	var ours: bool = Contracts.active() and Contracts.current().station == Stations.FLAG.id
-	goal_line.text = Contracts.objective()
+	var job: Dictionary = flight.jobs.job()
+	goal_line.text = Contracts.objective() if job.is_empty() else "%s   ·   %s" % [job.title.to_upper(), flight.jobs.task()]
 	goal_line.visible = goal_line.text != ""
+	gauges.refresh(flight)
+	nav_line.show()
 	if ours and metres <= Contracts.ZONE:
 		nav_line.text = "AT THE FLAG   ·   crates in zone   L %d/1   S %d/1" % [mini(int(zone_counts.get("L", 0)), 1), mini(int(zone_counts.get("S", 0)), 1)]
 	elif metres < 12.0:
@@ -560,6 +554,7 @@ func _build_ui() -> void:
 	row.add_child(lines)
 	goal_line = _ui_label(lines, 19, SetDressing.PROMPT)
 	nav_line = _ui_label(lines, 17, SetDressing.TEXT)
+	lines.add_child(gauges)
 	pump_panel = PanelContainer.new()
 	pump_panel.add_theme_stylebox_override("panel", style.duplicate())
 	pump_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -590,10 +585,10 @@ func _build_ui() -> void:
 	ui.add_child(banner)
 	banner.set_anchors_preset(Control.PRESET_CENTER)
 	banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	banner.grow_vertical = Control.GROW_DIRECTION_BOTH
+	banner.grow_vertical = Control.GROW_DIRECTION_END       # below the votes, whatever it says
 	# v22: well below the objective chip (y 120..~175) and the strip above it,
 	# above the middle of the screen; nothing else lives there.
-	_offsets(banner, -110)
+	_offsets(banner, -206)
 	var inside := VBoxContainer.new()
 	banner.add_child(inside)
 	banner_title = _ui_label(inside, 54, SetDressing.HATCH_OPEN)
@@ -601,6 +596,10 @@ func _build_ui() -> void:
 	banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_sub = _ui_label(inside, 24, SetDressing.TEXT)
 	banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	banner_pay = _ui_label(inside, 30, SetDressing.PROMPT)
+	banner_pay.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	banner_new = _ui_label(inside, 22, SetDressing.READY)
+	banner_new.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner.hide()
 
 

@@ -29,6 +29,7 @@ var routes: Array[Button] = []
 var states: Array[Label] = []
 var still: Still
 var selected_route := 0
+var career: Control                # career_board.gd in Career, null in Creative
 var board_revision: int = -1
 var screen_revision: int = -1
 
@@ -60,6 +61,7 @@ func open() -> void:
 	if not board: build_window()
 	ui.visible = true
 	board_revision = -1
+	if career: career.picked = &""
 	refresh_board()
 
 
@@ -99,7 +101,7 @@ static func career_text() -> String:
 	var book := Contracts._own()
 	var total := 0
 	for id in book.done: total += int(book.done[id])
-	return "%d deliveries   ·   %d repairs" % [total,int(book.get("repairs",0))]
+	return "%d contracts   ·   %d repairs" % [total,int(book.get("repairs",0))]
 
 
 func paint_screen(c: Control) -> void:
@@ -113,7 +115,8 @@ func paint_screen(c: Control) -> void:
 		c.draw_circle(Vector2(56,43),14,Color("#48616b"))
 		c.draw_string(heavy,Vector2(90,60),"NO CONTRACT",HORIZONTAL_ALIGNMENT_LEFT,-1,44,Desk.WARM)
 		var y := 150.
-		for row in Contracts.LIST:
+		if Session.career: _paint_clients(c)
+		for row in Contracts.LIST if not Session.career else []:
 			c.draw_string(bold,Vector2(42,y+30),row.client,HORIZONTAL_ALIGNMENT_LEFT,620,36,Desk.WARM)
 			c.draw_string(plain,Vector2(700,y+30),Route.distance_text(row),HORIZONTAL_ALIGNMENT_RIGHT,210,34,Desk.MUTED)
 			var done := Contracts.times_done(row.id)
@@ -124,18 +127,45 @@ func paint_screen(c: Control) -> void:
 		var done := Contracts.status()==Contracts.COMPLETE
 		var tint := Desk.TEAL if done else Desk.AMBER
 		c.draw_circle(Vector2(56,43),14,tint)
-		c.draw_string(heavy,Vector2(90,60),"DELIVERED" if done else "IN PROGRESS",HORIZONTAL_ALIGNMENT_LEFT,-1,44,tint)
+		c.draw_string(heavy,Vector2(90,60),("DELIVERED" if now.get("kind","delivery")=="delivery" else "DONE") if done else "IN PROGRESS",HORIZONTAL_ALIGNMENT_LEFT,-1,44,tint)
 		c.draw_string(heavy,Vector2(42,190),now.title,HORIZONTAL_ALIGNMENT_LEFT,1126,84,Desk.WARM)
 		c.draw_string(bold,Vector2(44,260),now.client,HORIZONTAL_ALIGNMENT_LEFT,700,42,tint)
 		c.draw_string(bold,Vector2(770,260),Route.distance_text(now),HORIZONTAL_ALIGNMENT_RIGHT,398,42,Desk.MUTED)
 		c.draw_multiline_string(plain,Vector2(44,336),now.goal,HORIZONTAL_ALIGNMENT_LEFT,1120,38,2,Color("#c3cfce"))
 		c.draw_rect(Rect2(44,412,1122,12),Color("#1c3642"))
 		c.draw_rect(Rect2(44,412,1122. if done else 36.,12),tint)
-		c.draw_string(plain,Vector2(44,472),"Crates are home. Take it again?" if done else "Two crates wait on the launch pad.",HORIZONTAL_ALIGNMENT_LEFT,1120,34,Desk.MUTED)
+		c.draw_string(plain,Vector2(44,472),_foot(now,done),HORIZONTAL_ALIGNMENT_LEFT,1120,34,Desk.MUTED)
 	c.draw_rect(Rect2(0,562,1210,138),Color("#13303c"))
 	c.draw_string(heavy,Vector2(42,622),"[ E ]   CONTRACTS",HORIZONTAL_ALIGNMENT_LEFT,-1,42,Desk.AMBER)
 	var book := career_text()
-	if book!="": c.draw_string(bold,Vector2(560,620),"CAREER   "+book,HORIZONTAL_ALIGNMENT_RIGHT,610,30,Desk.WARM)
+	# The printed slip stands in front of the lower corner while a contract runs.
+	if Session.career: c.draw_string(heavy,Vector2(560,622 if now.is_empty() else 58),"BALANCE   "+Career.cash(Career.money()),HORIZONTAL_ALIGNMENT_RIGHT,610,36,Desk.WARM)
+	if book!="" and now.is_empty(): c.draw_string(bold,Vector2(560,668),book,HORIZONTAL_ALIGNMENT_RIGHT,610,30,Desk.WARM)
+
+
+## Career, nothing accepted: who has work, how well they know us.
+func _paint_clients(c: Control) -> void:
+	var plain := ThemeDB.fallback_font
+	var bold := SetDressing.font("bold")
+	var y := 146.
+	for client in Career.CLIENTS:
+		var who: Dictionary = Career.CLIENTS[client]
+		var ready: Array = Contracts.offers(client).filter(func(row): return Contracts.lock(row)=="")
+		var on := not ready.is_empty()
+		c.draw_string(bold,Vector2(42,y+30),who.name,HORIZONTAL_ALIGNMENT_LEFT,280,36,Desk.WARM if on else Color("#48616b"))
+		c.draw_string(plain,Vector2(330,y+30),who.place,HORIZONTAL_ALIGNMENT_LEFT,380,32,Desk.MUTED if on else Color("#48616b"))
+		c.draw_string(plain,Vector2(690,y+30),"level %d" % Career.level(client),HORIZONTAL_ALIGNMENT_RIGHT,200,32,Desk.MUTED if on else Color("#48616b"))
+		c.draw_string(bold,Vector2(900,y+30),"%d open" % ready.size() if on else "no work yet",HORIZONTAL_ALIGNMENT_RIGHT,270,32,Desk.TEAL if on else Color("#48616b"))
+		c.draw_rect(Rect2(42,y+44,1128,1.5),Color("#1f3b47"))
+		y += 66.
+
+
+static func _foot(now: Dictionary, done: bool) -> String:
+	if not now.has("pay"): return "Crates are home. Take it again?" if done else "Two crates wait on the launch pad."
+	if done: return "Paid. The next one is on the list."
+	var where := {"flight": "Nothing to load. Just fly.", "delivery": "Two crates wait on the launch pad.",
+		"passenger": "One passenger waits at %s." % CareerJobs.place(now.from)}
+	return "Pays %s.   %s" % [Career.cash(now.pay),where.get(now.kind,"Two crates wait at %s." % CareerJobs.place(now.from))]
 
 
 # ---------------------------------------------------------------- the window
@@ -145,6 +175,22 @@ func build_window() -> void:
 	var rows := Desk.window(ui,Vector2(1560,900),"03","Contracts",close_requested.emit)
 	career_line = Desk.text(rows.get_node("Header"),"",20,Desk.MUTED)
 	rows.get_node("Header").move_child(career_line,2)
+	if Session.career:
+		career = preload("res://scripts/career_board.gd").new()
+		rows.add_child(career)
+		board = career
+		status = Desk.text(rows,"",20,Desk.MUTED)
+		career.hint = status
+		career.balance = career_line
+		career_line.add_theme_font_size_override("font_size",26)
+		career_line.add_theme_color_override("font_color",Desk.AMBER)
+		career.accepted.connect(func(goal): notice_requested.emit("Contract accepted   /   %s" % goal,SetDressing.SIGN_TEXT))
+		accept_button = career.accept_button
+		decline_button = career.decline_button
+		board_title = career.title
+		board_goal = career.goal
+		board_status = career.state
+		return
 	board = HBoxContainer.new()
 	board.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	board.add_theme_constant_override("separation",34)
@@ -217,6 +263,10 @@ func offered() -> Dictionary:
 
 
 func refresh_board() -> void:
+	if career:
+		board_revision = Contracts.revision
+		career.refresh()
+		return
 	if Contracts.revision!=board_revision and not Contracts.current().is_empty():
 		selected_route = Contracts.LIST.find(Contracts.current())
 	board_revision = Contracts.revision

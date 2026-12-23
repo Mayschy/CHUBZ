@@ -40,6 +40,10 @@ var on_target: bool = false
 var g0: float = World.SPEC.get_meta("gravity")
 var entry_thrust := 0.0
 var entry_flow := 0.0
+## A career contract may limit the g on board (jobs.gd): burns stay this far below it.
+const GENTLE := .84
+var soft_accel := INF          # m/s^2 of thrust, INF without such a limit
+var cushion := 1.5             # m above the ground where the brake burn is done
 const ENTRY_ASL := 70000.0
 const ENTRY_SPEED := 620.0
 
@@ -48,17 +52,31 @@ const ENTRY_SPEED := 620.0
 func pick(f) -> void:
 	var here: Vector3 = f.rocket.world.radial(f.rocket.position).normalized()
 	var sites := [{"dir": Vector3.UP, "level": 0.0, "title": "Launch pad"}]
-	if f.get("express"):
+	soft_accel = INF
+	cushion = 1.5
+	if f.jobs and not f.jobs.job().is_empty():
+		# The career sends every rocket where the current leg of the job ends, an Express too.
+		var goal: StringName = f.jobs.goal()
+		var place := {"title": "Launch pad", "dir": Vector3.UP, "level": 0.0} if goal == CareerJobs.HOME else Stations.by_id(goal)
+		# Legs reach the ground before the hull: a soft landing slows down higher up.
+		if f.jobs.limit("soft") > 0.0 or f.jobs.gentle() > 0.0: cushion = 7.0
+		if f.jobs.gentle() > 0.0: soft_accel = f.jobs.gentle()*GENTLE*RocketForces.STANDARD_GRAVITY
+		if not place.is_empty() and Stations.distance(place, here) >= 20000.0:
+			target = Stations.direction(place)
+			target_level = place.level
+			target_name = place.title
+			return
+	if f.get("express") and (not f.jobs or f.jobs.goal() == &"" or f.jobs.job().is_empty()):
 		var destination := Stations.by_id(f.express)
 		var home := Stations.distance(destination,here) < 20000.0
 		target = Vector3.UP if home else Stations.direction(destination)
 		target_level = 0.0 if home else destination.level
 		target_name = "Launch pad" if home else destination.title
 		return
-	var job := Contracts.current()
+	var job := Contracts.current() if not Contracts.current().has("client_id") else {}
 	var departing := not Stations.at(here, 20000.0).is_empty()
 	for s in Stations.LIST:
-		if Contracts.active() and s.id == job.station and Stations.distance(s, here) >= 20000.0:
+		if Contracts.active() and s.id == job.get("station", &"") and Stations.distance(s, here) >= 20000.0:
 			target = Stations.direction(s)
 			target_level = s.level
 			target_name = s.title
@@ -89,11 +107,14 @@ func toggle(f) -> void:
 	if f.rocket.broken or not (f.rocket.on_ground or not f.launched):
 		status = "Hop autopilot starts on the ground"
 		return
+	if f.faults and f.faults.engine_out():
+		status = "Fix the engine first"
+		return
 	pick(f)
 	if target == Vector3.ZERO:
 		status = "No destination"
 		return
-	if target != Vector3.UP and Contracts.active() and Contracts.current().station != &"kettle" and f.rocket.stack.parts[0].id == &"heavy":
+	if Contracts.active() and f.rocket.world.radial(f.rocket.position).normalized().angle_to(target)*Terrain.RADIUS > 250000.0 and f.rocket.stack.parts[0].id == &"heavy":
 		status = "Long route: reload Hopper in hangar"
 		return
 	if f.rocket.fuel < RESERVE*4:
@@ -113,7 +134,8 @@ func toggle(f) -> void:
 	if not f.rocket.gear_down:
 		f.rocket.toggle_legs()
 	# The unused or repacked chute is armed for the landing.
-	if f.rocket.recovery.chute_state == "Packed":
+	# A canopy opens with 6 g: fragile goods land on the engine alone.
+	if f.rocket.recovery.chute_state == "Packed" and soft_accel == INF:
 		f.rocket.recovery.toggle_arm()
 	f.rocket.freeze = false
 	f.launched = true
@@ -160,14 +182,15 @@ func fuel_needed(f) -> float:
 		var k := clampf((agl-LIFT)/(PITCH_END-LIFT), 0.0, 1.0)
 		var angle := PITCH*smoothstep(0.0, 1.0, k)
 		var aim := up*cos(angle)+toward*sin(angle)
-		var a := aim*thrust/mass-up*mu/r.length_squared()
+		var push := minf(thrust, soft_accel*mass)
+		var a := aim*push/mass-up*mu/r.length_squared()
 		var rho := RocketForces.air(r.length()-Terrain.RADIUS)
 		if rho > 0.0:
 			a -= v*(.5*rho*area*v.length()/mass)
 		v += a*dt
 		r += v*dt
-		mass -= flow*dt
-		burned += flow*dt
+		mass -= flow*dt*push/thrust
+		burned += flow*dt*push/thrust
 		t += dt
 		if agl > 2000.0 and fmod(t, 2.0) < dt*.5:
 			var hit: Array = impact(r, v, mass)
@@ -208,7 +231,7 @@ func impact(r: Vector3, v: Vector3, mass: float) -> Array:
 			dt = minf(dt,maxf(.01,(h-ENTRY_ASL)/maxf(1,-q.dot(p.normalized()))))
 		elif entry_thrust > 0 and h < ENTRY_ASL and q.dot(p) < 0:
 			dt = .25
-			var burn := clampf((q.length()-ENTRY_SPEED)*mass/entry_thrust,0,1)
+			var burn := clampf((q.length()-ENTRY_SPEED)*mass/entry_thrust,0,minf(1.0,soft_accel*mass/entry_thrust))
 			a -= q.normalized()*burn*entry_thrust/mass
 			mass -= burn*entry_flow*dt
 		if rho > 0:
@@ -250,6 +273,7 @@ func step(f) -> void:
 			miss -= up*miss.dot(up)
 	var aim_dir := up
 	var power := 0.0
+	var push := minf(thrust, soft_accel*b.mass)
 	match mode:
 		"Climb":
 			var t := clampf((agl-LIFT)/(PITCH_END-LIFT), 0.0, 1.0)
@@ -281,7 +305,7 @@ func step(f) -> void:
 				if agl > 28000 and power > .01:
 					var trim := (miss/5000.0/maxf(power*4.0,1.0)).limit_length(.09)
 					aim_dir = (aim_dir+trim).normalized()
-			var a_max := thrust/b.mass-g
+			var a_max := push/b.mass-g
 			var stop := vr*vr/(2.0*maxf(a_max*.7, .4))
 			var canopy: bool = b.recovery.chute_state in ["Deploying", "Deployed"]
 			if vr < -1 and stop*1.15 >= agl-(4.0 if canopy else 15.0):
@@ -289,8 +313,8 @@ func step(f) -> void:
 			if b.on_ground:
 				_landed(range_left)
 		"Brake":
-			var a_max := thrust/b.mass-g
-			var vz_want := -maxf(TOUCH_SPEED, sqrt(2.0*maxf(a_max, .5)*.6*maxf(agl-1.5, 0.0)))
+			var a_max := push/b.mass-g
+			var vz_want := -maxf(TOUCH_SPEED, sqrt(2.0*maxf(a_max, .5)*.6*maxf(agl-cushion, 0.0)))
 			var vh := v-up*vr
 			var acc: Vector3 = up*(g+(vz_want-vr)*2.5)-vh*.6
 			var vert := maxf(acc.dot(up), 0.0)
@@ -302,6 +326,7 @@ func step(f) -> void:
 				_landed(range_left)
 				power = 0.0
 	_steer(b, aim_dir)
+	power = minf(power, push/thrust)
 	f.throttle_command = power
 	b.throttle = power
 	last_thrust = power > 0

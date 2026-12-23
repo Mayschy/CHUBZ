@@ -1,0 +1,559 @@
+"""Clothes and gear of the five station people (scripts/people/person.gd).
+
+    python3 tools/build_people.py [name ...]        (needs bpy, numpy; then import)
+They wear the Chubz rig, so only what is put on it is built here: assets/models/people/<id>.glb,
+painted in the vertices like the stations (tools/site_kit.py). Everything is modelled on the
+player's own proportions, feet on y = 0, face to +z; person.gd stretches the torso with the
+clothes on it. Nodes: Torso and Cloth (sways) follow the barrel, Head the dome's joint, Shoulder,
+Fore and Hand the arm. Those limb pieces are built around their joint, away from the figure.
+"""
+import math
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import numpy as np
+import site_kit as kit                                           # brings bpy, and mathutils with it
+from mathutils.bvhtree import BVHTree
+from site_kit import Site, lin, ROOT
+
+BODY = np.array([(.19, .33), (.23, .415), (.30, .478), (.40, .523), (.50, .543), (.60, .544), (.70, .533), (.80, .511), (.87, .492),
+                 (.90, .50), (.93, .553), (.985, .53), (1.06, .531), (1.18, .528), (1.30, .487), (1.41, .408), (1.50, .285), (1.55, .15), (1.567, 0)])
+NECK = (0, .975, 0)
+STEEL, SILVER, BRASS, INK, LEATHER = "#66727c", "#c4cbd0", "#c39548", "#20262d", "#5d4433"
+kit.FINISH.update({STEEL: (.4, .7), SILVER: (.36, .75), BRASS: (.34, .8), INK: (.7, 0), LEATHER: (.62, 0)})
+LIMBS = {"Shoulder_L": -24, "Fore_L": -18, "Hand_L": -12, "Shoulder_R": 24, "Fore_R": 18, "Hand_R": 12}
+
+
+def R(y):
+    return float(np.interp(y, BODY[:, 0], BODY[:, 1]))
+
+
+class Wear(Site):
+    """Site with cloth, and with the body under the clothes throwing its shade on them."""
+    def __init__(self, name):
+        super().__init__(name)
+        self.tree = None
+
+    def occlude(self, V, N, trees, reach=.55, rays=22):
+        if self.tree is None:
+            P, F = [], []
+            for g in self.groups.values():
+                for sets in g["sets"].values():
+                    for v, _, f, *_ in sets:
+                        F.extend((f+len(P)).tolist()); P.extend(v.tolist())
+            n = 32
+            for y, r in BODY:
+                P.extend([(math.sin(a)*r, y, math.cos(a)*r) for a in np.arange(n)*math.tau/n])
+            base = len(P)-n*len(BODY)
+            for j in range(len(BODY)-1):
+                for i in range(n):
+                    a, b = base+j*n+i, base+j*n+(i+1) % n
+                    F.extend([(a, b, b+n), (a, b+n, a+n)])
+            self.tree = BVHTree.FromPolygons(P, F, all_triangles=True)
+        return np.clip(super().occlude(V, N, self.tree, reach, rays)*1.12, 0, 1)
+
+    def lathe(self, at, profile, color, seg=28, *a, **k):
+        super().lathe(at, profile, color, seg if seg <= 12 else max(12, round(seg*.62)), *a, **k)
+
+    def ring(self, at, R, r, color, seg=36, n=8, **k):
+        super().ring(at, R, r, color, max(10, round(seg*.62)), max(5, n-2), **k)
+
+    def limb(self, name):
+        """Shapes that follow go on an arm joint, around their own origin."""
+        self.stack = [np.eye(4)]
+        self.push((LIMBS[name], 3, 0))                         # off the ground, which would shade it
+        self.part(name, (0, 0, 0))
+
+    def body(self, name="Torso"):
+        self.stack = [np.eye(4)]
+        self.part(name, NECK if name == "Head" else (0, 0, 0))
+
+    def sheet(self, f, nu, nv, color, thick=.014, ring=False, back=None, cuts=()):
+        """Cloth with two sides and an edge. f(u, v) -> points; u around, v down, both 0..1 (outside is du x dv).
+        color: hex or function (u, v) -> rgb rows. cuts: v where the colour changes, kept as sharp rows."""
+        nu, nv = max(4, round(nu*.72)), max(2, round(nv*.72))
+        cuts = [c+e for c in cuts for e in (-.002, .002)]
+        down = np.array(sorted([w for w in np.linspace(0, 1, nv+1) if all(abs(w-c) > .02 for c in cuts) or w in (0, 1)]+cuts))
+        nv = len(down)-1
+        u, v = np.meshgrid(np.linspace(0, 1, nu+1), down, indexing="ij")
+        P = f(u, v)
+        e = 1e-3
+        du = f(u+e, v)-f(u-e, v)
+        dv = f(u, v+e)-f(u, v-e)
+        N = np.cross(dv, du)
+        N /= np.maximum(np.linalg.norm(N, axis=2, keepdims=True), 1e-9)
+        C = np.tile(lin(color), (u.size, 1)) if isinstance(color, str) else color(u.ravel(), v.ravel())
+        idx = np.arange(u.size).reshape(u.shape)
+        q = [idx[:-1, :-1].ravel(), idx[1:, :-1].ravel(), idx[1:, 1:].ravel(), idx[:-1, 1:].ravel()]
+        F = np.concatenate([np.stack([q[0], q[1], q[2]], 1), np.stack([q[0], q[2], q[3]], 1)])
+        out, nrm = P.reshape(-1, 3), N.reshape(-1, 3)
+        self.add(out, nrm, F, C)
+        inner = out-nrm*thick
+        # The inside is seldom seen: a third of the grid, the edge row kept.
+        pick = [sorted({*range(0, k+1, 3), k}) for k in (nu, nv)]
+        low = np.ix_(*pick)
+        i2 = np.arange(len(pick[0])*len(pick[1])).reshape(len(pick[0]), -1)
+        q = [i2[:-1, :-1].ravel(), i2[1:, :-1].ravel(), i2[1:, 1:].ravel(), i2[:-1, 1:].ravel()]
+        take = idx[low].ravel()
+        self.add(inner[take], -nrm[take], np.concatenate([np.stack([q[0], q[1], q[2]], 1), np.stack([q[0], q[2], q[3]], 1)]),
+                 C[take]*.55 if back is None else np.tile(lin(back), (len(take), 1)))
+        rims = [idx[:, -1], idx[:, 0]]+([] if ring else [idx[0, :], idx[-1, :]])
+        for k, row in enumerate(rims):
+            a = np.concatenate([out[row], inner[row]])
+            side = (dv if k < 2 else du).reshape(-1, 3)[row]*(1 if k in (0, 3) else -1)
+            side /= np.maximum(np.linalg.norm(side, axis=1, keepdims=True), 1e-9)
+            n = len(row)
+            i = np.arange(n-1)
+            self.add(a, np.concatenate([side, side]), np.concatenate([np.stack([i, i+1, i+n+1], 1), np.stack([i, i+n+1, i+n], 1)]), np.concatenate([C[row], C[row]]))
+
+    def drape(self, prof, t0, t1, color, nu=48, nv=12, fold=(0, 0), wide=(1, 1), hem=None, thick=.014, back=None, seed=0, edge=None, hump=0., cuts=()):
+        """Cloth hanging around the barrel. prof: [(y, r)] from top to bottom, angles from the front in degrees.
+        fold: count, depth at the hem. hem(angle) lifts the lower edge. edge(v) moves the two front edges, degrees."""
+        P = np.array(prof, float)
+        s = np.linspace(0, 1, len(P))
+        g = np.random.default_rng(seed)
+        ph = g.uniform(0, 6.28, 3)
+
+        def f(u, v):
+            a0, a1 = (t0, t1) if edge is None else (t0+edge(v), t1-edge(v))
+            t = np.radians(a0+(a1-a0)*u)
+            y, r = np.interp(v, s, P[:, 0]), np.interp(v, s, P[:, 1])
+            if hem is not None: y = y+hem(np.degrees(t))*v**2
+            k = fold[0]
+            r = r+fold[1]*np.clip(v, 0, 1)**1.3*(np.sin(k*t+ph[0])+.45*np.sin(round(k*1.6)*t+ph[1])+.2*np.sin(round(k*.5)*t+ph[2]))
+            r = r+hump*np.exp(-((np.degrees(t)-180)/42)**2)*np.exp(-((y-.66)/.22)**2)
+            return np.stack([r*np.sin(t)*wide[0], y, r*np.cos(t)*wide[1]], -1)
+        self.sheet(f, nu, nv, color, thick, abs(t1-t0) >= 359.9, back, cuts)
+
+    def strap(self, pts, w, color, thick=.018, up=None):
+        """Flat belt through points; lies on the barrel, its width along `up` (default: around the way it runs)."""
+        P = np.array(pts, float)
+        q = np.linspace(0, len(P)-1, (len(P)-1)*2+1)
+        k = np.clip(q.astype(int), 0, len(P)-2)
+        t = (q-k)[:, None]
+        a, b, c, d = P[np.maximum(k-1, 0)], P[k], P[k+1], P[np.minimum(k+2, len(P)-1)]
+        L = .5*((2*b)+(c-a)*t+(2*a-5*b+4*c-d)*t**2+(3*b-a-3*c+d)*t**3)
+        T = np.gradient(L, axis=0)
+        T /= np.linalg.norm(T, axis=1, keepdims=True)
+        out = L*(1, 0, 1)
+        out = out/np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-9)
+        W = np.cross(out, T) if up is None else np.tile(np.array(up, float), (len(L), 1))
+        W /= np.maximum(np.linalg.norm(W, axis=1, keepdims=True), 1e-9)
+        O = np.cross(T, W)
+        O *= np.sign((O*out).sum(1, keepdims=True)+1e-9)
+        sq = [(-w/2, 0), (-w/2+.006, thick), (w/2-.006, thick), (w/2, 0)]
+        n = len(L)
+        for (x0, h0), (x1, h1) in zip(sq, sq[1:]):
+            V = np.concatenate([L+W*x0+O*h0, L+W*x1+O*h1])
+            m = O*(x1-x0)-W*(h1-h0)*1.0
+            m /= np.linalg.norm(m, axis=1, keepdims=True)
+            i = np.arange(n-1)
+            self.add(V, np.concatenate([m, m]), np.concatenate([np.stack([i, i+1, i+n+1], 1), np.stack([i, i+n+1, i+n], 1)]), color)
+
+    def around(self, y, t0, t1, w, color, lift=.03, r=None, thick=.018, n=10, dy=0):
+        a = np.radians(np.linspace(t0, t1, n))
+        self.strap([(math.sin(t)*((r or R(y))+lift), y+dy*math.sin(t), math.cos(t)*((r or R(y))+lift)) for t in a], w, color, thick, (0, 1, 0))
+
+    def stud(self, t, y, r, size, color, depth=.014, seg=12):
+        """Button or rivet on the round front: angle, height, distance from the axis."""
+        a = math.radians(t)
+        with self.push((math.sin(a)*r, y, math.cos(a)*r), yaw=t):
+            self.lathe((0, 0, 0), [(size, 0), (size, depth*.6), (size*.7, depth), (0, depth)], color, seg, pitch=90)
+
+    def tufts(self, spots, length, width, colors, seed=1, droop=.7):
+        """Fur: bent wedges. spots: (point, outward normal, down direction, scale)."""
+        g = np.random.default_rng(seed)
+        V, N, F, C = [], [], [], []
+        cols = [lin(c) for c in colors]
+        for p, n, d, k in spots:
+            p, n, d = (np.array(x, float) for x in (p, n, d))
+            d = d+n*g.uniform(.15, .5)*(1-droop)*2+np.cross(n, d)*g.uniform(-.38, .38)
+            d /= np.linalg.norm(d)
+            w = np.cross(n, d); w /= np.linalg.norm(w)
+            o = np.cross(d, w); o *= np.sign(o@n)
+            L, W = length*k*g.uniform(.7, 1.3), width*k*g.uniform(.75, 1.25)
+            c = cols[g.integers(len(cols))]*g.uniform(.94, 1.06)
+            i = len(V)
+            V.extend([p-w*W/2-o*.012, p+o*W*.30, p+w*W/2-o*.012, p+d*L+o*W*.10])
+            N.extend([n-w*.5, n, n+w*.5, n+d*.3])
+            F.extend([[i, i+1, i+3], [i+1, i+2, i+3]])
+            C.extend([c*.82, c*.90, c*.82, c*1.12+.006])
+        N = np.array(N); N /= np.linalg.norm(N, axis=1, keepdims=True)
+        self.add(V, N, F, np.clip(np.array(C), 0, 1))
+
+    def finish(self):
+        print({k: sum(len(x[2]) for v in g['sets'].values() for x in v) for k, g in self.groups.items()})
+        self.save()
+        here, there = ROOT/"assets/models/sites"/(self.name+".glb"), ROOT/"assets/models/people"/(self.name[7:]+".glb")
+        there.parent.mkdir(exist_ok=True)
+        here.replace(there)
+        (ROOT/"data/sites"/(self.name+".json")).unlink()
+
+
+def mix(a, b, m):
+    m = np.clip(m, 0, 1)[:, None]
+    return lin(a)*(1-m)+lin(b)*m
+
+
+def sleeve(s, side, color, cuff=None, top=.175, low=.168, fat=0):
+    """Two halves, over the shoulder ball and over the cuff; the telescope slides between them."""
+    s.limb("Shoulder_"+side)
+    s.lathe((0, 0, 0), [(low-.012, -.20), (low, -.205), (low+.004, -.19), (top, -.06), (top-.008, .04), (.135, .112), (.07, .152), (0, .162)], color, 28, sharp=60)
+    s.lathe((0, 0, 0), [(low-.03, -.15), (low-.012, -.20)], INK, 24)
+    s.limb("Fore_"+side)
+    s.lathe((0, 0, 0), [(.128+fat, -.012), (.146+fat, -.016), (.152+fat, 0), (.158+fat*.6, .12), (.150, .236), (.138, .244), (.12, .236)], color, 28, sharp=60)
+    if cuff: s.lathe((0, 0, 0), [(.146+fat, -.03), (.170+fat, -.032), (.176+fat, -.02), (.176+fat, .05), (.168+fat, .06), (.150+fat, .058)], cuff, 28, sharp=50)
+
+
+# ---------------------------------------------------------------- the five
+
+
+def crumb():
+    """Kettle Flats: an apron, a cloth cap and a ladle."""
+    s = Wear("person_kettle")
+    LINEN, STRIPE, BRICK = "#e4d8bf", "#7c3b2c", "#a65238"
+    s.body("Cloth")
+    def cloth(u, v):
+        return mix(LINEN, STRIPE, ((np.abs(v-.90) < .017) | (np.abs(v-.945) < .008)).astype(float))
+    s.drape([(.70, .600), (.60, .622), (.48, .630), (.34, .632), (.20, .655), (.085, .70)], -98, 98, cloth, 64, 12, (9, .016), seed=3, cuts=(.883, .917, .937, .953))
+    s.drape([(.895, .575), (.84, .575), (.76, .600), (.69, .612)], -31, 31, LINEN, 20, 6)
+    # Big pocket, one cloth in it.
+    s.drape([(.53, .652), (.50, .656), (.36, .656), (.33, .646)], -30, 30, "#d6c8ab", 20, 4, thick=.022)
+    s.around(.525, -30, 30, .024, STRIPE, 0, .660, .006)
+    with s.push((.20, .50, .632), yaw=18):
+        s.box((0, .05, 0), (.13, .16, .035), "#4c7a78", .014, roll=-5); s.box((.02, -.06, .022), (.11, .22, .022), "#4c7a78", .01, roll=3)
+        for y in (-.13, -.10): s.box((.022, y, .024), (.112, .010, .024), LINEN, .003, roll=3)
+    s.body("Torso")
+    s.strap([(math.sin(t)*k, .695, math.cos(t)*k) for t in np.radians(np.linspace(-180, 180, 25)) for k in [.556+.062*np.clip(.6+math.cos(t), 0, 1)]], .062, STRIPE, .014, (0, 1, 0))
+    for q in (-1, 1):                                              # neck band, bow at the back
+        s.strap([(q*.27, .87, .505), (q*.36, .955, .455), (q*.50, 1.0, .28), (q*.585, .99, .0), (q*.44, .99, -.40), (q*.02, .98, -.60)], .05, STRIPE, .014)
+        a = np.linspace(0, math.pi, 12)
+        s.strap([(q*(.02+.20*math.sin(t)), .695+.075*math.cos(t)*1.0-.02*math.sin(t), -.585-.06*math.sin(t)) for t in a], .055, STRIPE, .012, (0, 0, 1))
+        s.strap([(q*.02, .69, -.60), (q*.09, .56, -.635), (q*.12, .40, -.60), (q*.17, .30, -.585)], .055, STRIPE, .012)
+    s.ball((0, .695, -.60), .045, STRIPE, (1, 1, .8), 12, rows=8)
+    for x, m in ((-.10, WOOD), (-.055, SILVER)):                    # spoon and whisk in the belt
+        s.tube([(x-.30, .50, .575), (x-.31, .84, .60)], .012, m, 7)
+    s.ball((-.412, .89, .60), .045, WOOD, (.9, 1.3, .45), 14, rows=8)
+    for k in range(4):
+        with s.push((-.366, .83, .60), yaw=k*45):
+            s.tube([(.0, 0, 0), (.035, .05, 0), (.032, .10, 0), (0, .125, 0), (-.032, .10, 0), (-.035, .05, 0), (0, 0, 0)], .004, SILVER, 5)
+    s.around(.700, -44, -24, .05, LEATHER, .0, .632, .02, 5)
+    # Neckerchief.
+    s.drape([(1.005, .56), (.975, .615), (.925, .615), (.90, .56)], 0, 360, "#4c7a78", 48, 5, (17, .006), thick=.012)
+    s.sheet(lambda u, v: np.stack([(u-.5)*.26*(1-v)+.015*v, .955-.17*v, .612+.02*np.sin(3*v)+.0*u], -1)*1.0, 8, 6, "#4c7a78", .012)
+    s.ball((0, .95, .625), .034, "#3d6664", seg=12, rows=8)
+    s.body("Head")
+    with s.push((0, .975+.385, -.02), pitch=-9, roll=5):          # soft cap, thrown to one side
+        s.drape([(.115, .462), (.10, .478), (.0, .500), (-.012, .488)], 0, 360, LINEN, 48, 4, thick=.02)
+        s.lathe((0, 0, 0), [(.507, .024), (.511, .03), (.506, .052), (.500, .056)], STRIPE, 48)
+        g = np.random.default_rng(4)
+        ph = g.uniform(0, 6.28, 4)
+        def puff(u, v):
+            t = -u*2*math.pi
+            prof_r = np.interp(v, [0, .12, .3, .5, .72, 1], [.470, .545, .600, .570, .40, .0])
+            prof_y = np.interp(v, [0, .12, .3, .5, .72, 1], [.095, .120, .195, .275, .325, .315])
+            w = np.sin(v*math.pi)
+            prof_r = prof_r+w*(.018*np.sin(11*t+ph[0])+.012*np.sin(7*t+ph[1]))
+            prof_y = prof_y+w*.016*np.sin(5*t+ph[2])+.065*np.sin(t)*w
+            return np.stack([prof_r*np.sin(t)+.07*v, prof_y, prof_r*np.cos(t)-.05*v], -1)
+        s.sheet(puff, 56, 14, LINEN, .01, True)
+    for side in "LR":
+        s.limb("Fore_"+side)                                      # rolled sleeves
+        s.lathe((0, 0, 0), [(.146, .085), (.168, .09), (.176, .11), (.170, .135), (.178, .155), (.172, .185), (.150, .19)], LINEN, 28, sharp=70)
+    s.limb("Hand_R")                                              # ladle
+    s.tube([(0, -.36, 0), (0, .34, 0), (0, .40, -.02), (0, .43, -.07), (0, .405, -.115)], .017, STEEL, 9)
+    s.tube([(0, -.16, 0), (0, .12, 0)], .027, WOOD, 10)
+    with s.push((0, -.42, .055), pitch=12):
+        s.lathe((0, 0, 0), [(0, -.075), (.06, -.066), (.105, -.03), (.122, .02), (.126, .045), (.114, .045), (.108, .02), (.09, -.02), (.05, -.05), (0, -.058)], STEEL, 24, sharp=60)
+        s.lathe((0, .012, 0), [(.108, 0), (0, .002)], "#7a4a2a", 20)
+    s.finish()
+
+
+def haggle():
+    """Dune Sea: layers of sand cloth, a hood, a satchel and a pair of scales."""
+    s = Wear("person_dune")
+    SANDY, RUST, DUSK, PALE = "#c9a870", "#8c4a30", "#3e4a60", "#e2cfa4"
+    s.body("Cloth")
+    hem = lambda a: .035*np.sin(np.radians(a*2+30))
+    def long(u, v): return mix(RUST, PALE, ((np.abs(v-.93) < .012) | (np.abs(v-.965) < .006)).astype(float))
+    s.drape([(.90, .525), (.70, .580), (.45, .590), (.22, .655), (.03, .735)], 26, 334, long, 88, 16, (13, .022), hem=hem, back=DUSK, seed=1, hump=.03, cuts=(.918, .942, .959, .971), edge=lambda v: 9*v)
+    def mid(u, v): return mix(SANDY, RUST, (np.abs(v-.90) < .025).astype(float))
+    s.drape([(.90, .56), (.74, .622), (.52, .640), (.30, .70)], 60, 300, mid, 72, 11, (11, .02), hem=lambda a: .10*np.cos(np.radians(a)), seed=2, cuts=(.875, .925))
+    s.drape([(.99, .575), (.93, .665), (.84, .735), (.72, .775), (.585, .80)], 0, 360, mid, 84, 11, (12, .017), (1.0, .86),
+            hem=lambda a: -.17*np.exp(-(np.minimum(a % 360, 360-a % 360)/34)**2)-.10*np.exp(-((a % 360-180)/45)**2), seed=5, cuts=(.875, .925))
+    s.drape([(.62, .575), (.42, .598), (.16, .64)], -15, 15, lambda u, v: mix(DUSK, PALE, ((np.abs(u-.5) > .43) | (v > .95)).astype(float)), 10, 10, (5, .006))
+    s.body("Torso")
+    # Scarf: three turns that do not quite agree.
+    for k, (y, r, c, roll) in enumerate(((1.035, .605, PALE, 4), (.985, .645, SANDY, -5), (.94, .655, RUST, 3))):
+        with s.push((0, y, 0), roll=roll, pitch=3): s.ring((0, 0, 0), r-.055, .062, c, 40, 9)
+    s.sheet(lambda u, v: np.stack([-.33+(u-.5)*.17+.05*v, .98-.40*v, .585+.075*np.sin(v*2.2)+.012*np.sin(u*9)], -1), 9, 9, lambda u, v: mix(PALE, RUST, (np.abs(v-.88) < .04).astype(float)), .012)
+    # Satchel on a long strap, left hip; a coin purse in front.
+    s.strap([(.40, .985, .44), (.18, .86, .665), (-.12, .66, .645), (-.42, .47, .50), (-.62, .40, .22)], .06, LEATHER, .016)
+    s.strap([(.40, .985, .44), (.42, 1.02, .0), (.12, .90, -.60), (-.30, .62, -.62), (-.62, .40, -.12)], .06, LEATHER, .016)
+    with s.push((-.735, .28, .04), yaw=-90, roll=0, pitch=-6):
+        s.box((0, 0, 0), (.38, .27, .13), LEATHER, .04); s.box((0, .06, .062), (.395, .19, .035), "#74563f", .016)
+        for x in (-.11, .11): s.box((x, -.02, .086), (.035, .15, .012), INK, .004); s.box((x, -.075, .094), (.05, .035, .014), BRASS, .005)
+        s.tube([(-.10, .16, -.02), (.13, .185, -.02)], .034, PALE, 10); s.tube([(-.05, .165, .035), (.16, .16, .035)], .026, SANDY, 10)
+    s.ball((.30, .40, .60), .062, "#74563f", (1, 1.1, .8), 14, rows=9); s.tube([(.30, .46, .60), (.29, .50, .60)], [.024, .04], "#74563f", 9)
+    s.body("Head")
+    def hood(u, v):                                              # u across the arch, v from the rim to the tail
+        p = np.radians(142-284*u)
+        a = np.radians(112-112*np.clip(v, 0, 1.01))
+        r = .655+.035*np.exp(-(v/.06)**2)
+        low = np.clip((np.abs(p)-1.75)/.7, 0, 1)                    # the sides fall inwards onto the scarf
+        x = r*np.sin(a)*np.sin(p)*(1-.07*low)
+        y = 1.10+(r-.07)*np.sin(a)*np.cos(p)
+        z = -r*np.cos(a)*.93+.04
+        w = np.clip((v-.42)/.58, 0, 1)**2
+        z = z-.40*w-.05*np.sin(p*3)*np.sin(a)*v
+        y = y-.26*w+.03*np.sin(a)*np.cos(p*2)*v
+        fold = .013*np.sin(p*9+v*5)*np.sin(np.pi*np.clip(v, 0, 1))
+        return np.stack([x*(1+fold), y*(1+fold*.6), z], -1)
+    s.sheet(hood, 52, 20, lambda u, v: mix(SANDY, RUST, (np.abs(v-.035) < .025).astype(float)), .022, False, DUSK, (.01, .06))
+    for side in "LR": sleeve(s, side, DUSK, RUST, .16, .158)
+    for side, k in (("L", 3), ("R", 2)):
+        s.limb("Fore_"+side)
+        for i in range(k): s.ring((0, -.05-.024*i, 0), .118-.004*i, .011, BRASS, 24, 7)
+    s.limb("Hand_R")                                              # pocket scales
+    s.ring((0, -.02, 0), .034, .008, BRASS, 16, 6, pitch=90); s.tube([(0, -.05, 0), (0, -.17, 0)], .009, BRASS, 7)
+    s.tube([(-.21, -.150, 0), (-.10, -.172, 0), (0, -.166, 0), (.10, -.188, 0), (.21, -.205, 0)], .012, BRASS, 7); s.ball((0, -.166, 0), .026, BRASS, seg=12, rows=7)
+    s.prism((0, -.115, 0), [(-.012, 0), (.012, 0), (0, .08)], .008, RUST)
+    for x, y, c in ((-.21, -.150, None), (.21, -.205, 1)):
+        for k in range(3):
+            a = k*2.094+.5; s.tube([(x, y, 0), (x+.10*math.sin(a), y-.20, .10*math.cos(a))], .0035, BRASS, 4)
+        s.lathe((x, y-.225, 0), [(0, 0), (.07, .006), (.108, .026), (.104, .032), (.065, .014), (0, .008)], BRASS, 24, sharp=60)
+        if c: s.box((x, y-.185, 0), (.075, .05, .055), "#7a8c94", .012, yaw=24); s.ball((x+.045, y-.20, .035), .018, "#c4602f", seg=9, rows=6)
+        else: [s.cyl((x-.02+.03*k, y-.218+.012*k, .01*k), .033, .012, "#d8b25a", seg=14, b=.002) for k in range(3)]
+    s.finish()
+
+
+def lens():
+    """Ash Ridge: a head made of lenses, a long coat, charts of one moon."""
+    s = Wear("person_ridge")
+    COAT, WINE, SLATE = "#252f41", "#6b3a46", "#3a475c"
+    s.body("Cloth")
+    def edge(u, v): return mix(COAT, SLATE, ((v > .955) | (u < .014) | (u > .986)).astype(float))
+    s.drape([(.93, .585), (.84, .560), (.70, .578), (.56, .582), (.44, .590), (.28, .640), (.07, .735)], 27, 333, edge, 84, 18, (10, .018), back=WINE, seed=4, hump=.055, edge=lambda v: -3+13*np.clip(v-.45, 0, 1), thick=.02)
+    s.body("Torso")
+    for q in (-1, 1):                                              # lapels, buttons, pockets
+        def lapel(u, v, q=q):
+            t = np.radians(q*(27-1.5+u*(9+17*np.sin(np.pi*np.clip(v*1.05, 0, 1)**.8))))
+            y = .945-.36*v
+            r = np.interp(y, BODY[:, 0], BODY[:, 1])+.055+.012*u
+            return np.stack([r*np.sin(t), y, r*np.cos(t)], -1)
+        s.sheet(lapel if q > 0 else lambda u, v: lapel(1-u, v), 8, 12, SLATE, .012)
+        for y in (.56, .45, .34): s.stud(q*36, y, R(y)+.055+.02*(y < .4), .024, BRASS, .016)
+        s.drape([(.40, .632), (.385, .640), (.335, .652), (.32, .650)], q*78-17, q*78+17, SLATE, 10, 3, thick=.02)
+    s.strap([(math.sin(t)*k, .585, math.cos(t)*k) for t in np.radians(np.linspace(118, 242, 11)) for k in [R(.585)+.045+.05*math.exp(-((math.degrees(t)-180)/42)**2)]], .07, SLATE, .014, (0, 1, 0)); [s.stud(t, .585, R(.585)+.065, .024, BRASS) for t in (124, 236)]
+    s.drape([(1.125, .635), (1.06, .625), (.98, .600), (.925, .572)], 38, 322, COAT, 56, 6, back=WINE, thick=.028, edge=lambda v: -14*v)
+    s.strap([(.10, .335, .575), (.20, .30, .60), (.31, .36, .575)], .012, BRASS, .008, (0, 1, 0))
+    # Chart tube across the back, with a spare rolled sheet.
+    s.strap([(.42, .98, .42), (.16, .85, .60), (-.16, .73, .60), (-.42, .60, .43), (-.56, .52, .12), (-.40, .50, -.45)], .055, LEATHER, .014)
+    with s.push((.0, .78, -.745), roll=38):
+        s.cyl((0, -.62, 0), .098, 1.24, "#7b5a3c", seg=24, b=.01)
+        for y in (-.64, .56): s.cyl((0, y, 0), .108, .09, BRASS, seg=24, b=.012)
+        for y in (-.30, .26): s.cyl((0, y, 0), .104, .06, LEATHER, seg=24, b=.008)
+        s.cyl((0, .64, 0), .072, .10, "#e6dcc0", seg=20, b=.004); s.cyl((0, .735, 0), .045, .012, INK, seg=16, b=.002)
+        s.cyl((.165, -.40, .0), .042, .92, "#e6dcc0", seg=16, b=.004); s.cyl((.165, -.02, 0), .047, .05, WINE, seg=16, b=.004)
+        s.box((.08, -.27, .045), (.26, .055, .05), LEATHER, .012); s.box((.08, .29, .045), (.26, .055, .05), LEATHER, .012)
+    s.body("Head")
+    c = 1.235
+    with s.push((0, c, 0), pitch=90):                              # local +y looks out of the face
+        s.lathe((0, 0, 0), [(0, -.60), (.10, -.60), (.13, -.585), (.13, -.55), (.20, -.54), (.34, -.50), (.45, -.40), (.497, -.27), (.50, -.10), (.485, -.09)], COAT, 48, sharp=35)
+        s.lathe((0, 0, 0), [(.40, -.10), (.485, -.09)], INK, 48)
+        def hoop(y0, y1, r, w, col=BRASS):
+            b = .012
+            s.lathe((0, 0, 0), [(r-w, y0+b), (r-w+b, y0), (r-b, y0), (r, y0+b), (r, y1-b), (r-b, y1), (r-w+b, y1), (r-w, y1-b), (r-w, y0+b)], col, 56, sharp=50)
+        hoop(-.13, -.05, .525, .06); hoop(.235, .345, .545, .10); hoop(.375, .455, .475, .085); hoop(.485, .575, .40, .055)
+        s.lathe((0, 0, 0), [(.46, .34), (.46, .38)], INK, 48); s.lathe((0, 0, 0), [(.388, .45), (.388, .49)], INK, 48)
+        for k in range(6):                                         # ribs of the glass drum
+            with s.push(yaw=k*60+30): s.box((0, .09, .492), (.032, .30, .022), BRASS, .006)
+        for k in range(16):
+            a = k*math.tau/16+.2; s.lathe((math.sin(a)*.545, .29, math.cos(a)*.545), [(.012, -.02), (.012, .02), (0, .02)], INK, 8)
+        s.lathe((0, 0, 0), [(.478, -.07), (.478, .25)], "#ffffff", 56, glow="Lens")
+        s.lathe((0, 0, 0), [(.352*math.cos(a), .515+.075*math.sin(a)) for a in np.radians(np.linspace(0, 90, 9))], "#ffffff", 48, glow="Lens", sharp=60)
+        s.cyl((0, -.66, 0), .085, .07, BRASS, seg=24, b=.01)
+    s.box((.0, c+.565, .29), (.10, .06, .09), BRASS, .015)           # spare lenses on a hinge, folded up
+    for x, y, z, r, p, col in ((.0, c+.78, .235, .185, 68, "Lens"), (.0, c+.745, .345, .135, 80, "Amber")):
+        s.tube([(x, c+.57, .29), (x, y-r+.0, z)], .015, STEEL, 7)
+        s.ring((x, y, z), r, .019, BRASS, 32, 8, pitch=p)
+        with s.push((x, y, z), pitch=p): s.lathe((0, 0, 0), [(r-.005, -.004), (r*.7, .010), (0, .018)], "#ffffff", 28, glow="Lens" if col == "Lens" else "LensAmber", sharp=70)
+    for side in "LR": sleeve(s, side, COAT, SLATE, .172, .166, .004)
+    for side in "LR":
+        s.limb("Fore_"+side); s.lathe((0, .012, .178), [(.016, 0), (.016, .008), (0, .012)], BRASS, 10, pitch=90)
+    s.finish()
+
+
+def nobody():
+    """Polar Cap: fur up to the dome and a lantern. Officially an empty coat."""
+    s = Wear("person_polar")
+    FUR, HIDE = ["#85776a", "#8c7e70", "#7c6f62", "#94877a"], "#4f3f33"
+    RUFF = ["#cfc6b4", "#e4ddcf", "#b3a896"]
+    prof = [(.93, .60), (.84, .625), (.70, .665), (.52, .700), (.34, .735), (.18, .770), (.105, .765)]
+    s.body("Cloth")
+    s.drape(prof, 0, 360, "#5d4f42", 56, 12, (7, .008), thick=.03, back=HIDE)
+    P = np.array(prof)
+    g = np.random.default_rng(8)
+    spots = []
+    rows = 15
+    for j in range(rows):
+        f = .01+.93*j/(rows-1)
+        y, r = np.interp(f, np.linspace(0, 1, len(P)), P[:, 0]), np.interp(f, np.linspace(0, 1, len(P)), P[:, 1])
+        n = int(62+j)
+        for i in range(n):
+            t = (i+(j % 2)*.5+g.uniform(-.4, .4))*math.tau/n
+            q = math.degrees(t) % 360
+            if min(q, 360-q) < 6.5 and y > .2: continue              # the front closing stays clean
+            o = np.array((math.sin(t), .12, math.cos(t)))
+            spots.append(((math.sin(t)*r, y+g.uniform(-.02, .02), math.cos(t)*r), o, (o[0]*.12, -1, o[2]*.12), 1))
+    s.tufts(spots, .17, .075, FUR, 2, .88)
+    s.body("Torso")
+    a = [(0, .90, .655), (0, .70, .700), (0, .50, .735), (0, .30, .765), (0, .13, .785)]
+    s.strap(a, .13, HIDE, .02, (1, 0, 0))
+    for y, z in ((.80, .695), (.62, .737), (.44, .764), (.27, .79)):   # toggles
+        s.tube([(-.085, y, z-.012), (.085, y+.006, z-.012)], .009, "#c9b78f", 6); s.tube([(-.05, y, z+.012), (.05, y, z+.012)], [.017, .017], WOOD, 9)
+    s.around(.58, -180, 180, .075, HIDE, .165, .545, .02, 30); s.box((.13, .58, .745), (.085, .095, .03), STEEL, .01, yaw=10)
+    with s.push((-.27, .77, .668), yaw=-22, pitch=-8):                # name tag, filled in by the owner
+        s.box((0, 0, 0), (.225, .135, .018), "#ece8db", .006); s.box((0, .046, .003), (.225, .042, .018), "#9c4536", .005)
+        s.text("STAFF", (0, .046, .015), .024, "#ece8db", depth=.006); s.text("nobody", (0, -.018, .012), .042, INK, depth=.006, roll=4)
+    s.tube([(-.36, .62, .60), (-.40, .52, .615), (-.33, .47, .655)], .012, "#b8553c", 6)
+    with s.push((.30, .47, .70), yaw=24): s.box((0, 0, 0), (.20, .17, .05), HIDE, .02); s.box((0, .06, .02), (.215, .08, .035), "#5d4a3c", .012); s.tube([(-.05, .10, 0), (-.045, .17, .01)], .016, "#3c6fa8", 8)
+    s.body("Head")
+    s.lathe((0, 0, 0), [(.55, .88), (.64, .87), (.69, .91), (.69, .96), (.65, 1.0), (.565, 1.01)], "#8f8474", 48, sharp=70)
+    # Hood: hide outside, a ruff around the face.
+    def hood(u, v):
+        p = np.radians(128-256*u)
+        a = np.radians(103-103*np.clip(v, 0, 1.01))
+        r = .645
+        x, y, z = r*np.sin(a)*np.sin(p), 1.12+(r-.09)*np.sin(a)*np.cos(p), -r*np.cos(a)*.96-.02
+        return np.stack([x, y, z], -1)
+    s.sheet(hood, 44, 16, HIDE, .03, False, "#8f8474")
+    spots = []
+    mid = np.array((0, 1.12, 0))
+    for j in range(11):
+        v = .06+.86*j/10
+        n = max(6, int(58*math.sin(math.radians(103-103*v))))
+        for i in range(n):
+            u = np.array((i+.5+g.uniform(-.4, .4))/n)
+            p0, p1 = hood(u, np.array(v)), hood(u, np.array(v+.02))
+            o = p0-mid; o = o/np.linalg.norm(o)
+            d = p1-p0+np.array((0, -.004, 0)); d /= np.linalg.norm(d)
+            spots.append((p0, o, d, 1))
+    s.tufts(spots, .17, .08, FUR, 5, .9)
+    spots = []
+    for j, (v, out) in enumerate(((.0, 1.0), (.0, .55), (.02, .2), (.04, -.2), (.07, -.6))):
+        for i in range(66):                                       # the ruff stands around the opening
+            u = np.array((i+.5*(j % 2)+g.uniform(-.3, .3)+.25)/66)
+            p0 = hood(u, np.array(v))
+            o = p0-mid; o[2] = 0; o /= np.linalg.norm(o)
+            d = o*(1.0-.25*abs(out))+np.array((0, 0, out*.9)); d /= np.linalg.norm(d)
+            spots.append((p0-o*.02, np.array((0, 0, 1.))*(1 if out >= 0 else -1)+o*.3, d, 1.1))
+    for i in range(170):                                          # and all the way round the collar
+        t = i*math.tau/170
+        spots.append(((math.sin(t)*.675, .93+.05*(i % 2), math.cos(t)*.675), (math.sin(t), .3, math.cos(t)), (math.sin(t)*.75, -.8, math.cos(t)*.75), 1.))
+    s.tufts(spots, .165, .065, RUFF, 6, .85)
+    for side in "LR":
+        sleeve(s, side, HIDE, None, .185, .185, .02)
+        s.limb("Shoulder_"+side)
+        spots = []
+        for j in range(6):
+            y = .13-.055*j
+            r = np.interp(y, [-.2, -.06, .04, .112, .152], [.186, .186, .178, .135, .07])
+            for i in range(14+min(j, 3)*4):
+                t = (i+.5*(j % 2))*math.tau/(14+min(j, 3)*4)
+                spots.append(((math.sin(t)*r, y, math.cos(t)*r), (math.sin(t), .3, math.cos(t)), (math.sin(t)*.15, -1, math.cos(t)*.15), .8))
+        s.tufts(spots, .18, .085, FUR, 7, .88)
+        s.limb("Fore_"+side)
+        spots = [((math.sin(t)*.165, .055-.06*j, math.cos(t)*.165), (math.sin(t), 0, math.cos(t)), (math.sin(t)*.35, -1, math.cos(t)*.35), .62) for j in range(2) for t in (np.arange(26)+.5*j)*math.tau/26]
+        s.tufts(spots, .16, .075, RUFF, 9, .8)
+    s.limb("Hand_R")                                              # storm lantern
+    a = np.linspace(-.1, math.pi+.1, 11)
+    s.tube([(math.cos(t)*.105, -.14+math.sin(t)*.14, 0) for t in a], .008, STEEL, 6)
+    s.lathe((0, -.175, 0), [(.02, .05), (.045, .05), (.06, .02), (.10, 0), (.105, -.02), (.085, -.03)], "#9c4536", 24, sharp=40)
+    s.lathe((0, -.205, 0), [(.082, 0), (.098, -.06), (.098, -.13), (.080, -.18)], "#ffffff", 24, glow="Lens")
+    s.lathe((0, -.33, 0), [(.022, -.04), (.036, .01), (.024, .06), (0, .095)], "#ffb45a", 14, glow="Flame", sharp=70)
+    s.lathe((0, -.385, 0), [(.085, 0), (.108, -.01), (.115, -.05), (.115, -.085), (.095, -.10), (0, -.10)], "#9c4536", 24, sharp=40)
+    for k in range(4):
+        t = k*math.pi/2+.78; s.tube([(math.sin(t)*.096, -.19, math.cos(t)*.096), (math.sin(t)*.112, -.28, math.cos(t)*.112), (math.sin(t)*.100, -.40, math.cos(t)*.100)], .006, STEEL, 5)
+    s.finish()
+
+
+def rivet():
+    """Caldera: foundry silver, wide shoulders, a wrench for something enormous."""
+    s = Wear("person_volcano")
+    FOIL, SEAM, ORANGE = "#b9c0c4", "#7f898f", "#d9682c"
+    kit.FINISH[FOIL] = (.40, .62); kit.FINISH[SEAM] = (.45, .55)
+    def foil(u, v):
+        g = .90+.10*np.sin(u*41+np.sin(v*17)*2.2)*np.sin(v*29+u*13)
+        return lin(FOIL)[None, :]*g[:, None]
+    def crinkle(prof, t0, t1, nu, nv, seed, **k): s.drape(prof, t0, t1, foil, nu, nv, (15, .006), seed=seed, back="#4a3a30", thick=.024, **k)
+    s.body("Cloth")
+    crinkle([(.80, .60), (.66, .628), (.48, .640), (.30, .660), (.10, .735)], -58, 58, 40, 14, 1)
+    crinkle([(.86, .56), (.66, .60), (.44, .615), (.28, .655), (.16, .70)], 112, 248, 44, 12, 2, hump=.06)
+    s.body("Torso")
+    crinkle([(.895, .575), (.84, .590), (.79, .612)], -38, 38, 24, 4, 3)
+    for q in (-1, 1):
+        s.around(.62, q*52, q*120, .07, LEATHER, .05, None, .02, 8); s.box((q*.545, .62, .285), (.05, .10, .06), BRASS, .012, yaw=q*62)
+        s.strap([(q*.33, .87, .50), (q*.42, .975, .44), (q*.46, 1.0, .0), (q*.33, .93, -.50)], .10, LEATHER, .022)
+        s.stud(q*34, .855, .605, .03, BRASS, .022)
+        for y in (.74, .60, .46, .32, .19): s.stud(q*53, y, np.interp(y, [.10, .30, .48, .66, .80], [.735, .66, .64, .628, .60])+.004, .017, STEEL, .013, 10)
+    s.around(.60, -50, 50, .095, LEATHER, .095, .545, .022, 14); s.box((0, .60, .672), (.15, .125, .03), BRASS, .014); s.box((0, .60, .686), (.085, .062, .02), INK, .008)
+    with s.push((.0, .33, .672), pitch=-6):                         # scorched patch, big print
+        s.text("BIGGER", (0, .06, .0), .075, ORANGE, depth=.022); s.box((.16, -.10, .01), (.16, .13, .012), SEAM, .004, roll=8)
+        for x, y in ((.10, -.05), (.22, -.04), (.10, -.15), (.22, -.14)): s.ball((x, y, .016), .009, STEEL, seg=8, rows=5)
+    for t, L, c in ((62, .23, ORANGE), (74, .20, STEEL), (86, .25, "#2f6f6a")):  # chisels and a torch at the belt
+        a = math.radians(t)
+        s.tube([(math.sin(a)*.655, .64, math.cos(a)*.655), (math.sin(a)*.685, .64-L, math.cos(a)*.685)], [.022, .017], c, 9)
+    s.body("Head")
+    # Cowl: a skirt over the shoulders, a stiff drum with a window, a lid.
+    crinkle([(1.09, .625), (1.0, .650), (.94, .70), (.885, .73)], 0, 360, 72, 6, 4, wide=(1, .97))
+    crinkle([(1.52, .575), (1.40, .605), (1.20, .620), (1.07, .632)], 47, 313, 60, 8, 5)
+    s.lathe((0, 0, 0), [(.590, 1.485), (.612, 1.49), (.612, 1.545), (.590, 1.56), (.575, 1.575), (.52, 1.655), (.40, 1.715), (.20, 1.745), (0, 1.75)], FOIL, 56, sharp=40)
+    s.lathe((0, 0, 0), [(.616, 1.497), (.622, 1.503), (.622, 1.53), (.616, 1.536)], SEAM, 56)
+    s.box((0, 1.735, 0), (.09, .06, .84), SEAM, .02)
+    for q in (-1, 1):
+        a = math.radians(q*47)
+        s.tube([(math.sin(a)*.622, 1.50, math.cos(a)*.622), (math.sin(a)*.632, 1.25, math.cos(a)*.632), (math.sin(a)*.645, 1.06, math.cos(a)*.645)], .026, SEAM, 9)
+        for y in (1.13, 1.26, 1.39): s.stud(q*55, y, .628, .018, STEEL, .014, 10)
+        s.lathe((q*.61, 1.50, .12), [(.075, -.03), (.075, .035), (.055, .05), (0, .05)], ORANGE, 20, roll=-q*90)
+    s.tube([(math.sin(a)*.645, 1.055, math.cos(a)*.645) for a in np.radians(np.linspace(-47, 47, 13))], .028, SEAM, 9)
+    # Gold visor, thrown up over the brow.
+    def visor(u, v):
+        t = np.radians(-50+100*u)
+        r = .665
+        y, z = (.5-v)*.36, r*np.cos(t)-.12
+        k = math.radians(-58)
+        return np.stack([r*np.sin(t), 1.60+y*math.cos(k)-z*math.sin(k)*.62, .16+y*math.sin(k)+z*math.cos(k)*.95], -1)
+    s.sheet(visor, 26, 6, "#c98a2c", .018, False, "#8a5a1c")
+    for row in (0, 1): s.tube([tuple(visor(np.array(u), np.array(float(row)))) for u in np.linspace(0, 1, 14)], .018, SEAM, 7)
+    for u in (0, 1): s.tube([tuple(visor(np.array(float(u)), np.array(v))) for v in np.linspace(0, 1, 4)], .018, SEAM, 7)
+    for side in "LR":
+        q = -1 if side == "L" else 1
+        sleeve(s, side, "#4a4f55", None, .175, .165)
+        s.limb("Shoulder_"+side)                                  # pauldron
+        s.lathe((0, 0, 0), [(.225, -.115), (.245, -.12), (.252, -.10), (.250, .0), (.225, .10), (.165, .175), (.08, .212), (0, .22)], FOIL, 36, sharp=45)
+        s.lathe((0, 0, 0), [(.250, -.085), (.262, -.075), (.262, -.045), (.250, -.035)], ORANGE, 36)
+        s.lathe((0, 0, 0), [(.16, -.10), (.225, -.115)], "#4a3a30", 28)
+        for k in range(8):
+            a = k*math.tau/8; s.ball((math.sin(a)*.232, .085, math.cos(a)*.232), .018, STEEL, seg=6, rows=3)
+        s.limb("Fore_"+side)                                      # gauntlet
+        s.lathe((0, 0, 0), [(.142, -.035), (.158, -.035), (.166, -.02), (.175, .10), (.205, .235), (.212, .25), (.200, .252), (.160, .20)], FOIL, 32, sharp=45)
+        s.lathe((0, 0, 0), [(.166, .015), (.176, .02), (.180, .05), (.172, .055)], LEATHER, 32)
+    s.limb("Hand_R")                                              # the wrench: foot on the ground, jaws over the hood
+    s.box((0, .05, 0), (.085, 1.24, .05), STEEL, .018, grid=.4); s.box((0, .05, 0), (.045, 1.10, .062), "#4e5860", .006, grid=.4)
+    s.box((0, -.02, 0), (.10, .34, .072), ORANGE, .022); [s.box((0, y, 0), (.106, .022, .078), INK, .006) for y in (-.14, -.06, .02, .10)]
+    jaw = [(-.075, 0), (.085, 0), (.18, .09), (.215, .20), (.205, .33), (.155, .375), (.095, .36), (.085, .20), (-.055, .20), (-.055, .40), (-.105, .43), (-.165, .36), (-.185, .22), (-.155, .08)]
+    def cap(poly, z0, col, z=0):                                   # the jaw is not star shaped: three convex pieces
+        s.prism((0, .62, z), poly, z0, col, sharp=30)
+    cap([(-.075, 0), (.085, 0), (.18, .09), (.205, .20), (-.18, .20), (-.155, .08)], .085, STEEL)
+    cap([(.075, .19), (.207, .19), (.215, .25), (.200, .33), (.150, .375), (.085, .36)], .085, STEEL)
+    cap([(-.185, .19), (-.055, .19), (-.055, .40), (-.105, .43), (-.165, .37)], .085, STEEL)
+    s.lathe((.0, .72, -.055), [(.05, 0), (.05, .11), (0, .11)], BRASS, 18, pitch=90); s.lathe((0, .72, -.055), [(0, -.001), (.05, 0)], BRASS, 18, pitch=90)
+    s.box((0, -.60, 0), (.15, .10, .075), STEEL, .025); s.ring((0, -.70, 0), .055, .022, STEEL, 22, 8, pitch=90)
+    s.finish()
+
+
+WOOD = kit.WOOD
+ALL = {"kettle": crumb, "dune": haggle, "ridge": lens, "polar": nobody, "volcano": rivet}
+if __name__ == "__main__":
+    for name in sys.argv[1:] or ALL: ALL[name]()

@@ -301,6 +301,8 @@ func pad_supply() -> Array:
 	var made := []
 	if not flight or not authority() or flight.launched or flight.rocket.broken or not Contracts.active():
 		return made
+	if Contracts.current().get("from", CareerJobs.HOME) != CareerJobs.HOME:
+		return made          # these wait at a station (scripts/flight/jobs.gd)
 	var need: Dictionary = Contracts.current().get("need", {})
 	if need.is_empty():
 		return made

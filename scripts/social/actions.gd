@@ -53,7 +53,7 @@ func _ready():
 	add_child(tune)
 	snow.scene=scene
 	add_child(snow)
-	snow.struck.connect(func(peer,push): if not Session.is_client(): publish(["hit",peer,push*2.2,true]))
+	snow.struck.connect(struck)
 	add_child(overlay)
 	overlay.add_child(plate)
 	plate.show_behind_parent=true
@@ -62,6 +62,11 @@ func _ready():
 	overlay.draw.connect(draw_ui)
 	table()
 	refresh()
+
+## Everybody flies the same balls: a hit on a station person needs no message.
+func struck(peer: int, push: Vector3):
+	if peer<0: scene.people.snowed(peer,push)
+	elif not Session.is_client(): publish(["hit",peer,push*2.2,true])
 
 func enroll(peer):
 	if not state.crew.has(peer): state.crew[peer]={"slot":0,"bag":[0,1,2,3,0,0],"packed":false}
@@ -112,6 +117,11 @@ func held(peer) -> int:
 	var row=state.crew[peer]
 	var id:int=row.bag[row.slot]
 	return 0 if id==3 and not row.packed else id
+
+## On the EVA cable only gestures work: the hands hold the rail or the jetpack.
+func floating(peer) -> bool:
+	if hall: return false
+	return scene.net.eva_crew.has(peer) if scene.net else scene.boarding.eva.active
 
 func near_table(p) -> int:
 	if not is_instance_valid(p) or not desk or not desk.visible: return 0
@@ -177,6 +187,9 @@ func receive(event:Array):
 			elif not hall:
 				var view=scene.flight_hud.crew_panel.portrait(peer)
 				if view: view.gesture(event[2],from)
+				if floating(peer):
+					var q=scene.boarding.player if peer==me else scene.net.avatars.avatars.get(peer,{}).get("body")
+					if is_instance_valid(q): q.perform(event[2],from)
 		"hit":
 			var p=body(peer)
 			if is_instance_valid(p) and (peer==me or hall and Session.is_host()):
@@ -216,7 +229,9 @@ func decide(peer:int,kind:String,n:int):
 			row.bag[slot]=id
 			row.slot=slot
 	elif kind in ["move","use"]:
-		if cooldown.get(peer,0.)>clock or (not inside and not is_instance_valid(p)): return
+		var cable:=floating(peer)
+		if cooldown.get(peer,0.)>clock or (not inside and not cable and not is_instance_valid(p)): return
+		if cable and (kind!="move" or n<1 or n>9): return
 		cooldown[peer]=clock+.32
 		if kind=="move":
 			if (n<1 or n>11) and n!=Kit.DANCE or (inside and n==10): return
@@ -319,13 +334,15 @@ func _physics_process(dt):
 		for peer in state.crew:
 			var p=body(peer)
 			if is_instance_valid(p): targets[peer]=p
+		if not hall and scene.get("people"): targets.merge(scene.people.targets())
 		snow.step(dt,targets)
 
 
 func allowed() -> bool:
 	if not state.crew.has(me) or Navigation.page!="": return false
 	if hall: return not scene.console_open and scene.player.active
-	return not scene.chart.visible and not scene.boarding.eva.active and (seated(me) or body(me)!=null)
+	if scene.get("people") and scene.people.talking(): return false
+	return not scene.chart.visible and (seated(me) or body(me)!=null or scene.boarding.eva.active)
 
 func _input(e):
 	if not allowed(): return
@@ -342,6 +359,7 @@ func _input(e):
 			elif wheel:
 				wheel=false
 				if hover>=0: request("move",Kit.move_id(hover))
+		elif floating(me): return
 		elif not e.pressed: return
 		elif code>=KEY_1 and code<=KEY_6:
 			zoom=false
@@ -453,13 +471,16 @@ func show_plate():
 		plate.hide()
 		return
 	var row=state.crew[me]
-	var sat:=seated(me)
+	var sat:=seated(me) or floating(me)
 	var mid:=overlay.size*.5
 	if wheel:
 		var side:=Vector2.ONE*600
 		plate.put(Rect2(mid-side*.5,side),["wheel",hover,sat,dial.growth],func(): dial.radial(side*.5,hover,sat))
 		return
 	if sat and clock-last_change>4 and remaining<=0:
+		plate.hide()
+		return
+	if floating(me):
 		plate.hide()
 		return
 	var base:=Vector2(mid.x,overlay.size.y-115 if hall else (281 if sat else overlay.size.y-245))

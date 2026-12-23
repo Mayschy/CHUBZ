@@ -1,0 +1,505 @@
+extends Node
+## Judge of the running contract (FlightSession adds this node as "Jobs").
+##
+## Deliveries of Creative and of the career are counted here: crates at rest in the zone of the
+## destination. The career adds flights for the office, crates and people to collect at a station,
+## and limits (g, minutes, soft or night landing). What happened so far lives in `run` and ends
+## with the flight; the contract itself stays active until it is done or dropped.
+##
+## The host decides. Guests get packed() from Session.job_state and the news from job_event.
+## station.gd draws the banner and the objective plate, jobs_hud.gd the gauges on it.
+
+const EVA = preload("res://scripts/flight/eva.gd")
+const Seats = preload("res://scripts/flight/seats.gd")
+const Kit = preload("res://scripts/social/kit.gd")
+const HOME := CareerJobs.HOME
+const STATE_HZ := 5.0
+const JUDGE := .5
+const PICKUP := 3000.0       # crates come out when somebody is this close to the station
+const PAD_NEAR := 700.0      # a passenger walks this far to the rocket
+const ARRIVED := 1400.0      # passengers get off anywhere on the plateau
+const LANDING := 5000.0      # soft and night landings are judged within this distance
+const BOARD_TIME := 3.0
+const REST_SPEED := .5
+const G_SMOOTH := .12        # s: a jolt shorter than this breaks nothing
+const EVA_FLOOR := 70000.0
+const ALTITUDE := {&"office_ground": 1000., &"office_ten": 10000., &"office_soft": 3000., &"office_engine": 5000., &"office_space": 70000.}
+const SOFT := 5.0
+## Where the crates wait, on the station's asphalt near its north edge (site frame, metres).
+const STACK := Vector3(14, 0, -31)
+
+var flight
+var riding: StringName = &""    # client in the cabin
+var seat_uid := -1
+var run := {}
+var note := ""                  # why it failed, "" while the try is good
+var smooth_g := 1.0
+var waited := 0.0               # s the passenger has been walking to the rocket
+var timer := 0.0
+var sent := 0.0
+var rested := 0.0
+var landings := 0
+var flying := false
+var last_dir := Vector3.ZERO
+var cable := {}               # peer -> when they left the hatch
+
+
+func _ready() -> void:
+	name = "Jobs"
+	process_physics_priority = 49          # just before the station's plate and pump
+	flight.staging.separated.connect(_separated)
+	_begin(true)
+
+
+func authority() -> bool:
+	return not Session.is_client()
+
+
+# ---------------------------------------------------------------- queries
+
+
+## The running contract when it is one of the career's, else {}.
+func job() -> Dictionary:
+	var c := Contracts.current()
+	return c if Contracts.active() and c.has("client_id") else {}
+
+
+func kind() -> String:
+	return job().get("kind","")
+
+
+## Where the goods or the passenger are now: at `from` still, or on the way.
+func collected() -> bool:
+	return riding!=&"" if kind()=="passenger" else bool(run.picked)
+
+
+## The place to fly to now: a station id, "home", "kryos", or "" for flights of the office.
+func goal() -> StringName:
+	var c := Contracts.current()
+	if not Contracts.active() or c.is_empty(): return &""
+	if not c.has("client_id"): return c.station
+	if c.kind=="flight": return &""
+	if collected() or c.kind=="delivery" and not run.late: return c.station
+	return c.from
+
+
+func goal_direction() -> Vector3:
+	var id := goal()
+	if id==HOME: return Vector3.UP
+	return Stations.direction(Stations.FLAG if id==Stations.FLAG.id else Stations.by_id(id)) if id!=&"" else Vector3.ZERO
+
+
+func limit(key: String, fallback := 0.0) -> float:
+	return float(job().get("limits",{}).get(key,fallback))
+
+
+## Peak g the goods on board stand, 0 without such a limit. The hop autopilot flies by it.
+func gentle() -> float:
+	return limit("g") if collected() or _enough(aboard()) else 0.0
+
+
+## Metres along the ground from the scene point p to a place, INF on the other world.
+func distance(place: StringName, p: Vector3) -> float:
+	if place==HOME:
+		if flight.world.icy: return INF
+		var q: PackedFloat64Array = flight.world.planet(p)
+		return Vector3.UP.angle_to(Vector3(q[0],q[1],q[2]))*Terrain.RADIUS
+	return flight.station.goal_distance(place,p)
+
+
+func _bodies() -> Array:
+	return ([flight.rocket]+flight.detached).filter(func(b): return is_instance_valid(b) and b.is_inside_tree() and b.stack!=null)
+
+
+## Crates of the contract inside the bays of the rocket, by kind.
+func aboard() -> Dictionary:
+	var count := {}
+	for body in _bodies():
+		if body.broken: continue
+		for row in body.stack.entries:
+			for k in Cargo.contents(row):
+				if k!="": count[k] = int(count.get(k,0))+1
+	return count
+
+
+func _enough(count: Dictionary) -> bool:
+	var need: Dictionary = Contracts.current().get("need",{})
+	return not need.is_empty() and need.keys().all(func(k): return int(count.get(k,0))>=int(need[k]))
+
+
+func _resting(body: RocketBody) -> bool:
+	return not body.broken and body.on_ground and body.linear_velocity.length()<REST_SPEED
+
+
+# ---------------------------------------------------------------- the run
+
+
+## A clean try. `first`: the flight has just begun, so the crates may be loaded on the pad.
+func _begin(first := false) -> void:
+	run = {"take": Contracts.takes, "picked": false, "late": not first and flight.launched, "g": 0., "clock": 0., "rolling": false,
+		"top": 0., "turn": 0., "staged": false, "touch": -1., "welcome": false}
+	note = ""
+	smooth_g = 1.0
+	waited = 0.
+	rested = 0.
+
+
+## Back where the goods came from, they are handed over once more.
+func _again() -> void:
+	for key in ["g","clock"]: run[key] = 0.
+	run.rolling = false
+	run.welcome = false
+	note = ""
+
+
+func _separated(_cuts: Array, _bodies_now: Array, _old: RocketBody) -> void:
+	if flying and flight.ground.agl(flight.rocket.position)>100.: run.staged = true
+
+
+func _physics_process(dt: float) -> void:
+	if authority():
+		if run.take!=Contracts.takes: _changed_job()
+		_measure(dt)
+		timer -= dt
+		if timer<=0.:
+			timer = JUDGE
+			_judge()
+		_walk_in(dt)
+		if Session.is_host():
+			sent += dt/maxf(1.,Engine.time_scale)
+			if sent>1./STATE_HZ:
+				sent = 0.
+				Session.send(Callable(Session,"rpc").bind("job_state",packed()),64)
+	_block_seat()
+	flight.chart.goal = goal()
+
+
+## Another contract was taken in flight: the goods of the old one stay with their owner.
+func _changed_job() -> void:
+	_leave()
+	_begin()
+	if not flight.launched or not Career.on(): return
+	for id in flight.cargo.crates.keys():
+		var crate: CargoCrate = flight.cargo.crates[id]
+		if is_instance_valid(crate) and crate.kind!="W": flight.cargo.remove(crate)
+	for bay in flight.cargo.bays():
+		var cells := Cargo.contents(bay.row)
+		for i in cells.size():
+			if cells[i]!="" and cells[i]!="W": Cargo.set_slot(bay.row,i,"")
+		flight.cargo._mass_changed(bay)
+
+
+## What has to be watched on every tick.
+func _measure(dt: float) -> void:
+	var b: RocketBody = flight.rocket
+	var up: bool = flight.launched and not b.on_ground and not b.broken
+	if flight.airborne and not flying:
+		# A new hop: only what happens from here to the next landing counts.
+		for key in ["top","turn"]: run[key] = 0.
+		run.staged = false
+		run.touch = -1.
+		run.welcome = false
+	flying = flight.airborne
+	if up:
+		run.top = maxf(run.top,b.altitude())
+		smooth_g = lerpf(smooth_g,b.proper_g,1.-exp(-dt/G_SMOOTH))
+	else: smooth_g = 1.
+	rested = rested+dt if flight.launched and _resting(b) else 0.
+	if flight.landings!=landings:
+		landings = flight.landings
+		run.touch = b.touchdown
+		_touched()
+	var c := job()
+	if c.is_empty() or note!="" or c.kind=="flight" or not collected(): return
+	if up:
+		run.g = maxf(run.g,smooth_g)
+		run.rolling = true
+	if run.rolling: run.clock += dt
+	if c.limits.has("g") and run.g>c.limits.g:
+		_fail("%.1f g. The limit was %.1f." % [run.g,c.limits.g])
+	elif c.limits.has("minutes") and run.clock>c.limits.minutes*60.:
+		_fail("Too late. %d minutes were agreed." % c.limits.minutes)
+
+
+## The rocket came down somewhere with the goods on board.
+func _touched() -> void:
+	var c := job()
+	if c.is_empty() or note!="" or c.kind=="flight" or not collected(): return
+	if distance(c.station,flight.rocket.position)>LANDING: return
+	if c.limits.has("soft") and run.touch>c.limits.soft: _fail("Touched down at %.1f m/s. Under %.1f was agreed." % [run.touch,c.limits.soft])
+	elif c.limits.has("night") and not Navigation.is_night(flight.world.radial(flight.rocket.position).normalized()): _fail("Landed in broad daylight.")
+	else: run.welcome = true
+
+
+func _fail(why: String) -> void:
+	note = why
+	_tell("fail",[why])
+
+
+func _judge() -> void:
+	var c := Contracts.current()
+	_count(c)
+	if Career.on(): _greet()
+	if not Contracts.active() or c.is_empty(): return
+	if not c.has("client_id"):
+		if _enough(flight.station.zone_counts): _complete()
+		return
+	if c.kind=="flight":
+		if _flown(c.id): _complete()
+		return
+	_source(c)
+	if note!="": return
+	var landed: bool = run.welcome or not (c.limits.has("soft") or c.limits.has("night"))
+	if c.kind=="passenger":
+		if riding==&"": return
+		var where := Seats.locate(_bodies(),seat_uid)
+		if where.is_empty() or where.body.broken: _lost()
+		elif landed and _resting(where.body) and rested>1.5 and distance(c.station,where.body.global_position)<ARRIVED: _complete()
+	elif landed and run.picked and _enough(flight.station.zone_counts): _complete()
+
+
+## Crates resting in the zone of the contract's destination.
+func _count(c: Dictionary) -> void:
+	var place: StringName = c.get("station",&"kettle")
+	var zone := {"L": 0, "S": 0}
+	flight.station.zone_counts = zone
+	if place==&"": return
+	for crate in flight.cargo.loose():
+		if not is_instance_valid(crate) or crate.carrier!=0 or crate.arrive>0. or not crate.is_inside_tree(): continue
+		if crate.linear_velocity.length()>REST_SPEED: continue
+		# A slow throw can briefly pass through zero velocity.
+		var bottom: float = flight.ground.agl(crate.global_position)-crate.half()
+		if absf(bottom)<.15 and distance(place,crate.global_position)<=Contracts.ZONE: zone[crate.kind] = int(zone.get(crate.kind,0))+1
+
+
+## Standing at a station once is enough to know whoever lives there.
+func _greet() -> void:
+	if not flight.launched or flight.world.icy or rested<=0.: return
+	var i: int = flight.station.site_at(flight.rocket.global_position)
+	if i>=0: Contracts.visit(flight.station.sites[i].station.id)
+
+
+# ---------------------------------------------------------------- flights of the office
+
+
+func _flown(id: StringName) -> bool:
+	match id:
+		&"office_wave": return _waved()
+		&"office_orbit":
+			var b: RocketBody = flight.rocket
+			var dir: Vector3 = b.world.radial(b.position).normalized()
+			if flight.world.icy or b.broken or b.altitude()<b.world.top: run.turn = 0.
+			elif last_dir!=Vector3.ZERO: run.turn += last_dir.angle_to(dir)
+			last_dir = dir
+			return run.turn>=TAU
+	# Everything else ends with a landing and somebody to tell about it.
+	if rested<1. or run.touch<0. or flight.landings==0: return false
+	match id:
+		&"office_soft": return run.top>=ALTITUDE[id] and run.touch<SOFT
+		&"office_stage": return run.staged
+		&"office_engine": return run.top>=ALTITUDE[id] and _bodies().any(func(b): return _resting(b) and b.stack.parts.any(func(p): return p.thrust>0 and not p.solid))
+	return run.top>=ALTITUDE.get(id,INF)
+
+
+func _outside() -> Array:
+	if flight.net: return flight.net.eva_crew.keys()
+	return [Session.me()] if flight.boarding.eva.active else []
+
+
+## Somebody on the cable has started to wave since they left the hatch.
+func _waved() -> bool:
+	var crew := _outside() if flight.social and flight.rocket.altitude()>=EVA_FLOOR else []
+	for peer in cable.keys():
+		if not peer in crew: cable.erase(peer)
+	for peer in crew:
+		if not cable.has(peer): cable[peer] = flight.social.clock
+		var move: Array = flight.social.moves.get(peer,[0,-99.])
+		if move[0]==Kit.move_id(4) and move[1]>cable[peer]: return true
+	return false
+
+
+# ---------------------------------------------------------------- at the station
+
+
+## Crates wait where they are collected, as soon as somebody is near enough to see them.
+func _source(c: Dictionary) -> void:
+	var b: RocketBody = flight.rocket
+	var away := INF
+	if not b.broken: away = distance(c.from,b.global_position)
+	var beside: bool = away<(FlightSession.HOME_RANGE if c.from==HOME else PICKUP) and rested>.5
+	if note!="" and beside: _again()
+	if c.kind=="passenger": return
+	var load := aboard()
+	if beside or not flight.launched: run.picked = _enough(load)
+	elif not run.picked: run.picked = _enough(load) and away<INF
+	# On the pad the yard brings them (cargo_yard.pad_supply).
+	if run.picked or c.from==HOME and not run.late: return
+	for pair in flight.cargo.everyone(): away = minf(away,distance(c.from,pair[1].global_position))
+	if away>PICKUP or c.from==HOME and not beside: return
+	for id in flight.cargo.crates:
+		var k: String = flight.cargo.crates[id].kind
+		load[k] = int(load.get(k,0))+1
+	var n := 0
+	for k in c.need:
+		for i in int(c.need[k])-int(load.get(k,0)):
+			flight.cargo.spawn(k,flight.cargo.pad_spot(n,k) if c.from==HOME else _stack_spot(c.from,n,k))
+			n += 1
+
+
+func _stack_spot(station: StringName, n: int, crate: String) -> Transform3D:
+	for s in flight.station.sites:
+		if s.station.id!=station: continue
+		var spot: Vector3 = s.node.to_global(STACK+Vector3(1.3*n,0,.25*n))
+		var up: Vector3 = flight.world.up(spot)
+		spot += up*(Cargo.SIZE[crate]*.5+.03-flight.ground.agl(spot))
+		return Transform3D((s.node.global_basis*Basis(Vector3.UP,.18*n)).orthonormalized(),spot)
+	return Transform3D()
+
+
+# ---------------------------------------------------------------- the passenger
+
+
+## uid of a free place in a Vista of the rocket, -1 without one.
+func free_seat() -> int:
+	for row in flight.rocket.stack.entries:
+		if row.id!="lounge": continue
+		for uid in [int(row.uid) | RocketStack.OPPOSITE,int(row.uid)]:
+			if not _sat(uid): return uid
+	return -1
+
+
+func _sat(uid: int) -> bool:
+	if uid==seat_uid: return true
+	if flight.net: return flight.net.seats.has(uid)
+	return not flight.boarding.outside and flight.boarding.seat_uid==uid
+
+
+## The rocket stands at the passenger's station with a free place in a Vista.
+func passenger_ready() -> bool:
+	return waited>0. if Session.is_client() else _ready_to_board()
+
+
+func _ready_to_board() -> bool:
+	var c := job()
+	if c.get("kind","")!="passenger" or riding!=&"" or note!="": return false
+	var b: RocketBody = flight.rocket
+	return flight.launched and _resting(b) and b.delivered_thrust<=0. and distance(c.from,b.global_position)<PAD_NEAR and free_seat()>=0
+
+
+## Nobody has to press anything: a rocket that waits is an invitation.
+func _walk_in(dt: float) -> void:
+	waited = waited+dt if _ready_to_board() else 0.
+	if waited>=BOARD_TIME: board()
+
+
+## Puts the passenger into the seat. Also for whoever wants to skip the walk.
+func board() -> bool:
+	if not authority() or not _ready_to_board(): return false
+	seat_uid = free_seat()
+	riding = job().passenger
+	waited = 0.
+	_again()
+	_tell("aboard",[String(riding)])
+	return true
+
+
+func _leave() -> void:
+	riding = &""
+	seat_uid = -1
+
+
+func _lost() -> void:
+	var who: Dictionary = Career.CLIENTS[riding]
+	_leave()
+	_begin()
+	_tell("lost",["%s is back at %s and will not discuss it." % [who.name,who.place]])
+
+
+## boarding.taken is rebuilt from the seat map online, so the seat is claimed again every tick.
+var _blocked := -1
+func _block_seat() -> void:
+	var taken: Dictionary = flight.boarding.taken
+	if _blocked>=0 and _blocked!=seat_uid:
+		if not flight.net or not flight.net.seats.has(_blocked): taken.erase(_blocked)
+		_blocked = -1
+	if seat_uid>=0:
+		taken[seat_uid] = 0
+		_blocked = seat_uid
+
+
+func seat_note() -> String:
+	return "%s sits there" % Career.CLIENTS[riding].name if riding!=&"" else ""
+
+
+# ---------------------------------------------------------------- news
+
+
+func _complete() -> void:
+	var crew := []
+	if Session.online():
+		for peer in Session.players: crew.append(Session.player_name(peer))
+	else: crew.append(Session.nick)
+	var id := String(Contracts.current().id)
+	Contracts.complete(crew)
+	_leave()
+	var reward := Contracts.last_reward if Career.on() else {}
+	if Session.is_host(): Session.send(Callable(Session,"rpc").bind("station_event","complete",[id,crew,reward]),96)
+	flight.station.celebrate(reward)
+
+
+func _tell(what: String, args: Array) -> void:
+	if Session.is_host(): Session.send(Callable(Session,"rpc").bind("job_event",what,args),64)
+	receive_event(what,args)
+
+
+func receive_event(what: String, args: Array) -> void:
+	match what:
+		"fail": flight.station.plate("NOT THIS TIME",String(args[0])+"\n"+retry_text(),true)
+		"lost": flight.station.plate("PASSENGER LOST",String(args[0]),true)
+		"aboard": flight.station.plate("%s IS ABOARD" % String(Career.CLIENTS[StringName(args[0])].name).to_upper(),"One seat of the Vista is taken.",false)
+
+
+func retry_text() -> String:
+	var c := job()
+	if c.is_empty(): return ""
+	return "The contract stays open. Start again from %s." % CareerJobs.place(c.from)
+
+
+func packed() -> Array:
+	return [String(riding),seat_uid,note,waited,run.picked,run.late,snappedf(run.g,.01),snappedf(run.clock,.1),snappedf(run.top,1.),snappedf(run.turn,.001),snappedf(smooth_g,.01),run.staged,run.rolling]
+
+
+func receive_state(data: Array) -> void:
+	if data.size()<13: return
+	riding = StringName(data[0])
+	seat_uid = data[1]
+	note = data[2]
+	waited = data[3]
+	run.picked = data[4]
+	run.late = data[5]
+	run.g = data[6]
+	run.clock = data[7]
+	run.top = data[8]
+	run.turn = data[9]
+	smooth_g = data[10]
+	run.staged = data[11]
+	run.rolling = data[12]
+
+
+# ---------------------------------------------------------------- words for the plate
+
+
+## What to do now, one short line.
+func task() -> String:
+	var c := job()
+	if c.is_empty(): return Contracts.current().get("goal","")
+	if c.kind=="flight": return c.goal
+	var from := CareerJobs.place(c.from)
+	var to := CareerJobs.place(c.station)
+	if note!="": return "Failed. Start again from %s" % from
+	if c.kind=="passenger":
+		var who: String = Career.CLIENTS[c.passenger].name
+		if riding!=&"": return "%s is aboard. Land at %s" % [who,to]
+		return "%s is on the way to the rocket" % who if waited>0. else "Collect %s at %s" % [who,from]
+	if collected() or c.kind=="delivery" and not run.late: return "Bring 1 L + 1 S to %s" % to
+	return "Load 1 L + 1 S at %s" % from

@@ -334,6 +334,8 @@ func _grant(peer: int, uid: int) -> void:
 	var reason := ""
 	if kind == "":
 		reason = "That seat is gone"
+	elif flight.jobs.seat_uid == uid:
+		reason = flight.jobs.seat_note()
 	elif seats.has(uid) and seats[uid] != peer:
 		reason = "Cockpit taken" if kind == "pilot" else "Crew pod taken"
 	if reason != "":

@@ -198,7 +198,8 @@ func uid_from(hit: Dictionary) -> int:
 # ---------------------------------------------------------------- free parts
 
 func spawn_all() -> void:
-	for row in hall.STOCK: spawn_part(row[0],row[1])
+	for row in hall.STOCK:
+		if Career.is_open(row[0]): spawn_part(row[0],row[1])
 
 
 func spawn_part(id: String,base: Vector3) -> RigidBody3D:

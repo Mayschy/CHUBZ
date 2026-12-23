@@ -8,9 +8,26 @@ const SPACE := 70000.0
 const BASE := {&"kettle": Color("#7fae57"), &"polar": Color("#dcecf4"), &"dune": Color("#e0b56a"), &"ridge": Color("#8d8791"), &"kryos": Color("#bfe0ee")}
 
 
+## Between the two ends of the route; 0 for a flight of the office.
 static func distance(contract: Dictionary) -> float:
+	if contract.has("client_id") and contract.station!=&"kryos":
+		if contract.kind=="flight": return 0.
+		return Terrain.RADIUS*_dir(contract.from).angle_to(_dir(contract.station))
 	if contract.station==&"kryos": return float(load("res://data/kryos.tres").get_meta("orbit_radius"))
 	return float(Stations.by_id(contract.station).range)
+
+
+static func _dir(place: StringName) -> Vector3:
+	return Vector3.UP if place==CareerJobs.HOME else Stations.direction(Stations.by_id(place))
+
+
+## "Kettle Flats to Dune Sea   ·   421 km", for lists.
+static func summary(contract: Dictionary) -> String:
+	if contract.kind=="flight": return contract.goal
+	var words := {"delivery": "Deliver to %s","return": "Bring home from %s","parcel": "%s to %s","passenger": "Passenger, %s to %s"}
+	var ends := [CareerJobs.place(contract.from).trim_prefix("the ").capitalize(),CareerJobs.place(contract.station).trim_prefix("the ").capitalize()]
+	var text: String = words[contract.kind] % (ends if contract.kind in ["parcel","passenger"] else ends[1] if contract.kind=="delivery" else ends[0])
+	return "%s   ·   %s" % [text,distance_text(contract)]
 
 
 static func distance_text(contract: Dictionary) -> String:
@@ -25,7 +42,8 @@ static func paint(c: Control, contract: Dictionary) -> void:
 	random.seed = 12
 	for i in 46:
 		c.draw_circle(Vector2(random.randf()*size.x,random.randf()*size.y*.6),random.randf_range(.6,1.5),Color(1,1,1,random.randf_range(.12,.45)))
-	if contract.station==&"kryos": _transfer(c,contract)
+	if contract.get("kind","")=="flight": _climb(c,contract)
+	elif contract.station==&"kryos": _transfer(c,contract)
 	else: _hop(c,contract)
 
 
@@ -48,9 +66,44 @@ static func _hop(c: Control, contract: Dictionary) -> void:
 		line.append(at.call(lerpf(-half,half,u),top*pow(sin(PI*u),.62)))
 	c.draw_polyline(line,Desk.AMBER,3.5,true)
 	_ship(c,line[38],line[39]-line[38])
-	_place(c,at.call(-half,0.),-half,Desk.WARM,"SPACEPORT",-1)
-	_place(c,at.call(half,0.),half,BASE.get(contract.station,Desk.TEAL),String(contract.client).to_upper(),1)
+	var ends := [["SPACEPORT",Desk.WARM],[String(contract.client).to_upper(),BASE.get(contract.station,Desk.TEAL)]]
+	if contract.has("client_id"):
+		ends = [contract.from,contract.station].map(func(id): return ["SPACEPORT" if id==CareerJobs.HOME else CareerJobs.place(id).to_upper(),BASE.get(id,Desk.WARM if id==CareerJobs.HOME else Desk.TEAL)])
+	_place(c,at.call(-half,0.),-half,ends[0][1],ends[0][0],-1)
+	_place(c,at.call(half,0.),half,ends[1][1],ends[1][0],1)
 	_caption(c,contract)
+
+
+## Straight up and down again, or once round: the flights of the office.
+static func _climb(c: Control, contract: Dictionary) -> void:
+	var size := c.size
+	var ground := size.y*.84
+	if contract.id==&"office_orbit":
+		var core := Vector2(size.x*.5,size.y*.5)
+		c.draw_circle(core,92,Color("#1d4a4d"),true,-1,true)
+		c.draw_arc(core,92,0,TAU,90,Color("#3f8f86"),3,true)
+		c.draw_arc(core,116,-PI*.5,PI*1.36,120,Desk.AMBER,3.5,true)
+		_ship(c,core+Vector2.from_angle(PI*1.36)*116,Vector2.from_angle(PI*1.86))
+		c.draw_circle(core+Vector2(0,-92),7,Desk.WARM,true,-1,true)
+		return
+	# Height on a square-root scale: 1 km and 80 km both have to be readable.
+	var tops := {&"office_ground":1000.,&"office_ten":10000.,&"office_soft":3000.,&"office_engine":5000.,&"office_stage":2000.,&"office_space":70000.,&"office_wave":80000.}
+	var y := func(h: float) -> float: return ground-sqrt(h/90000.)*size.y*.72
+	c.draw_rect(Rect2(2,ground,size.x-4,size.y-ground-3),Color("#1d4a4d"))
+	c.draw_line(Vector2(2,ground),Vector2(size.x-2,ground),Color("#3f8f86"),4,true)
+	for mark in [1000.,10000.,70000.]:
+		var h: float = y.call(mark)
+		for x in range(20,int(size.x)-90,18): c.draw_line(Vector2(x,h),Vector2(x+8,h),Color("#33515e"),1.5,true)
+		c.draw_string(ThemeDB.fallback_font,Vector2(size.x-80,h+6),"%d km" % int(mark/1000.),HORIZONTAL_ALIGNMENT_LEFT,-1,16,Color("#7fa9b7"))
+	var peak: float = y.call(float(tops.get(contract.id,1000.)))
+	var line := PackedVector2Array()
+	for i in 61:
+		var u := i/60.
+		line.append(Vector2(size.x*lerpf(.36,.62,u),lerpf(ground,peak,sin(PI*u))))
+	c.draw_polyline(line,Desk.AMBER,3.5,true)
+	_ship(c,line[17],line[18]-line[17])
+	c.draw_circle(line[0],8,Desk.WARM,true,-1,true)
+	c.draw_circle(line[60],8,Desk.TEAL,true,-1,true)
 
 
 static func _transfer(c: Control, contract: Dictionary) -> void:
@@ -103,4 +156,4 @@ static func _place(c: Control, at: Vector2, lean: float, tint: Color, name: Stri
 	var up := Vector2(sin(lean),-cos(lean))
 	c.draw_circle(at,11,Color("#0a141b"),true,-1,true)
 	c.draw_circle(at,8,tint,true,-1,true)
-	c.draw_string(SetDressing.font("bold"),at-up*36+Vector2(-290 if side<0 else -10,6),name,HORIZONTAL_ALIGNMENT_RIGHT if side<0 else HORIZONTAL_ALIGNMENT_LEFT,300,17,Desk.WARM)
+	c.draw_string(SetDressing.font("bold"),at-up*4+Vector2(20 if side<0 else -320,5),name,HORIZONTAL_ALIGNMENT_LEFT if side<0 else HORIZONTAL_ALIGNMENT_RIGHT,300,17,Desk.WARM)

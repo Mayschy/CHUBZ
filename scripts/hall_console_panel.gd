@@ -34,6 +34,8 @@ func build_console_ui() -> void:
 	hall.info.add_theme_stylebox_override("normal",SetDressing.recess(14))
 	hall.info.add_theme_color_override("font_color",Color("#ffd28a"))
 	hall.status = SetDressing.label(left,"",20)
+	hall.status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hall.status.custom_minimum_size.x = 560
 	hall.launch = SetDressing.button(left,"Go to launch pad",_launch)
 	for pair in [[["Crane  ▲  2 m",hall.crane.move_crane.bind(2.0)],["Crane  ▼  2 m",hall.crane.move_crane.bind(-2.0)]],
 			[["Save rocket",begin_save],["Dismantle all",dismantle_all]],
@@ -106,13 +108,27 @@ func refresh() -> void:
 	hall.info.text = "%s\nMass   %.0f kg    Fuel   %.0f kg\nTotal   %.1f kN    Pad TWR   %.2f\nParts on crane   %d    Hook   %.1f m" % [
 		Workshop.part(Workshop.layout[hall.selected]).title if hall.selected >= 0 and hall.selected < Workshop.layout.size() else "All parts",
 		mass,fuel,thrust/1000,twr,Workshop.layout.size(),hall.hook_y]
-	hall.launch.disabled = not Workshop.valid()
-	hall.status.text = "Needs capsule, engine, tank, all joined" if hall.launch.disabled else "Ready" if twr > 1 else "Too heavy for lift-off"
+	var no := Career.refusal()
+	hall.launch.disabled = not Workshop.valid() or no!=""
+	hall.launch.text = "Go to launch pad"+("   ·   "+Career.cash(Career.cost(Workshop.layout)) if Career.on() else "")
+	hall.status.text = "Needs capsule, engine, tank, all joined" if not Workshop.valid() else no if no!="" else "Ready" if twr > 1 else "Too heavy for lift-off"
+	if Career.on():
+		hall.status.text += "\nBalance %s" % Career.cash(Career.money())
+		if no.begins_with("Short"): hall.status.text += "\n"+dearest()
 	hall.status.modulate = SetDressing.WARNING if hall.launch.disabled or twr <= 1 else SetDressing.READY
 
 
+## Where the money sits: the three dearest kinds on the crane.
+func dearest() -> String:
+	var sums := {}
+	for row in Workshop.layout: sums[row.id] = int(sums.get(row.id,0))+Career.price(row.id)
+	var ids := sums.keys()
+	ids.sort_custom(func(a,b): return sums[a]>sums[b])
+	return "Dearest: "+", ".join(ids.slice(0,3).map(func(id): return "%s %s" % [Workshop.CATALOG[id].title,Career.cash(sums[id])]))
+
+
 func _launch() -> void:
-	if Workshop.valid():
+	if Workshop.valid() and Career.refusal()=="":
 		Navigation.go(Navigation.PAD)
 
 
@@ -229,7 +245,13 @@ func build_library(right: VBoxContainer) -> void:
 	SetDressing.button(line,"Save",func(): save_named(rocket_name.text))
 	SetDressing.label(library,"FLEET   /   BUILT-IN",18).modulate = SetDressing.ORANGE
 	for title in BUILT_INS:
-		SetDressing.button(library,title,load_design.bind(BUILT_INS[title]))
+		var ship := SetDressing.button(library,title,load_design.bind(BUILT_INS[title]))
+		if Career.on():
+			var rows: Array = JSON.parse_string(FileAccess.get_file_as_string(BUILT_INS[title])).parts
+			var shut := Career.locked_in(rows)
+			ship.disabled = not shut.is_empty()
+			ship.text = "%s   ·   %s" % [title,Career.cash(Career.cost(rows)) if shut.is_empty() else "%d parts closed" % shut.size()]
+			ship.tooltip_text = "" if shut.is_empty() else "Closed: "+", ".join(shut.map(func(id): return Workshop.CATALOG[id].title))
 	SetDressing.label(library,"MY ROCKETS",18).modulate = SetDressing.ORANGE
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(365,300)

@@ -9,8 +9,8 @@ signal status_changed(text: String)
 enum Mode {SOLO, HOST, CLIENT}
 
 const NetCode := preload("res://scripts/net/net_code.gd")
-const GAME_VERSION := "0.0.38"
-const PROTOCOL := 4                   # 4: scissor lift in the hangar (v0.0.38); 3: career and creative (v0.0.37)
+const GAME_VERSION := "0.0.39"
+const PROTOCOL := 5                   # 5: career jobs and people (v0.0.39); 4: scissor lift in the hangar (v0.0.38); 3: career and creative (v0.0.37)
 const PORT := 7777
 const MAX_PLAYERS := 3
 const PROFILE := "user://profile.cfg"
@@ -126,6 +126,13 @@ func set_career(on: bool) -> void:
 	roster_changed.emit()
 
 
+## Solo or host, in the menu: which of the saved careers.
+func set_slot(n: int) -> void:
+	if is_client(): return
+	Contracts.pick_slot(n)
+	_store("slot",Contracts.slot)
+
+
 ## Guest: the mode the host plays.
 @rpc("authority", "reliable")
 func rules(on: bool) -> void:
@@ -142,6 +149,7 @@ func _load_profile() -> void:
 			nick = saved.strip_edges()
 		_own_career = bool(file.get_value("profile","career",false))
 		career = _own_career
+		Contracts.slot = clampi(int(file.get_value("profile","slot",1)),1,Contracts.SLOTS)
 
 
 ## "Name · line" for crew captions.
@@ -639,6 +647,8 @@ func station_state(data: Array) -> void:
 
 @rpc("authority", "reliable")
 func station_event(kind: String, args: Array) -> void:
+	if kind == "complete" and args.size() >= 3 and args[2] is Dictionary:
+		Contracts.last_reward = args[2]
 	if kind == "complete" and args.size() >= 2:
 		Contracts.remember(String(args[0]), args[1])
 	var node := _station()
@@ -662,6 +672,26 @@ func fault_state(data: Array) -> void:
 	var node := scene.get_node_or_null("Faults") if scene else null
 	if node:
 		node.receive_state(data)
+
+
+## Host -> guests: progress of the running contract (scripts/flight/jobs.gd) and its news.
+@rpc("authority", "unreliable_ordered")
+func job_state(data: Array) -> void:
+	var node := _jobs()
+	if node:
+		node.receive_state(data)
+
+
+@rpc("authority", "reliable")
+func job_event(what: String, args: Array) -> void:
+	var node := _jobs()
+	if node:
+		node.receive_event(what, args)
+
+
+func _jobs() -> Node:
+	var scene := get_tree().current_scene
+	return scene.get_node_or_null("Jobs") if scene else null
 
 
 func _station() -> Node:

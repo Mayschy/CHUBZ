@@ -10,6 +10,7 @@ extends RefCounted
 
 const SAVE := "user://contracts.json"
 const CAREER := "user://career.json"      # career mode keeps its own book, with repairs
+const SLOTS := 3
 ## Crate kinds a delivery needs on the ground in the station zone.
 const LIST := [
 	{"id": &"supply_kettle", "title": "Supply run", "station": &"kettle",
@@ -44,30 +45,171 @@ const IDLE := ""
 const ACTIVE := "active"
 const COMPLETE := "complete"
 
+## What the last completed career contract brought: Career.reward() plus {id, title}.
+static var last_reward: Dictionary = {}
+## Counts accepted contracts, so a flight knows a new job from the running one.
+static var takes := 0
+
 ## {"id": StringName as String, "status": "" | "active" | "complete", "done": {id: count}, "log": [...]}
 static var _state: Dictionary = {}
 static var _loaded := ""          # the file _state came from
+## The career this machine plays when it is alone or the host, 1..SLOTS (Session keeps the choice).
+static var slot := 1
+static var switched := false     # another career was picked: its rocket is not on the crane yet
 ## Guest: the host's state as received, {} before the first update.
 static var mirror: Dictionary = {}
 ## Bumped on every change (local or mirrored) so UIs can refresh cheaply.
 static var revision: int = 0
 
 
+## Creative's deliveries and the career's jobs (career_jobs.gd) in one place.
 static func by_id(id: StringName) -> Dictionary:
 	for c in LIST:
 		if c.id == id:
 			return c
-	return {}
+	return CareerJobs.today(CareerJobs.find(id))
+
+
+# ---------------------------------------------------------------- career
+
+
+## What `client` has to offer in Career, easiest first, locked jobs included (see gate).
+## The office hands out its flights in order, at most two at a time, then the old ones again.
+static func offers(client: StringName) -> Array:
+	if not Career.on():
+		return []
+	var fresh := []
+	var again := []
+	for row in CareerJobs.of(client):
+		if row.once and times_done(row.id) > 0:
+			continue
+		if client != &"office" or times_done(row.id) > 0:
+			again.append(CareerJobs.today(row))
+		elif fresh.is_empty() or fresh.size() < 2 and Career.level(client) >= row.level:
+			fresh.append(row)
+	return fresh + again
+
+
+## "" when the contract can be taken now, else a short reason.
+static func gate(contract: Dictionary) -> String:
+	if contract.is_empty():
+		return "Unknown contract"
+	if active():
+		return "In progress" if current().id == contract.id else "Drop the current contract first"
+	return lock(contract)
+
+
+## Why the career does not offer it yet, whatever runs at the moment.
+static func lock(contract: Dictionary) -> String:
+	if not Career.on():
+		return ""
+	if not contract.has("client_id"):
+		return "Creative only"
+	var client: StringName = contract.client_id
+	var who: Dictionary = Career.CLIENTS[client]
+	if contract.once and times_done(contract.id) > 0:
+		return "Done"
+	if client == &"office":
+		var before := []
+		for row in CareerJobs.of(client):
+			if row.id == contract.id: break
+			if times_done(row.id) == 0: before.append(row.title)
+		if before.size() > 1 and times_done(contract.id) == 0:
+			return "First: %s" % before[0]
+	elif not met(client):
+		# Nobody has been there: only the first delivery is on the list at home.
+		if client == &"kettle" and Career.level(&"office") < 3:
+			return "Level 3 with %s" % Career.CLIENTS[&"office"].name
+		if client != &"kettle" and CareerJobs.shut(CareerJobs.FAR):
+			return "Needs the parts of Hopper XL"
+		if contract.level > 0 or contract.kind != "delivery":
+			return "Meet %s first" % who.name
+	if Career.level(client) < contract.level:
+		return "Level %d with %s" % [contract.level, who.name]
+	if contract.station == &"kryos" and CareerJobs.shut(contract.design):
+		return "Needs the parts of Kryos Express"
+	if contract.kind == "passenger" and not _vista():
+		return "Needs a C-04 Vista"
+	return ""
+
+
+## The Vista is open, and in flight the rocket out there has one.
+static func _vista() -> bool:
+	if not Career.is_open("lounge"):
+		return false
+	var scene := (Engine.get_main_loop() as SceneTree).current_scene
+	var rocket: Variant = scene.get("rocket") if scene and scene.get("launched") != null else null
+	return rocket == null or rocket.stack.entries.any(func(row): return row.id == "lounge")
+
+
+## Somebody of the crew has been at this client's station.
+static func met(client: StringName) -> bool:
+	return client == &"office" or String(client) in state().get("met", [])
+
+
+static func visit(client: StringName) -> void:
+	if _client() or not Career.on() or met(client):
+		return
+	_own().met.append(String(client))
+	_changed()
 
 
 static func blank() -> Dictionary:
-	return {"id": "", "status": IDLE, "done": {}, "log": [], "repairs": 0}
+	return {"id": "", "status": IDLE, "done": {}, "log": [], "repairs": 0,
+		"money": Career.START, "rep": {}, "bill": {}, "earned": 0, "receipt": {}, "met": [], "rocket": ""}
 
 
 ## The save of the mode this machine plays (a guest writes into the host's mode).
 static func book() -> String:
 	var session := _session()
-	return CAREER if session and session.career else SAVE
+	return slot_file(slot) if session and session.career else SAVE
+
+
+static func slot_file(n: int) -> String:
+	return CAREER if n <= 1 else "user://career_%d.json" % n
+
+
+static func pick_slot(n: int) -> void:
+	if _client():
+		return
+	switched = switched or n != slot
+	slot = clampi(n, 1, SLOTS)
+	_loaded = ""
+	last_reward = {}
+	_changed()
+
+
+## What the menu shows: {money, jobs, id}, {} for a career that has not begun.
+static func peek(n: int) -> Dictionary:
+	var data := _read(slot_file(n))
+	if data.is_empty() or data.get("rep", {}).is_empty() and data.get("bill", {}).is_empty() and data.get("rocket", "") == "" and int(data.get("repairs", 0)) == 0:
+		return {}
+	var jobs := 0
+	if data.get("done") is Dictionary:
+		for id in data.done: jobs += int(data.done[id])
+	return {"money": int(data.get("money", Career.START)), "jobs": jobs}
+
+
+static func erase_slot(n: int) -> void:
+	if _client():
+		return
+	for path in [slot_file(n), slot_file(n) + ".bak"]:
+		if FileAccess.file_exists(path): DirAccess.remove_absolute(path)
+	if n == slot:
+		switched = true
+		_loaded = ""
+		last_reward = {}
+		_changed()
+
+
+## The save, or the copy made when it was last read well.
+static func _read(path: String) -> Dictionary:
+	for file in [path, path + ".bak"]:
+		if FileAccess.file_exists(file):
+			var parser := JSON.new()
+			if parser.parse(FileAccess.get_file_as_string(file)) == OK and parser.data is Dictionary:
+				return parser.data
+	return {}
 
 
 ## Career: the crew finished a repair.
@@ -81,17 +223,29 @@ static func _own() -> Dictionary:
 	if _loaded != book():
 		_loaded = book()
 		_state = blank()
-		if FileAccess.file_exists(_loaded):
-			var data = JSON.parse_string(FileAccess.get_file_as_string(_loaded))
-			if data is Dictionary:
-				for key in ["id", "status"]:
-					if data.get(key) is String:
-						_state[key] = data[key]
-				if data.get("done") is Dictionary:
-					_state.done = data.done
-				if data.get("log") is Array:
-					_state.log = data.log
-				_state.repairs = int(data.get("repairs", 0))
+		var data := _read(_loaded)
+		if not data.is_empty():
+			var copy := FileAccess.open(_loaded + ".bak", FileAccess.WRITE)
+			if copy: copy.store_string(JSON.stringify(data, "\t"))
+			for key in ["id", "status"]:
+				if data.get(key) is String:
+					_state[key] = data[key]
+			if data.get("done") is Dictionary:
+				_state.done = data.done
+			if data.get("log") is Array:
+				_state.log = data.log
+			_state.repairs = int(data.get("repairs", 0))
+			_state.money = int(data.get("money", Career.START))
+			_state.earned = int(data.get("earned", 0))
+			for key in ["rep", "bill", "receipt"]:
+				if data.get(key) is Dictionary: _state[key] = data[key]
+			if data.get("met") is Array:
+				_state.met = data.met
+			if data.get("rocket") is String:
+				_state.rocket = data.rocket
+			# Careers before v0.0.39 flew Creative's contracts.
+			if _loaded != SAVE and LIST.any(func(c): return String(c.id) == _state.id):
+				_state.id = ""
 			if _state.status not in [ACTIVE, COMPLETE] or by_id(StringName(_state.id)).is_empty():
 				_state.id = ""
 				_state.status = IDLE
@@ -132,6 +286,8 @@ static func active() -> bool:
 
 
 static func hopper_design() -> String:
+	if active() and current().get("design", "") != "":
+		return "res://data/%s.json" % current().design
 	if active() and current().station == &"kryos":
 		return "res://data/kryos_express.json"
 	if active() and current().station != &"kettle":
@@ -149,8 +305,13 @@ static func accept(id: StringName) -> String:
 		return "The host picks the contract."
 	if active() and current().id != id:
 		return "Drop the current contract first."
-	if by_id(id).is_empty():
+	if by_id(id).is_empty() or not Career.on() and by_id(id).has("client_id"):
 		return "Unknown contract."
+	if not active():
+		var why := gate(by_id(id))
+		if why != "":
+			return why
+		takes += 1
 	var s := _own()
 	s.id = String(id)
 	s.status = ACTIVE
@@ -173,6 +334,10 @@ static func complete(crew: Array) -> void:
 	if _client() or not active():
 		return
 	var s := _own()
+	if Career.on():
+		var c := current()
+		last_reward = Career.reward(c)
+		last_reward.merge({"id": c.id, "title": c.title})
 	s.status = COMPLETE
 	s.done[s.id] = int(s.done.get(s.id, 0)) + 1
 	_record(s, s.id, crew)
@@ -205,20 +370,26 @@ static func _changed() -> void:
 ## Guest: the host's state arrived.
 static func mirrored(data: Dictionary) -> void:
 	mirror = {"id": String(data.get("id", "")), "status": String(data.get("status", IDLE)),
-		"done": data.get("done", {}) if data.get("done") is Dictionary else {}, "log": []}
+		"done": data.get("done", {}) if data.get("done") is Dictionary else {}, "log": [],
+		"met": data.get("met", []) if data.get("met") is Array else [],
+		"money": int(data.get("money", Career.START)), "rep": data.get("rep", {}) if data.get("rep") is Dictionary else {}}
 	revision += 1
 
 
 ## What goes over the network (no history).
 static func packed() -> Dictionary:
 	var s := _own()
-	return {"id": s.id, "status": s.status, "done": s.done}
+	return {"id": s.id, "status": s.status, "done": s.done, "money": s.money, "rep": s.rep, "met": s.met}
 
 
 static func save() -> void:
-	var file := FileAccess.open(book(), FileAccess.WRITE)
+	var text := JSON.stringify(_own(), "\t")
+	# Written beside the old one first, so a crash halfway cannot spoil a career.
+	var file := FileAccess.open(book() + ".new", FileAccess.WRITE)
 	if file:
-		file.store_string(JSON.stringify(_own(), "\t"))
+		file.store_string(text)
+		file.close()
+		DirAccess.rename_absolute(book() + ".new", book())
 
 
 ## Test hook: forget everything (memory and file).
@@ -226,6 +397,7 @@ static func reset() -> void:
 	_state = blank()
 	_loaded = book()
 	mirror = {}
+	last_reward = {}
 	revision += 1
 	save()
 
@@ -236,5 +408,5 @@ static func objective() -> String:
 	if c.is_empty():
 		return ""
 	if status() == COMPLETE:
-		return "%s  ·  DELIVERED" % c.title.to_upper()
+		return "%s  ·  %s" % [c.title.to_upper(), "DELIVERED" if c.get("kind", "delivery") == "delivery" else "DONE"]
 	return "%s  ·  %s" % [c.title.to_upper(), c.goal]

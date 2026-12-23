@@ -15,6 +15,9 @@ var backing: Panel
 var rules_box: VBoxContainer
 var rules_text: Label
 var rules: Dictionary = {}     # career (bool) -> its button
+var slots: HBoxContainer       # the saved careers
+var erase: Button
+var sure := false
 
 const LOGO := "res://assets/brand/logo.png"
 const LOGO_WIDTH := 420.0
@@ -250,13 +253,51 @@ func _rules_row() -> void:
 	rules_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	rules_text.custom_minimum_size = Vector2(420,48)
 	rules_text.modulate = Color("#98e2d6")
+	slots = HBoxContainer.new()
+	slots.add_theme_constant_override("separation",8)
+	rules_box.add_child(slots)
+	for n in range(1,Contracts.SLOTS+1):
+		var item := Navigation.button(slots,"",_slot.bind(n))
+		item.custom_minimum_size.y = 62
+		item.add_theme_font_size_override("font_size",16)
+		item.clip_text = true          # three equal cards
+	erase = Navigation.button(rules_box,"",_erase)
+	erase.custom_minimum_size.y = 36
+	erase.add_theme_font_size_override("font_size",17)
 	_choose(Session.career)
 
 
 func _choose(career: bool) -> void:
 	if not Session.is_client(): Session.set_career(career)
 	for key in rules: SetDressing.style_button(rules[key],"go" if key==career else "secondary")
-	rules_text.text = "Things break in flight. Grab a wrench and fix them together." if career else "The sandbox: every part, nothing ever breaks."
+	rules_text.text = "Fly contracts, earn parts, fix what breaks. Saved as you go; the host keeps the career of the crew." if career else "The sandbox: every part, nothing ever breaks."
+	_show_slots()
+
+
+func _slot(n: int) -> void:
+	Session.set_slot(n)
+	_show_slots()
+
+
+## The first press asks, the second one erases.
+func _erase() -> void:
+	if not sure:
+		_show_slots(true)
+		return
+	Contracts.erase_slot(Contracts.slot)
+	_show_slots()
+
+
+func _show_slots(ask := false) -> void:
+	sure = ask
+	slots.visible = Session.career and not Session.is_client()
+	for n in range(1,Contracts.SLOTS+1):
+		var item: Button = slots.get_child(n-1)
+		var had := Contracts.peek(n)
+		item.text = "Career %d\n%s" % [n,"New" if had.is_empty() else "%s  ·  %d done" % [Career.cash(had.money),had.jobs]]
+		SetDressing.style_button(item,"go" if n==Contracts.slot else "secondary")
+	erase.visible = slots.visible and not Contracts.peek(Contracts.slot).is_empty()
+	erase.text = "Erase it for good? Press again" if ask else "Erase career %d" % Contracts.slot
 
 
 ## Solo keeps the original menu; Host and Join open the online lobby panels.

@@ -390,7 +390,7 @@ func _place() -> void:
 		return
 	if kind=="lounge":
 		var other_uid: int = flight.boarding.seat_uid ^ RocketStack.OPPOSITE
-		opposite.visible = flight.boarding.taken.has(other_uid) and not (flight.net and other_uid in flight.net.eva_crew.values())
+		opposite.visible = flight.boarding.taken.has(other_uid) and flight.jobs.seat_uid!=other_uid and not (flight.net and other_uid in flight.net.eva_crew.values())
 		if opposite.visible and flight.net and flight.social:
 			_seat_pose(flight.net.seats.get(other_uid,0))
 		if flight.boarding.seat_uid & RocketStack.OPPOSITE:

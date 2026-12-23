@@ -346,7 +346,7 @@ func supply_checks() -> void:
 	# The relaunched pad from pad_checks: L + S aboard, contract taken -> nothing.
 	check(Contracts.accept(&"supply_kettle") == "", "Contract taken")
 	await ticks(80)
-	check(flight.cargo.crates.is_empty() and flight.cargo.supplied.is_empty(), "Supply: L + S already aboard, no crates on the pad (%d)" % flight.cargo.crates.size())
+	check(flight.cargo.crates.is_empty() and flight.cargo.supplied.is_empty(), "Supply: L + S already aboard, no crates on the pad (%d, supplied %s)" % [flight.cargo.crates.size(), flight.cargo.supplied])
 	# Empty bay: L + S appear beside the rocket, once.
 	var row := row_of(workshop.layout, "cargo")
 	Cargo.set_slot(row, 0, "")

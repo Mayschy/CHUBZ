@@ -95,6 +95,8 @@ func peer_named(text: String) -> int:
 
 func host_run() -> void:
 	session.nick = "Hosty"
+	session._own_career = false     # whatever the profile says
+	session.career = false
 	check(session.host(port) == OK, "Host opens UDP %d" % port)
 	session.start()
 	await until(func(): return hall() != null and hall().net != null, 20)

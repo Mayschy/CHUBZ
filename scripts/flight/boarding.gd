@@ -333,7 +333,8 @@ func _physics_process(dt: float) -> void:
 					label.visible = true
 					label.text = "CREW OUTSIDE   REENTRY IN %s%s" % [eva.clock(left), "   WINCHING IN" if left < eva.WINCH_AT else ""] + ("\n" + notice if notice else "")
 		return
-	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED and not mission.open:
+	var people: Variant = get_parent().get("people")
+	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED and not mission.open and not (people and people.talking()):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	# Finding the hatches walks every part of every body: once per tick is enough.
 	var list := boardable()

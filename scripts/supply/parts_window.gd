@@ -89,7 +89,25 @@ func _card(id: String) -> void:
 		line.position = Vector2(6,row[3])
 		line.size.x = CARD.x-12
 		line.clip_text = true
+	if Career.on():
+		card.get_child(1).text = Career.cash(Career.price(id))
+		card.get_child(1).add_theme_color_override("font_color",Desk.AMBER)
 	cards[id] = card
+
+
+## Career: closed parts are dimmed and name the one who opens them.
+func refresh_locks() -> void:
+	if not Career.on(): return
+	for id in cards:
+		var shut := Career.lock_text(id)
+		var card: Button = cards[id]
+		card.self_modulate = Color(1,1,1,.45) if shut!="" else Color.WHITE
+		card.get_child(0).modulate.a = .55 if shut!="" else 1.
+		card.get_child(1).text = shut.get_slice(",",0)+"  ·  "+shut.get_slice("  ·  ",1) if shut!="" else Career.cash(Career.price(id))
+		card.get_child(1).add_theme_color_override("font_color",Desk.MUTED if shut!="" else Desk.AMBER)
+	var now := shown
+	shown = ""
+	explain(now)
 
 
 func _strip(rows: VBoxContainer) -> void:
@@ -134,11 +152,11 @@ func explain(id: String) -> void:
 	shown = id
 	picture.texture = Thumb.of(id)
 	title.text = Workshop.CATALOG[id].title
-	about.text = PartsGuide.about(id)
+	about.text = PartsGuide.about(id)+("" if Career.is_open(id) else "\nOpens with "+Career.lock_text(id)+".")
 	for old in figures.get_children():
 		figures.remove_child(old)
 		old.queue_free()
-	for pair in PartsGuide.figures(id):
+	for pair in ([["PRICE",Career.cash(Career.price(id))]] if Career.on() else [])+PartsGuide.figures(id):
 		var column := VBoxContainer.new()
 		column.alignment = BoxContainer.ALIGNMENT_CENTER
 		figures.add_child(column)

@@ -56,6 +56,12 @@ var targets: Array = [null,null]     # fingertip points in this node's frame, or
 var partner_hand: Variant = null     # high five: fingertip point in this frame
 var hand_up := 0.0            # crew vote, 0..1
 var gaze := Vector2.ZERO
+# Proportions. The players keep these; scripts/people/person.gd sets its own.
+var frame := Vector3.ONE      # the barrel with everything on it
+var hoist := 0.0              # longer legs lift the barrel
+var socket := SHOULDER        # arm joint on the barrel
+var stance := ANKLE
+var splay := 0.0              # how far the arms hang from the sides
 var accent := SUIT_LIGHT:
 	set(value):
 		if accent!=value:
@@ -235,8 +241,8 @@ func animate(dt: float) -> void:
 		roll += dance.roll*blend
 		twist += dance.twist*blend
 		squeeze *= lerpf(1.0,dance.squash,blend)
-	torso.position = move
-	torso.basis = Basis.from_euler(Vector3(pitch,twist,roll)).scaled_local(Vector3(1.0/sqrt(squeeze),squeeze,1.0/sqrt(squeeze)))
+	torso.position = move+Vector3(0,hoist,0)
+	torso.basis = Basis.from_euler(Vector3(pitch,twist,roll)).scaled_local(Vector3(1.0/sqrt(squeeze),squeeze,1.0/sqrt(squeeze))*frame)
 	head.position = NECK+Vector3(0,float(_body[1])*.55,0)+Vector3(-_sway.x,-absf(_sway.y)*.4,-_sway.z)*.35
 	head.basis = Basis.from_euler(Vector3(_sway.z*1.1-gaze.y*.12+float(_body[1])*-.9,gaze.x*.42+sin(clock*.9)*.03,
 		-_sway.x*1.1+float(_body[0])+sin(clock*1.7)*.02))
@@ -323,7 +329,7 @@ func _walk(dance: Dictionary, blend: float) -> void:
 	for i in 2:
 		var side := i*2-1
 		var foot: Node3D = feet[i]
-		var at := Vector3(side*ANKLE.x,ANKLE.y,0)
+		var at := Vector3(side*stance.x,stance.y,0)
 		var turn := Vector3.ZERO
 		if seated:
 			at += Vector3(0,.05,.30)
@@ -339,7 +345,7 @@ func _walk(dance: Dictionary, blend: float) -> void:
 			at += Vector3(0,.12*maxf(0,side*cos(phase))*stride,.15*s)
 			turn.x = -.36*s
 		if not dance.is_empty():
-			at = at.lerp(Vector3(side*ANKLE.x,ANKLE.y,0)+dance.feet[i],blend)
+			at = at.lerp(Vector3(side*stance.x,stance.y,0)+dance.feet[i],blend)
 			turn = turn.lerp(dance.toes[i],blend)
 		foot.position = at
 		foot.rotation = turn
@@ -348,7 +354,7 @@ func _walk(dance: Dictionary, blend: float) -> void:
 func _rest(i: int, swing: float, splay: float) -> Transform3D:
 	var side := i*2-1
 	var b := Basis.from_euler(Vector3(swing,0,side*splay))
-	return Transform3D(b,Vector3(side*SHOULDER.x,SHOULDER.y,0)-b.y*NEAR)
+	return Transform3D(b,Vector3(side*socket.x,socket.y,0)*frame-b.y*NEAR)
 
 
 func _arm_pose(i: int, dt: float, w: float, dance: Dictionary, blend: float) -> void:
@@ -357,10 +363,10 @@ func _arm_pose(i: int, dt: float, w: float, dance: Dictionary, blend: float) -> 
 	var target: Variant = targets[i]
 	_out[i] = move_toward(_out[i],float(target!=null),dt*(7.0 if target!=null else 5.0))
 	var swing := .62*side*sin(phase)*stride+.05*sin(clock*1.7+i)
-	var splay := .62+.05*sin(clock*2.1)+float(_arm[0])
+	var hang := .62+splay+.05*sin(clock*2.1)+float(_arm[0])
 	if swimming: swing = 1.0+.8*side*sin(phase*1.2)
-	elif airborne: splay += .75
-	var pose := _rest(i,-swing if not swimming else -absf(swing),splay)
+	elif airborne: hang += .75
+	var pose := _rest(i,-swing if not swimming else -absf(swing),hang)
 	pose.origin.y += torso.position.y
 	if i==1 and equipped:
 		pose = _rest(i,-1.32,.05)
@@ -382,7 +388,7 @@ func _arm_pose(i: int, dt: float, w: float, dance: Dictionary, blend: float) -> 
 	if _out[i]>0.0:
 		var last: Vector3 = target if target!=null else hands[i].get_meta("tip",pose.origin)
 		hands[i].set_meta("tip",last)
-		var from := torso.transform*Vector3(side*SHOULDER.x,SHOULDER.y,0)
+		var from := torso.transform*Vector3(side*socket.x,socket.y,0)
 		var axis := (from-last).normalized()
 		if axis.is_zero_approx(): axis = Vector3.UP
 		# Palms face each other around whatever is carried.
@@ -415,7 +421,7 @@ static func _along(y: Vector3) -> Basis:
 ## Shoulder, telescope and cuff follow the wrist.
 func _place(i: int, wrist: Transform3D) -> void:
 	var side := i*2-1
-	var from := torso.transform*Vector3(side*SHOULDER.x,SHOULDER.y,0)
+	var from := torso.transform*Vector3(side*socket.x,socket.y,0)
 	var link := from-wrist.origin
 	var length := link.length()
 	var axis := link/length if length>.02 else Vector3.UP

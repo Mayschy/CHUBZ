@@ -7,7 +7,7 @@ func faults():
 func rules_state() -> Dictionary:
 	var x=faults()
 	if x==null: return {"career":session.career}
-	return {"career":session.career,"book":Contracts.book(),"list":x.packed(),"signs":x.signs.size(),"repairs":x.repairs,
+	return {"career":session.career,"book":Contracts.book(),"money":Career.money(),"level":Career.level(&"kettle"),"list":x.packed(),"signs":x.signs.size(),"repairs":x.repairs,
 		"engine":x.engine_out(),"dark":x.lights_out(LEFT),"rating":flight().rocket.bus.rating()}
 
 func client_command(command:String,args:Array):
@@ -32,6 +32,9 @@ func host_run():
 	session.nick="Hosty"
 	session.career=true      # not stored: both processes share one profile here
 	session._own_career=true
+	Contracts.reset()
+	Contracts._own().money=100000
+	for client in Career.CLIENTS: Contracts._own().rep[String(client)]=100
 	check(workshop.decode(FileAccess.get_file_as_string("res://data/kryos_express.json")) and workshop.valid(),"Kryos Express")
 	check(session.host(port)==OK,"Host opens UDP %d"%port)
 	session.start()
@@ -40,6 +43,7 @@ func host_run():
 	await seconds(1.)
 	var g:Dictionary=await ask(a,"now")
 	check(g.career and not await ask(a,"own"),"The guest plays by the host's rules and keeps the own choice")
+	var cost:=Career.cost(workshop.layout)
 	nav.go(nav.PAD)
 	await until(func(): return faults()!=null and flight().net!=null and flight().net.ready_peers.has(a),60)
 	var f=flight()
@@ -48,6 +52,8 @@ func host_run():
 	check(await until(func(): return f.net.seats.get(LEFT)==a,5),"Guest sits in Horizon")
 	check(x._manned(LEFT),"The host knows Horizon is manned")
 	var wing:int=f.rocket.bus.panels[0].uid
+	g=await ask(a,"now")
+	check(Career.money()==100000-cost and g.money==Career.money() and g.level==5,"The guest sees the till after the rocket is paid: %s"%[g.get("money")])
 	x.strike("lights",LEFT)
 	x.strike("solar",wing)
 	await seconds(.6)

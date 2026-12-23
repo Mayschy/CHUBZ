@@ -39,6 +39,7 @@ var throttle_command: float = 0.0
 var launched := false:
 	set(value):
 		launched = value
+		if value: Career.flown()
 		boarding.launched = value
 var layers: Array[CanvasLayer] = []
 var boarding := preload("res://scripts/flight/boarding.gd").new()
@@ -75,6 +76,10 @@ var net: Node = null
 var cargo: Node = null
 ## v20 station: ground stations, fuel pump, contract progress (scripts/flight/station.gd).
 var station: Node = null
+## Judge of the running contract, passengers and crates at the stations (scripts/flight/jobs.gd).
+var jobs: Node = null
+## The five people on the stations and talking to them (scripts/people/people.gd).
+var people: Node = null
 ## v28 warp: up to x100 time warp with a crew vote online (scripts/flight/warp.gd).
 var warp: Node = null
 ## Career breakdowns and repairs (scripts/flight/faults.gd).
@@ -164,7 +169,10 @@ func _ready() -> void:
 	add_child(cargo)
 	station = preload("res://scripts/flight/station.gd").new()   # v20 station
 	station.flight = self
+	jobs = preload("res://scripts/flight/jobs.gd").new()
+	jobs.flight = self
 	add_child(station)
+	add_child(jobs)
 	var wreck := preload("res://scripts/flight/wreck.gd").new()
 	wreck.flight = self
 	add_child(wreck)
@@ -184,6 +192,9 @@ func _ready() -> void:
 	faults = preload("res://scripts/flight/faults.gd").new()
 	faults.flight = self
 	add_child(faults)
+	people = preload("res://scripts/people/people.gd").new()
+	people.flight = self
+	add_child(people)
 
 
 func _leave_seat() -> void:
@@ -504,6 +515,16 @@ func can_return_home() -> bool:
 	if rocket.global_position.distance_squared_to(pad)>HOME_RANGE*HOME_RANGE: return false
 	if not launched: return rocket.freeze and not rocket.broken and rocket.global_position.distance_to(pad)<.25
 	return home_rest>=.8 and _resting_home()
+
+
+## Career: how many parts of each kind stand unbroken on the ground, wherever they are.
+func standing() -> Dictionary:
+	var out := {}
+	for body in [rocket]+detached:
+		if not is_instance_valid(body) or body.broken or not body.is_inside_tree(): continue
+		if not (body.on_ground or body.wet>0) or body.linear_velocity.length()>1.5: continue
+		for row in body.stack.entries: out[String(row.id)] = int(out.get(String(row.id),0))+1
+	return out
 
 
 func _return_to_hangar() -> void:
