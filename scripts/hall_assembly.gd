@@ -5,7 +5,9 @@ signal notice_requested(text: String, tint: Color)
 signal selection_requested(index: int)
 
 const RADIAL := RocketPart.RADIAL
-const THICKNESS := {"sunbook":1.24,"solar":.45,"drogue":.4,"ladder":.38,"leg":.40,"big_leg":1.12,"rcs":.56,"lamp":.216,"fin":.184,"wing":.184,"brace":.246,"ejector":.246}
+const THICKNESS := {"sunbook":1.24,"solar":.45,"drogue":.4,"ladder":.38,"crew_rail":.2,"leg":.40,"big_leg":1.12,"rcs":.56,"lamp":.216,"fin":.184,"wing":.184,"brace":.246,"ejector":.246}
+const RAIL_CATCH := 1.1           # rocket metres along the hull
+const RAIL_PULL := .45
 var hall: HallSession
 
 var joint: PinJoint3D
@@ -209,7 +211,7 @@ func spawn_part(id: String,base: Vector3) -> RigidBody3D:
 	body.collision_mask = hall.FLOOR_LAYER | hall.ATTACHED_LAYER | hall.FREE_LAYER | hall.RAIL_LAYER | hall.GANTRY_LAYER | 8
 	body.axis_lock_angular_x = true
 	body.axis_lock_angular_z = true
-	body.mass = part.dry_mass+part.propellant
+	body.mass = maxf(1.,part.dry_mass+part.propellant)   # the crew rail weighs nothing on paper
 	body.linear_damp = 1.2
 	body.angular_damp = 6.0
 	body.continuous_cd = true
@@ -263,7 +265,12 @@ func best_snap(body: Node3D) -> Dictionary:
 				if not RocketPart.compatible(f,port):
 					continue
 				var pos := RocketPart.align(f,port,here)
-				var distance := pos.distance_to(here)
+				var pull := 0.0
+				if id=="crew_rail":
+					var line := _in_line(pos,f,port)
+					pos = line.pos
+					pull = line.pull
+				var distance := pos.distance_to(here)-pull
 				if distance >= best_distance:
 					continue
 				var test := entry.duplicate()
@@ -328,6 +335,27 @@ func overlaps(test: Dictionary) -> bool:
 		if Workshop.overlap(test,row):
 			return true
 	return false
+
+
+## A rail section near the end of another one in the same column closes up to it, and
+## `pull` makes that column win over its neighbours 15 degrees to the side.
+func _in_line(pos: Vector3, fixed: Dictionary, port: Dictionary) -> Dictionary:
+	# Never below the engine bell: the rocket would stand on its rail.
+	var low := INF
+	for row in Workshop.layout:
+		if not row.id in RADIAL: low = minf(low,row.pos.y-Workshop.part(row).height*.5)
+	var bottom: float = low+Workshop.CATALOG.crew_rail.height*.5
+	pos.y = maxf(pos.y,bottom)
+	var best := pos
+	var near := RAIL_CATCH
+	for row in Workshop.layout:
+		if row.id!="crew_rail" or Vector2(row.pos.x-pos.x,row.pos.z-pos.z).length()>RocketPart.RAIL_PLAY: continue
+		for side in [-1,1]:
+			var spot := Vector3(row.pos.x,row.pos.y+side*Workshop.CATALOG.crew_rail.height,row.pos.z)
+			if spot.y>bottom-.001 and absf(spot.y-pos.y)<near and RocketPart.rail_rests(fixed,spot+port.pos):
+				near = absf(spot.y-pos.y)
+				best = spot
+	return {"pos":best,"pull":RAIL_PULL if near<RAIL_CATCH else 0.0}
 
 
 func attach(body: RigidBody3D,hit: Dictionary) -> void:

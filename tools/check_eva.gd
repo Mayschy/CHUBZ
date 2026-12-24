@@ -43,8 +43,10 @@ func run():
 	r.linear_velocity = v
 	check(eva.reentry_time(b)==INF,"Stable orbit has no reentry clock")
 	check(b.can_exit(),"80 km stable orbit "+str(b.exit_state()))
-	var pod = eva.hatch(b,-1)
-	if pod.is_empty(): quit(1); return
+	check(eva.hatch(b,original).kind=="pilot","The pilot leaves through the capsule")
+	var pod = b.hatches()[1]
+	b.enter_seat(pod.uid,pod.kind)
+	original = pod.uid
 	var row = r.stack.entries[pod.index]
 	var turn = row.turn
 	var normal = eva.outward(pod)
@@ -57,10 +59,10 @@ func run():
 	var neighbor: int = (pod.index+1)%r.stack.parts.size()
 	var saved = r.stack.positions[neighbor]
 	r.stack.positions[neighbor] = pod.local+normal*(pod.radius+.6)
-	check(eva.hatch(b,pod.uid).is_empty(),"Obstructed hatch stays shut")
+	check("blocked" in str(b.exit_state()) and not b.can_exit() and eva.mount(b,pod.uid)==null,"Obstructed hatch stays shut: "+str(b.exit_state()))
 	r.stack.positions[neighbor] = saved
 	b.disembark()
-	check(eva.active and b.outside and eva.held and b.exit_uid!=original,"Passenger hatch, initially gripping")
+	check(eva.active and b.outside and eva.held and b.exit_uid==original,"Passenger hatch, initially gripping")
 	if not eva.active: quit(1); return
 	var stage: int = f.stage
 	f._ignite()
@@ -93,7 +95,7 @@ func run():
 	for i in 900: eva.move(p,1./60.,Vector3.ZERO)
 	check(eva.held and eva.near(p),"Winch recovers without fuel")
 	eva.key(b,KEY_F)
-	check(not b.outside and b.seat_uid==original and not f.eva_busy() and f.camera.current,"Seat, camera and controls restored")
+	check(not b.outside and b.seat_uid==original and b.seat=="passenger" and not f.eva_busy() and f.camera.current,"Seat, camera and controls restored")
 	b.disembark()
 	r.angular_velocity = Vector3.UP*.12
 	eva.tick(b,.016)
@@ -123,8 +125,11 @@ func run():
 		r.position = Vector3.UP*(f.world.top+3000)
 		eva.tick(b,1./60.)
 		check(not eva.active and not b.outside and b.seat_uid==original,"Sat back down before reentry (%.1f s left)" % eva.reentry_time(b))
-	await circle("polar")
-	await circle("kryos_express")
+	await seats()
+	await circle("polar",1)
+	await circle("kryos_express",1)
+	await circle("kryos_express",0)
+	await circle("small",0)
 	print("Failures: ",failures)
 	quit(int(failures>0))
 
@@ -197,9 +202,70 @@ func report(what: String, ok: bool) -> void:
 	inside = 0
 
 
-func circle(craft: String) -> void:
+## Capsule with a parachute on one tank: nobody but the pilot.
+func small() -> void:
 	var w = root.get_node("Workshop")
-	check(w.decode(FileAccess.get_file_as_string("res://data/%s.json" % craft)),craft)
+	var rows := []
+	var y := 0.0
+	for id in ["engine","tank","capsule","chute"]:
+		var h: float = w.CATALOG[id].height
+		rows.append(w.item(id,Vector3.UP*(y+h*.5)))
+		y += h
+	w.layout = rows
+	w.stages = 1
+
+
+func open(craft: String) -> bool:
+	var w = root.get_node("Workshop")
+	if craft=="small":
+		small()
+		return w.valid()
+	return w.decode(FileAccess.get_file_as_string("res://data/%s.json" % craft))
+
+
+## In orbit, engines off, on the pad's scene.
+func orbit(craft: String):
+	check(open(craft),craft)
+	change_scene_to_file("res://scenes/launch.tscn")
+	await scene_changed
+	var f = current_scene
+	for i in 12: await physics_frame
+	var r = f.rocket
+	f.launched = true
+	r.freeze = true
+	r.on_ground = false
+	r.position = Vector3.UP*90000
+	r.linear_velocity = Vector3.RIGHT*sqrt(f.world.mu/(f.world.radius+90000))
+	r.angular_velocity = Vector3.ZERO
+	r.throttle = 0
+	return f
+
+
+## Every seat of every kind has its own hatch, its bar outside the hull and its way back.
+func seats() -> void:
+	for craft in ["small","orbiter","hopper","polar","kryos_express","kryos_vista"]:
+		var f = await orbit(craft)
+		var b = f.boarding
+		var eva = b.eva
+		var spots := []
+		f.rocket.stabilization = false
+		for h in b.hatches():
+			b.enter_seat(h.uid,h.kind)
+			var name := "%s, %s" % [craft,f.rocket.stack.parts[h.index].id]
+			check(b.can_exit(),name+": "+str(b.exit_state()))
+			b.disembark()
+			if not eva.active: check(false,name+" outside"); continue
+			var at: Vector3 = f.rocket.to_local(eva.rail.to_global(eva.REST+eva.BELT))
+			for i in 4: await physics_frame
+			check(f.eva_busy() and f.rocket.stabilization and b.seat=="" and b.exit_uid==h.uid and not solid(eva,eva.rail.to_global(eva.REST+eva.BELT)) and eva.cable.hull.distance(eva.REST+eva.BELT)>.27,name+": at the bar, clear of the hull, attitude held")
+			for other in spots: check(at.distance_to(other)>.9,name+": room beside the others (%.2f m)" % at.distance_to(other))
+			spots.append(at)
+			eva.key(b,KEY_F)
+			check(not b.outside and b.seat==h.kind and b.seat_uid==h.uid,name+": back in the same seat")
+
+
+func circle(craft: String, seat: int) -> void:
+	check(open(craft),craft)
 	change_scene_to_file("res://scenes/launch.tscn")
 	await scene_changed
 	var f = current_scene
@@ -214,6 +280,9 @@ func circle(craft: String) -> void:
 	r.linear_velocity = Vector3.RIGHT*sqrt(f.world.mu/(f.world.radius+90000))
 	r.angular_velocity = Vector3.ZERO
 	r.throttle = 0
+	var chair: Dictionary = b.hatches()[seat]
+	b.enter_seat(chair.uid,chair.kind)
+	craft += " "+chair.kind
 	if not b.can_exit(): check(false,craft+" exit "+str(b.exit_state())); return
 	for open in 2:
 		if open==1:

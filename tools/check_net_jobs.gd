@@ -107,9 +107,9 @@ func host_run():
 	check(await until(func(): return Contracts.status()==Contracts.COMPLETE,12),"The plates are home")
 	await seconds(1.)
 	g=await ask(a,"jobs")
-	check(g.banner and g.pay_on and g.pay.contains("3 500") and g.pay.contains("Crumb"),"Pay banner on the guest's screen: %s"%g.pay)
+	check(g.banner and g.pay_on and g.pay.contains("3 850") and g.pay.contains("Crumb"),"Pay banner on the guest's screen: %s"%g.pay)
 	check(g.new.contains(workshop.CATALOG["titan"].title) and g.reward.get("opened")==["titan"],"And what opened: %s"%g.new)
-	check(g.money==Career.money() and g.money==purse+3500 and g.level==2,"Same money and level (%d, %d)"%[g.money,g.level])
+	check(g.money==Career.money() and g.money==purse+3850 and g.level==2,"Same money and level (%d, %d)"%[g.money,g.level])
 
 	# A passenger takes a seat nobody else can have.
 	Contracts._own().rep["kettle"]=75

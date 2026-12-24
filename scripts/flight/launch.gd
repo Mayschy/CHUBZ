@@ -82,6 +82,10 @@ var jobs: Node = null
 var people: Node = null
 ## v28 warp: up to x100 time warp with a crew vote online (scripts/flight/warp.gd).
 var warp: Node = null
+## The seconds before lift-off and people left behind (v0.0.40).
+var ignite_wait := preload("res://scripts/flight/ignition.gd").new()
+var watch := preload("res://scripts/flight/crew_watch.gd").new()
+var chairs := preload("res://scripts/flight/crew_chairs.gd").new()
 ## Career breakdowns and repairs (scripts/flight/faults.gd).
 var faults: Node = null
 var angles: Vector2 = Vector2(.51,.21)
@@ -182,6 +186,9 @@ func _ready() -> void:
 		net = preload("res://scripts/net/flight_net.gd").new()
 		net.flight = self
 		add_child(net)
+	for part in [ignite_wait,watch]:
+		part.flight = self
+		add_child(part)
 	warp = preload("res://scripts/flight/warp.gd").new()   # v22 warp, after net (outside check)
 	warp.flight = self
 	add_child(warp)
@@ -189,6 +196,8 @@ func _ready() -> void:
 	add_child(social)
 	cabin=preload("res://scripts/flight/horizon.gd").new()
 	add_child(cabin)
+	chairs.flight = self
+	add_child(chairs)
 	faults = preload("res://scripts/flight/faults.gd").new()
 	faults.flight = self
 	add_child(faults)
@@ -198,7 +207,9 @@ func _ready() -> void:
 
 
 func _leave_seat() -> void:
-	pilot.mode = ""
+	if not net or net.local_pilot():
+		ignite_wait.cancel()
+		pilot.mode = ""
 	for node in get_children():
 		if node is CanvasLayer and node.visible and not node.has_meta("keep_outside"):
 			node.hide()
@@ -227,22 +238,22 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if event.physical_keycode==KEY_I:
 		# Every seated Chubz may look around inside its own capsule or pod.
-		cockpit.toggle()
+		if boarding.seat=="chair": chairs.toggle()
+		else: cockpit.toggle()
 		return
 	if net and net.eva_crew.size() and event.physical_keycode==KEY_R:
-		if net.local_pilot(): net.recall_eva()
+		if boarding.seat!="": net.recall_eva()
 		return
 	if net and not net.key(event.physical_keycode):
 		return
 	match event.physical_keycode:
 		KEY_O: rocket.bus.toggle()
-		KEY_N: rocket.toggle_legs()
-		KEY_P:
-			if rocket.has_chute: rocket.recovery.toggle_arm()
+		KEY_N: jobs.key(Session.me(),"legs")
+		KEY_P: jobs.key(Session.me(),"chute")
 		KEY_G:
-			if not eva_busy() and guided_design and (not finished or hopper):
-				pilot.toggle(self)
+			guide()
 		KEY_X:
+			ignite_wait.cancel()
 			if pilot.mode=="Kryos orbit": pilot.status = "Land on Kryos"
 			pilot.mode = ""
 			throttle_command = 0
@@ -301,6 +312,7 @@ func _physics_process(delta: float) -> void:
 		airborne = false
 		_finish(rocket.touchdown<=SAFE_TOUCHDOWN_SPEED and rocket.basis.y.dot(rocket.up())>MIN_LANDING_ALIGNMENT and not rocket.recovery.damaged)
 	if eva_busy():
+		rocket.stabilization = true      # perhaps nobody is left inside to correct a drift
 		throttle_command = 0
 		rocket.throttle = 0
 		rocket.steering = Vector3.ZERO
@@ -447,10 +459,31 @@ func _manual_stage() -> void:
 	if net and not net.stage_pressed():
 		return
 	pilot.mode = ""
-	_ignite()
+	launch_or_stage()
+
+
+## A press on the stage button: the first one only starts the engines, see ignition.gd.
+func launch_or_stage() -> void:
+	if launched: _ignite()
+	elif staging.ready(): ignite_wait.begin(_ignite)
+
+
+## The autopilot key. It presses the button itself, with the same wait.
+func guide() -> void:
+	if eva_busy() or not guided_design or (finished and not hopper): return
+	if ignite_wait.running():
+		ignite_wait.cancel()
+		pilot.mode = ""
+		return
+	ignite_wait.deferring = not launched and staging.ready()
+	pilot.toggle(self)
+	ignite_wait.deferring = false
 
 
 func _ignite() -> void:
+	if ignite_wait.deferring:
+		ignite_wait.begin(_ignite)
+		return
 	if warp and warp.factor == 100:
 		warp.ask("stop")
 	staging.ignite()

@@ -131,6 +131,8 @@ func host_run() -> void:
 	# --- liftoff
 	net.trace_on = true
 	f._manual_stage()
+	check(not f.launched and f.ignite_wait.running(), "Host starts the engines, the clamps hold")
+	await until(func(): return f.launched, 6)
 	check(f.launched, "Host ignites")
 	await seconds(1.0)
 	await compare(client, 1, "After 1 s")
@@ -159,6 +161,7 @@ func host_run() -> void:
 	f._manual_stage()
 	await seconds(.5)
 	f._manual_stage()
+	f.rocket.recovery.toggle_arm()      # P: the chute is not on a stage any more
 	check(f.rocket.recovery.chute_state == "Armed", "Host chute armed (%s)" % f.rocket.recovery.chute_state)
 	f.throttle_command = 0
 	await seconds(1.0)
@@ -187,7 +190,7 @@ func host_run() -> void:
 	report = await ask(client, "report")
 	check(report.pilot and not net.local_pilot(), "Client holds the cockpit (%s)" % str(report.seats))
 	await ask(client, "fly", [1.0, true])
-	await until(func(): return f.launched, 3)
+	await until(func(): return f.launched, 7)
 	check(f.launched, "Client pilot's Space ignites on the host")
 	await until(func(): return f.ground.agl(f.rocket.position) > 3.5, 20)
 	check(f.throttle_command > .9 and f.ground.agl(f.rocket.position) > 3.5, "Client throttle flies the host rocket (%.2f, %.1f m up, %.1f m/s)" % [f.throttle_command, f.ground.agl(f.rocket.position), f.rocket.linear_velocity.length()])
@@ -209,8 +212,10 @@ func host_run() -> void:
 	print("[host] state packet %d bytes" % net.bytes_state)
 	# --- back to the hangar
 	nav.go(HALL)
-	await seconds(3.0)
-	report = await ask(client, "report")
+	for i in 10:
+		await seconds(1.0)
+		report = await ask(client, "report")
+		if report is Dictionary and report.scene == HALL: break
 	check(report is Dictionary and report.scene == HALL, "Client follows the host back to the hangar (%s)" % str(report.get("scene") if report is Dictionary else report))
 	session.leave("", false)
 	finish()
@@ -296,7 +301,7 @@ func pod_run() -> void:
 	print("[host] client crew list: %s" % str(crew))
 	await ask(client, "key", [KEY_SPACE])
 	await seconds(.5)
-	check(not f.launched, "Passenger Space does nothing")
+	check(not f.launched and not f.ignite_wait.running(), "Passenger Space does nothing")
 	await ask(client, "gesture", [3])
 	await seconds(.3)
 	check(f.social.moves.get(client,[0])[0] == 3, "Passenger emote reaches the host (%s)" % str(net.emotions))
@@ -305,6 +310,7 @@ func pod_run() -> void:
 	# beside the hull can break the rocket.)
 	var out = await ask(client, "exit")
 	check(out, "Client passenger leaves the pod after touchdown")
+	await until(func(): return f.net.outside_of.get(client, false), 4)
 	await seconds(.6)
 	check(not net.seats.has(pod), "Host freed the pod (%s)" % str(net.seats))
 	check(f.net.outside_of.get(client, false), "Host gets the client's outside pose")

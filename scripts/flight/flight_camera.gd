@@ -36,6 +36,11 @@ func follow(weight: float) -> void:
 		var vertical := .6-flight.ground.clearance(flight.camera_target)
 		flight.camera.position = flight.camera_target+up*vertical+sideways*sqrt(maxf(1.0,flight.distance*flight.distance-vertical*vertical))
 	flight.camera.look_at(flight.camera_target,up)
+	var quake: float = flight.ignite_wait.shake*.0045
+	if quake>0.:
+		var t := Time.get_ticks_msec()*.001
+		flight.camera.rotate_object_local(Vector3.UP,sin(t*53.)*quake)
+		flight.camera.rotate_object_local(Vector3.RIGHT,sin(t*67.+1.)*quake)
 
 
 func handle_input(event: InputEvent) -> void:

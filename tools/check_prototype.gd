@@ -72,6 +72,10 @@ func _run() -> void:
 	var body: RocketBody = flight.rocket
 	check(body.freeze and body.fuel == 560.0, "Launch begins on pad with full tank")
 	flight.ignition.pressed.emit()
+	check(flight.ignite_wait.running() and not flight.launched and body.freeze, "The clamps hold while the engines spool up")
+	for frame in 240:
+		if flight.launched: break
+		await physics_frame
 	for frame in 120:
 		await physics_frame
 	var altitude := body.position.y

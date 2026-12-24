@@ -22,6 +22,7 @@ func _init(stack: RocketStack) -> void:
 		var pos := stack.positions[i]
 		var area := part.height*part.radius*2.0
 		match part.id:
+			&"crew_rail": continue      # a friend costs the pilot nothing
 			&"fin", &"wing":
 				fins.append(pos)
 				fin_areas.append(.34 if part.id=="wing" else .13)

@@ -10,7 +10,8 @@ const CORD := Color("#ffcd59")
 const GUIDE := Vector3(0,-.214,.052)
 
 
-static func mount(parent: Node3D, anchor: Vector3, outward: Vector3) -> Node3D:
+## `sunk`: how far the shell of a tapered hull lies behind its radius; brackets bridge it.
+static func mount(parent: Node3D, anchor: Vector3, outward: Vector3, sunk := 0.0) -> Node3D:
 	var rail := Node3D.new()
 	rail.name = "EVA Handrail"
 	var z := outward.normalized()
@@ -22,6 +23,9 @@ static func mount(parent: Node3D, anchor: Vector3, outward: Vector3) -> Node3D:
 		var x: float = side*.275
 		SetDressing.box(rail,Vector3(.108,.17,.19),Vector3(x,0,-.185),STEEL)
 		SetDressing.box(rail,Vector3(.067,.07,.124),Vector3(x,0,-.051),EDGE)
+		if sunk>0:
+			SetDressing.box(rail,Vector3(.06,.09,sunk),Vector3(x,-.02,-.27-sunk*.5),GRIP)
+			SetDressing.box(rail,Vector3(.06,.09,sunk*.6),Vector3(side*.16,-.23,-.24-sunk*.3),GRIP)
 		for y in [-.058,.058]:
 			_axle(rail,Vector3(x,y,-.086),.012,.013,ALLOY,true)
 		_axle(rail,Vector3(x,0,0),.044,.076,EDGE)

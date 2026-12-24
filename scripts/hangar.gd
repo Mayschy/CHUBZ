@@ -55,7 +55,7 @@ func _ready() -> void:
 	side.add_child(staging)
 	staging.setup(self)
 	var catalog := {"Flight":["capsule","passenger","chute","shield","lamp","rcs"],"Power":["engine","heavy"],
-		"Tanks":["tank","wide","adapter"],"Joints":["ring","wide_ring","brace","ejector"],"Fins":["fin","wing"],"Access":["ladder","leg","big_leg"]}
+		"Tanks":["tank","wide","adapter"],"Joints":["ring","wide_ring","brace","ejector"],"Fins":["fin","wing"],"Access":["ladder","crew_rail","leg","big_leg"]}
 	var picker := OptionButton.new()
 	picker.add_theme_font_size_override("font_size",24)
 	rows.add_child(picker)

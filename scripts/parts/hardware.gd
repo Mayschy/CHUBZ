@@ -12,6 +12,10 @@ static func dress(model: Node3D, row: Dictionary, rows: Array) -> void:
 	if row.id=="ladder":
 		model.add_to_group("chubz_ladder")
 		_ladder_mount(model,row,rows)
+	if row.id=="crew_rail":
+		model.add_to_group("chubz_crew_rail")
+		model.join(row,rows)
+		_rail_struts(model,row,rows)
 	if row.id in ["lamp","leg","rcs","solar","sunbook","drogue"]:
 		cabin_bracket(model,row,rows)
 	if row.id=="cargo":
@@ -101,6 +105,33 @@ func lowest_y() -> float:
 func absorb(body: RigidBody3D, index: int) -> float:
 	var shape := body.shape_owner_get_owner(body.shape_find_owner(index))
 	return shape.get_meta("absorb",1.) if shape else 1.
+
+
+## Wall of a part `h` above its middle, INF where nothing can hold a strut.
+static func _wall(row: Dictionary, h: float) -> float:
+	var spec: RocketPart = load("res://data/parts/%s.tres"%row.id)
+	if row.id in RocketPart.RADIAL or absf(h)>spec.height*.5: return INF
+	match String(row.id):
+		"passenger": return .63
+		"capsule": return clampf(.69-(h+.495)*.3125,.325,.69)
+		"shoulder": return lerpf(1.55,.69,h/spec.height+.5)
+		"taper": return lerpf(1.55,1.05,h/spec.height+.5)
+		"adapter": return lerpf(1.05,.68,h/spec.height+.5)
+	return spec.radius
+
+
+## The track is straight, the hull is not: feet that hang in the air get a strut.
+static func _rail_struts(model: Node3D, row: Dictionary, rows: Array) -> void:
+	var turn := RocketPart.orientation(row)
+	for foot in [-.76,-.255,.255,.76]:
+		var at: Vector3 = row.pos+turn*Vector3(-.085,foot,0)
+		for other in rows:
+			var off: Vector3 = at-other.pos
+			var gap := off.slide(Vector3.UP).length()-_wall(other,off.y*(-1. if other.get("flipped",false) else 1.))
+			if gap<.02 or gap>.9 or off.slide(Vector3.UP).normalized().dot(turn.x)<.99: continue
+			for z in [-.06,.06]:
+				SetDressing.box(model,Vector3(gap+.03,.05,.035),Vector3(-.08-gap*.5,foot,z),Color("#495766"))
+			break
 
 
 static func _ladder_mount(model:Node3D,row:Dictionary,rows:Array) -> void:

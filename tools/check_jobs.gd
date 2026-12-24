@@ -257,7 +257,7 @@ func _flights():
 	check(Contracts.offers(&"kettle").size()>0 and Contracts.lock(Contracts.by_id(&"kettle_tea"))=="","Kettle Flats may be flown now")
 
 	# The wave: only from the cable, only up there.
-	await pad("hopper",&"office_wave")
+	await pad("orbiter",&"office_wave")          # no crew pod: the pilot does it
 	take_off()
 	f.social.request("move",5)
 	await ticks(40)
@@ -266,7 +266,7 @@ func _flights():
 	f.airborne = true
 	f.rocket.linear_velocity = Vector3(900,300,0)
 	await ticks(10)
-	f.boarding.eva.start(f.boarding,f.boarding.eva.hatch(f.boarding,-1).uid)
+	f.boarding.eva.start(f.boarding,f.boarding.seat_uid)
 	await ticks(40)
 	check(f.boarding.eva.active and not done(),"Outside, not waving yet")
 	f.social.request("move",5)

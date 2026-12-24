@@ -3,6 +3,8 @@ extends Node
 
 signal capture_requested
 
+const Hatch = preload("res://scripts/flight/eva_hatch.gd")
+
 var hall: HallSession
 var display: Label3D
 var console_ui: Array = []
@@ -115,7 +117,9 @@ func refresh() -> void:
 	if Career.on():
 		hall.status.text += "\nBalance %s" % Career.cash(Career.money())
 		if no.begins_with("Short"): hall.status.text += "\n"+dearest()
-	hall.status.modulate = SetDressing.WARNING if hall.launch.disabled or twr <= 1 else SetDressing.READY
+	var shut := Hatch.warnings(Workshop.layout)
+	if shut: hall.status.text += "\n"+"\n".join(shut)
+	hall.status.modulate = SetDressing.WARNING if hall.launch.disabled or twr <= 1 or shut else SetDressing.READY
 
 
 ## Where the money sits: the three dearest kinds on the crane.

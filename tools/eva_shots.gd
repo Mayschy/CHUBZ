@@ -1,6 +1,6 @@
 extends SceneTree
 ## Pictures of the EVA cable around a ship. Needs a renderer:
-##   godot --path . --audio-driver Dummy --resolution 960x540 --script res://tools/eva_shots.gd -- OUT_DIR [craft] [only,names]
+##   godot --path . --audio-driver Dummy --resolution 960x540 --script res://tools/eva_shots.gd -- OUT_DIR [craft] [only,names] [seat: 0 the capsule, 1.. the pods]
 var out := "user://"
 var eva
 var b
@@ -62,6 +62,8 @@ func run():
 	r.linear_velocity = Vector3.RIGHT*sqrt(f.world.mu/(f.world.radius+160000))
 	r.throttle = 0
 	for i in 5: await physics_frame
+	var seat: Dictionary = b.hatches()[int(args[3]) if args.size()>3 else 0]
+	b.enter_seat(seat.uid,seat.kind)
 	b.disembark()
 	p = b.player
 	eva.rail.add_child(cam)

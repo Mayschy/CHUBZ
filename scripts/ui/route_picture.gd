@@ -87,7 +87,7 @@ static func _climb(c: Control, contract: Dictionary) -> void:
 		c.draw_circle(core+Vector2(0,-92),7,Desk.WARM,true,-1,true)
 		return
 	# Height on a square-root scale: 1 km and 80 km both have to be readable.
-	var tops := {&"office_ground":1000.,&"office_ten":10000.,&"office_soft":3000.,&"office_engine":5000.,&"office_stage":2000.,&"office_space":70000.,&"office_wave":80000.}
+	var tops := {&"office_ground":1000.,&"office_ten":10000.,&"office_crew":10000.,&"office_soft":3000.,&"office_engine":5000.,&"office_stage":2000.,&"office_space":70000.,&"office_wave":80000.}
 	var y := func(h: float) -> float: return ground-sqrt(h/90000.)*size.y*.72
 	c.draw_rect(Rect2(2,ground,size.x-4,size.y-ground-3),Color("#1d4a4d"))
 	c.draw_line(Vector2(2,ground),Vector2(size.x-2,ground),Color("#3f8f86"),4,true)

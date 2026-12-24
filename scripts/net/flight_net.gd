@@ -40,6 +40,7 @@ var pilot_uid: int = -1
 var have_map: bool = false
 var inputs: Dictionary = {}       # host: peer -> {throttle, steering, time}
 var emotions: Dictionary = {}     # peer -> last emote 1..4 in a seat
+var places: Dictionary = {}       # peer -> planet coordinates of a Chubz on foot
 var outside_of: Dictionary = {}   # peer -> walking outside (from poses)
 var avatars := preload("res://scripts/net/flight_avatars.gd").new()
 var outcome: String = ""          # host: last mission report, for late joiners
@@ -74,7 +75,7 @@ func _ready() -> void:
 	process_physics_priority = 100    # after launch's origin shift and every RocketBody
 	Session.roster_changed.connect(_roster)
 	flight.staging.separated.connect(_separated)
-	seat_list = RocketStack.seat_rows(flight.rocket.stack.entries)
+	seat_list = RocketStack.seat_rows(flight.rocket.stack.entries)+RocketStack.chair_rows(flight.rocket.stack.entries)
 	for seat in seat_list:
 		if seat.kind == "pilot":
 			pilot_uid = seat.uid
@@ -150,7 +151,7 @@ func local_pilot() -> bool:
 ## staging.ignite(): nobody can stage from an empty cockpit.
 func pilot_away() -> bool:
 	var peer := pilot_peer()
-	if peer == 0:
+	if peer == 0 or eva_crew.has(peer):
 		return true
 	return flight.boarding.outside if peer == Session.me() else false
 
@@ -171,7 +172,7 @@ func key(code: int) -> bool:
 	match code:
 		KEY_C, KEY_F, KEY_H, KEY_V:
 			return true
-	if not local_pilot():
+	if not local_pilot() and not (code in [KEY_P, KEY_N] and my_seat() != -999):
 		return false
 	if Session.is_host():
 		return true
@@ -250,8 +251,8 @@ func _eva_request(peer: int, leave: bool) -> void:
 	var b := flight.boarding
 	if leave:
 		var uid := my_seat_of(peer)
-		var reason := EVA.unsafe(b)
-		if uid<0 or EVA.hatch(b,uid).is_empty(): reason = "passenger seat required"
+		var reason := EVA.shut(b,uid) if uid>=0 else "no seat"
+		if reason=="": reason = EVA.unsafe(b)
 		if reason:
 			if peer==1: eva_denied(reason)
 			else: Session.send(rpc_id.bind(peer,"eva_denied",reason),40)
@@ -279,6 +280,8 @@ func eva_state(crew: Dictionary) -> void:
 	var b := flight.boarding
 	if crew.has(Session.me()):
 		b.eva.start(b,crew[Session.me()])
+		# No way out on this machine after all: never keep everybody's engines locked for it.
+		if not b.eva.active: request_eva(false)
 	elif b.eva.active:
 		b.eva.finish(b)
 	if avatars:
@@ -337,7 +340,7 @@ func _grant(peer: int, uid: int) -> void:
 	elif flight.jobs.seat_uid == uid:
 		reason = flight.jobs.seat_note()
 	elif seats.has(uid) and seats[uid] != peer:
-		reason = "Cockpit taken" if kind == "pilot" else "Crew pod taken"
+		reason = "Cockpit taken" if kind == "pilot" else "Jump seat taken" if kind == "chair" else "Crew pod taken"
 	if reason != "":
 		if peer == 1:
 			_refuse(reason)
@@ -506,29 +509,32 @@ func act(kind: String, args: Array) -> void:
 	if kind == "emote":
 		_emoted_everywhere(peer, clampi(int(args[0]), 1, 4) if args.size() else 1)
 		return
+	if kind == "chute":              # v0.0.40: P and N are everybody's
+		flight.jobs.key(peer, "chute")
+		return
 	if kind == "legs":
-		# The pilot, or anyone outside next to the rocket (trusted in this spike).
 		var body: RocketBody = bodies.get(int(args[0]) if args.size() else 1, flight.rocket)
-		if is_instance_valid(body) and not body.broken:
+		if body == flight.rocket and is_instance_valid(body) and not body.broken:
+			flight.jobs.key(peer, "legs")
+		elif is_instance_valid(body) and not body.broken:
 			body.toggle_legs()
 		return
-	if pilot_peer() != peer:
+	if kind == "recall":
+		# Anyone who sits inside may call the others in.
+		if my_seat_of(peer) != -999 and not eva_crew.has(peer): recall_eva()
+		return
+	if pilot_peer() != peer or eva_crew.has(peer):
 		return
 	match kind:
-		"recall": recall_eva()
 		"stage":
 			flight.pilot.mode = ""
-			flight._ignite()
+			flight.launch_or_stage()
 		"stability":
 			flight.rocket.stabilization = not flight.rocket.stabilization
 		"solar": flight.rocket.bus.toggle()
-		"chute":
-			if not flight.rocket.broken and flight.rocket.has_chute:
-				flight.rocket.recovery.toggle_arm()
-		"guide":
-			if not flight.eva_busy() and flight.guided_design and (not flight.finished or flight.hopper):
-				flight.pilot.toggle(flight)
+		"guide": flight.guide()
 		"cut":
+			flight.ignite_wait.cancel()
 			flight.pilot.mode = ""
 			flight.throttle_command = 0
 
@@ -589,11 +595,13 @@ func lift_drive(motion: float) -> void:
 
 
 @rpc("authority", "unreliable_ordered")
-func lift_at(height: float) -> void:
+func lift_at(height: float, speed: float) -> void:
 	if not Session.is_client():
 		return
 	lift_states += 1
 	flight.boarding.lift_target = height
+	flight.boarding.lift_rate = speed
+	flight.boarding.lift_age = 0.0
 
 
 # ---------------------------------------------------------------- frame loop
@@ -705,6 +713,12 @@ func hello_flight() -> void:
 		Session.send(rpc_id.bind(peer, "emoted", other, emotions[other]), 12)
 
 
+## The body that carries seat `uid` now.
+func seat_body(uid: int) -> RocketBody:
+	var where: Dictionary = preload("res://scripts/flight/seats.gd").locate([flight.rocket] + flight.detached, uid)
+	return where.body if not where.is_empty() else null
+
+
 func my_seat_of(peer: int) -> int:
 	for uid in seats:
 		if seats[uid] == peer:
@@ -730,7 +744,7 @@ func _send_state() -> void:
 	bytes_state = Packet.size(packet)
 	Session.to_peers(self, ready_peers, "state", packet, bytes_state)
 	if flight.boarding.get("shared_lift") and flight.boarding.rig:
-		Session.to_peers(self, ready_peers, "lift_at", [flight.boarding.deck_height], 8)
+		Session.to_peers(self, ready_peers, "lift_at", [flight.boarding.deck_height, flight.boarding.drive.speed], 12)
 
 
 # ---------------------------------------------------------------- client: state and events
@@ -854,6 +868,7 @@ func _show_pose(peer: int, stamp: float, planet: PackedFloat64Array, yaw: float,
 	var wind := bool(emotion & EVA.WIND)
 	var jet := (emotion >> 8) & 255   # v18 jetpack: see _pose_tick
 	emotion &= 0xFF
+	if out and not eva: places[peer] = planet
 	if outside_of.get(peer, false) != out:
 		outside_of[peer] = out
 		_crew()

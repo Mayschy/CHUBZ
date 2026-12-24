@@ -4,7 +4,11 @@ extends Resource
 
 const RAIL_COUNT := 24
 ## Parts that hang on a side rail instead of joining the stack.
-const RADIAL := ["solar","sunbook","drogue","lamp","fin","wing","brace","ejector","ladder","leg","big_leg","rcs"]
+const RADIAL := ["solar","sunbook","drogue","lamp","fin","wing","brace","ejector","ladder","crew_rail","leg","big_leg","rcs"]
+## A crew rail section may bridge a joint: its middle can stand this far past the end of the tank.
+const RAIL_SLACK := .62
+## Cabins are a centimetre wider than tanks. One straight track serves both.
+const RAIL_PLAY := .012
 
 @export var id: StringName
 @export var title: String
@@ -60,9 +64,16 @@ static func orientation(entry: Dictionary) -> Basis:
 # and graph reconstruction after loading or separating stages.
 static func align(fixed: Dictionary, moving: Dictionary, desired: Vector3) -> Vector3:
 	var pos: Vector3 = fixed.pos-moving.pos
-	var span: float = fixed.get("span",moving.get("span",0.0))
+	var span: float = fixed.get("span",moving.get("span",0.0))+maxf(fixed.get("slack",0.0),moving.get("slack",0.0))
 	pos.y = clampf(desired.y,pos.y-span,pos.y+span)
 	return pos
+
+
+## The foot of a crew rail section at `at` rests on this mount.
+static func rail_rests(mount: Dictionary, at: Vector3) -> bool:
+	var off: Vector3 = at-mount.pos
+	var out: float = off.dot(mount.dir)
+	return absf(off.y)<=mount.span+RAIL_SLACK+.0005 and absf(out)<=RAIL_PLAY and (off.slide(Vector3.UP)-mount.dir*out).length()<.001
 
 
 func sockets(entry: Dictionary) -> Array:
@@ -88,10 +99,11 @@ func sockets(entry: Dictionary) -> Array:
 				radius,"mount","Rail",fittings))
 			result.back().span = height*.5-.045
 	if radial:
-		var fitting := "rung" if id=="ladder" else "foot"
+		var fitting := "rung" if id in ["ladder","crew_rail"] else "foot"
 		if id in ["solar","sunbook","drogue","lamp","leg","rcs"]: fitting = "utility"
 		if id=="big_leg": fitting = "saddle"
 		result.append(port(entry,"inner",Vector3.LEFT,radius,fitting,"Rail",["mount"]))
+		if id=="crew_rail": result.back().slack = RAIL_SLACK
 		if id in ["brace","ejector"]:
 			result.append(port(entry,"outer",Vector3.RIGHT,radius,"clamp","Rail",["mount"]))
 	if entry.get("flipped",false) and (thrust or id=="chute"):

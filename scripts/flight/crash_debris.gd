@@ -33,7 +33,7 @@ func shatter(body: RocketBody) -> void:
 		piece.physics_material_override.bounce = .13
 		piece.gravity_scale = 0
 		var propellant: float = stack.entries[i].remaining if body.priority else part.propellant*body.fuel/maxf(1,stack.fuel_capacity)
-		piece.mass = part.dry_mass+propellant
+		piece.mass = maxf(4.,part.dry_mass+propellant)
 		spilled += propellant
 		capacity += part.propellant
 		var model := part.model.instantiate() as Node3D

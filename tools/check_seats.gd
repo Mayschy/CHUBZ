@@ -135,7 +135,7 @@ func passenger(workshop):
 	await ticks(10)
 	check(is_equal_approx(access.deck_height,access.high) and access.near_seat().get("uid",-2)==pilot,"Ride up to the capsule")
 	await key(KEY_Q,true)
-	await ticks(40)
+	await ticks(52)
 	check(is_equal_approx(access.deck_height,access.levels[pod]),"Lift pauses at the pod on the way down")
 	await key(KEY_Q,false)
 	await ticks(4)

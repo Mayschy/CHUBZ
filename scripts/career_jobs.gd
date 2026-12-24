@@ -12,7 +12,7 @@ extends RefCounted
 
 const SHARE := 1./3.
 const HOME := &"home"
-const DEFAULTS := {"kind": "delivery", "station": &"", "from": &"", "need": {}, "limits": {}, "passenger": &"",
+const DEFAULTS := {"kind": "delivery", "station": &"", "from": &"", "need": {}, "limits": {}, "passenger": &"", "fault": "",
 	"once": false, "design": "hopper_xl"}
 const CRATES := {"L": 1, "S": 1}
 ## The Hopper XL parts: without them nobody but Crumb can be reached.
@@ -27,6 +27,9 @@ const OFFICE := [
 	{"id": &"office_ten", "title": "Ten kilometres", "pay": 900, "rep": 7, "level": 1,
 		"goal": "Reach 10 km and land alive",
 		"brief": "Ten times the last one, for less than twice the money. The office calls this a career. Open the parachute on the way down, not on the way up."},
+	{"id": &"office_crew", "title": "Minor leak", "pay": 1300, "rep": 8, "level": 1, "fault": "leak",
+		"goal": "Reach 10 km, repair the leak on the way and land alive",
+		"brief": "Training. Somewhere above two kilometres a tank will start to leak, we have seen to that. A friend on a J-1 jump seat fixes it with a wrench in a few seconds. Alone you do it from the cabin with K, which takes longer and impresses nobody."},
 	{"id": &"office_soft", "title": "Soft hands", "pay": 1200, "rep": 8, "level": 1,
 		"goal": "Climb over 3 km, then touch down under 5 m/s",
 		"brief": "The landing field has filed a complaint about the last few arrivals. Please put one down gently, so that we have something to enclose with the reply."},
@@ -41,7 +44,7 @@ const OFFICE := [
 		"brief": "At seventy kilometres the sky gives up. There is nothing to sign there and nobody to meet, but the insurance changes, and the insurance would like to know."},
 	{"id": &"office_wave", "title": "Wave", "pay": 2700, "rep": 12, "level": 3,
 		"goal": "Leave the hatch on an EVA above 80 km and wave (B)",
-		"brief": "A telescope club has paid for a wave. Climb out of a crew pod, face any direction and wave. They will not see you. They have been told that you will be there."},
+		"brief": "A telescope club has paid for a wave. Open the hatch, climb out, face any direction and wave. They will not see you. They have been told that you will be there."},
 	{"id": &"office_orbit", "title": "Full circle", "pay": 3000, "rep": 13, "level": 3,
 		"goal": "Fly once around Chubterra above the air",
 		"brief": "Go up, turn right and keep missing the ground until you are back where you started. The Orbiter in Saved Rockets was drawn for exactly this. The office will not have moved."},

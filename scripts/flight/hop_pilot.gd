@@ -141,8 +141,9 @@ func toggle(f) -> void:
 	# A canopy opens with 6 g: fragile goods land on the engine alone.
 	if f.rocket.recovery.chute_state == "Packed" and soft_accel == INF:
 		f.rocket.recovery.toggle_arm()
-	f.rocket.freeze = false
-	f.launched = true
+	if not f.ignite_wait.running():      # still spooling up: staging.gd lets go
+		f.rocket.freeze = false
+		f.launched = true
 	mode = "Climb"
 	on_target = false
 	since_predict = 1e9

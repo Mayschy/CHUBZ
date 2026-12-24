@@ -83,6 +83,25 @@ static func seat_rows(entries: Array) -> Array:
 	return seats
 
 
+## Jump seats (v0.0.40): one for every unbroken column of crew rail sections, lowest first.
+## [{"uid": the lowest section, "kind": "chair", "sections": uids bottom to top}]
+static func chair_rows(entries: Array) -> Array:
+	var rails := entries.filter(func(row): return row.id=="crew_rail")
+	rails.sort_custom(func(a,b): return a.pos.y<b.pos.y or (a.pos.y==b.pos.y and a.uid<b.uid))
+	var columns := []
+	for row in rails:
+		var home := {}
+		for column in columns:
+			var gap: Vector3 = row.pos-column.top
+			if Vector2(gap.x,gap.z).length()<.01 and absf(gap.y-1.9)<.02: home = column
+		if home.is_empty():
+			columns.append({"uid":int(row.uid),"kind":"chair","sections":[int(row.uid)],"top":row.pos})
+		else:
+			home.sections.append(int(row.uid))
+			home.top = row.pos
+	return columns
+
+
 func _init(tanks: int) -> void:
 	if tanks < 0:
 		return

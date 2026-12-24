@@ -294,6 +294,9 @@ func celebrate(reward := {}) -> void:
 		banner_left = BANNER_SECONDS + 3.0
 		var who: Dictionary = Career.CLIENTS[StringName(reward.client)]
 		banner_pay.text = "+ %s   ·   %s  +%d   ·   level %d" % [Career.cash(reward.pay), who.name, reward.rep, reward.level]
+		var friends: int = reward.get("friends", 0)
+		if friends > 0:
+			banner_sub.text += "\nCrew of %d: %d%% more pay, %d%% more reputation" % [friends + 1, roundi(friends * Career.FRIEND_PAY * 100.0), roundi(friends * Career.FRIEND_REP * 100.0)]
 		if reward.get("quality", 1.0) < .995:
 			banner_sub.text += "\nThe goods had a hard time: %d%% of the pay" % roundi(reward.quality * 100.0)
 		banner_pay.show()

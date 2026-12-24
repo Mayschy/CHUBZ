@@ -63,7 +63,11 @@ var shaper := Terrain.main()
 var puppet: bool = false
 
 
+var gear_stuck := false        # career: a jammed leg (faults.gd)
+
+
 func toggle_legs() -> void:
+	if gear_stuck: return
 	gear_down = not gear_down
 	for row in stack.entries:
 		if RocketPart.leg(row.id): row.deployed = gear_down
@@ -358,6 +362,7 @@ func _burn(dt: float) -> void:
 			reserved += row.remaining
 		else:
 			row.power = throttle*row.limit/100.0 if row.get("active",false) and not row.get("fault",false) else 0.0
+			if row.get("fire",false): row.power *= .6
 			if spec.id=="aurora":
 				row.power *= RocketForces.aurora_limit(altitude())
 				row.power*=electric_limit

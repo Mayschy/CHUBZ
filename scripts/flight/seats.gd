@@ -5,12 +5,17 @@ extends RefCounted
 
 const PILOT := "pilot"
 const PASSENGER := "passenger"
+const CHAIR := "chair"             # jump seat on a crew rail, crew_chairs.gd
 const SEAT_PARTS := ["capsule","passenger","lounge","horizon"]
+
+## Jump seats of this flight: seat uid -> {section (uid of the rail part under it now), local (belt, in the body)}.
+static var riding := {}
 
 
 ## The body that holds the seat part and the part's index in its stack, or {}.
 ## Broken bodies are included so the caller can see that its seat is gone.
 static func locate(bodies: Array, uid: int) -> Dictionary:
+	if riding.has(uid): uid = riding[uid].section
 	for body in bodies:
 		if not is_instance_valid(body) or body.stack==null:
 			continue
@@ -42,6 +47,7 @@ static func hatches(bodies: Array) -> Array:
 			continue
 		for i in stack.entries.size():
 			var row: Dictionary = stack.entries[i]
+			if row.id=="crew_rail": found[int(row.uid)] = {"body":body,"index":i}
 			if row.id in SEAT_PARTS:
 				found[int(row.uid)] = {"body":body,"index":i}
 				entries.append(row)
@@ -52,6 +58,14 @@ static func hatches(bodies: Array) -> Array:
 		var part_uid: int = seat.uid & ~RocketStack.OPPOSITE
 		if found.has(part_uid):
 			result.append(_hatch(seat.uid,seat.kind,found[part_uid]))
+	for uid in riding:
+		var chair: Dictionary = riding[uid]
+		if not found.has(chair.section): continue
+		var hatch := _hatch(uid,CHAIR,found[chair.section])
+		hatch.local = chair.local
+		hatch.position = hatch.body.to_global(chair.local)
+		hatch.radius = .55
+		result.append(hatch)
 	return result
 
 

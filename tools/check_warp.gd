@@ -7,6 +7,7 @@ extends SceneTree
 ## staging and at touchdown; it never starts on the ground. The Hopper's
 ## autopilot flies the same climb under x4 as under x1.
 
+const SPOOL := 210        # ticks the clamps hold the rocket after G (ignition.gd), and some
 var failures := 0
 var f: Node
 
@@ -60,6 +61,7 @@ func measure(n: int) -> Array:
 func climb(n: int, ticks: int) -> float:
 	await pad()
 	press(KEY_G)
+	while not f.launched and f.ignite_wait.running(): await physics_frame
 	var start := Engine.get_physics_frames()
 	var raised := false
 	while Engine.get_physics_frames() - start < ticks:
@@ -69,6 +71,49 @@ func climb(n: int, ticks: int) -> float:
 			while f.warp.factor < n:
 				press(KEY_PERIOD)
 	return f.ground.agl(f.rocket.position)
+
+
+## v0.0.40: under the open main canopy x2 and x4 are fine, down to 70 m.
+func parachute() -> void:
+	await pad()
+	f.launched = true
+	var b = f.rocket
+	var up: Vector3 = b.up()
+	b.fuel = 0.0
+	b.on_ground = false
+	b.freeze = false
+	b.position += up * (1400.0 - f.ground.agl(b.position))
+	b.linear_velocity = -up * 40.0
+	b.reset_physics_interpolation()
+	b.recovery.arm()
+	var early := ""
+	for i in 60 * 40:
+		await physics_frame
+		if f.warp.canopy() or b.broken:
+			break
+		if early == "" and b.recovery.chute_state == "Deploying":
+			press(KEY_PERIOD)
+			early = f.warp.reason
+	check(early.contains("parachute opening") and f.warp.factor == 1, "Not while the canopy opens (%s)" % early)
+	var high: float = f.ground.agl(b.position)
+	check(f.warp.canopy() and high > 400.0, "Canopy fully open at %.0f m, %.1f m/s" % [high, b.linear_velocity.length()])
+	check(f.warp.blocker(2) == "" and f.warp.blocker(4) == "" and f.warp.blocker(10).contains("×4 is enough"), "x2 and x4 allowed, x10 not (%s)" % f.warp.blocker(10))
+	press(KEY_PERIOD)
+	await frames(5)
+	check(f.warp.factor == 2, "x2 holds under the canopy")
+	press(KEY_PERIOD)
+	press(KEY_PERIOD)
+	await frames(5)
+	check(f.warp.factor == 4 and f.warp.reason.contains("×4 is enough"), "x4 holds, the next step is refused (%s)" % f.warp.reason)
+	var at := 0.0
+	for i in 60 * 240:
+		await physics_frame
+		if f.warp.factor == 1:
+			at = f.ground.agl(b.position)
+			break
+	check(at > 60.0 and at < 70.5 and f.warp.reason.contains("almost down"), "Back to x1 at %.1f m (%s)" % [at, f.warp.reason])
+	press(KEY_PERIOD)
+	check(f.warp.factor == 1 and f.warp.reason.contains("almost down"), "...and it stays there")
 
 
 func run() -> void:
@@ -84,7 +129,10 @@ func run() -> void:
 	press(KEY_PERIOD)
 	check(warp.factor == 1 and Engine.time_scale == 1.0 and warp.reason.contains("launch first"), "On the pad . does nothing (%s)" % warp.reason)
 	press(KEY_G)
-	for i in 400:
+	check(not f.launched and f.ignite_wait.running(), "G starts the engines, the clamps hold")
+	press(KEY_PERIOD)
+	check(warp.factor == 1 and warp.reason.contains("launch first"), "No warp while they spool up")
+	for i in 400+SPOOL:
 		await physics_frame
 		if f.ground.agl(f.rocket.position) > 60.0:
 			break
@@ -157,7 +205,7 @@ func run() -> void:
 	for i in 60:
 		await physics_frame
 	press(KEY_G)
-	for i in 400:
+	for i in 400+SPOOL:
 		await physics_frame
 		if f.ground.agl(f.rocket.position) > 60.0:
 			break
@@ -201,6 +249,7 @@ func run() -> void:
 	f.rocket.position -= f.rocket.up()*10000
 	await frames(3)
 	check(f.warp.factor == 1 and f.warp.reason.contains("200 km"), "Descending through 200 km stops x100")
+	await parachute()
 	# ---- the hop autopilot: the same climb at x1 and x4 (same 1/60 s steps)
 	var plain: float = await climb(1, 1800)
 	var fast: float = await climb(4, 1800)

@@ -424,6 +424,7 @@ func host_run() -> void:
 	elif players_wanted==3 and "--eva" in OS.get_cmdline_user_args():
 		check(workshop.decode(FileAccess.get_file_as_string("res://data/polar.json")) and workshop.valid(),"Polar Express with a shared lounge")
 	elif passenger_part():
+		if "--eva-guest" in OS.get_cmdline_user_args(): pods += 1      # a pod for the host, who does not fly
 		design(pods)
 		check(workshop.valid(), "Layout engine/tank/%d crew pod(s)/capsule is valid" % pods)
 	else:
@@ -678,6 +679,15 @@ func host_run() -> void:
 		check(not f.eva_busy(),"Controls back for the pilot")
 		await host_leaves(clients,"suborbital EVA")
 		return finish()
+	if "--eva-all" in OS.get_cmdline_user_args():
+		await everybody_out(f,clients)
+		await host_leaves(clients,"everybody out")
+		return finish()
+	if "--eva-guest" in OS.get_cmdline_user_args():
+		await guest_pilot_out(f,a)
+		if clients.size()>1: await host_leaves(clients.slice(1),"guest pilot")
+		else: session.leave("",false)
+		return finish()
 	# Optional two- or three-process orbital EVA scenario.
 	if "--eva" in OS.get_cmdline_user_args():
 		var r = f.rocket
@@ -688,7 +698,7 @@ func host_run() -> void:
 		r.linear_velocity = Vector3.RIGHT*sqrt(f.world.mu/(f.world.radius+100000))
 		r.reset_physics_interpolation()
 		await seconds(2.)
-		check(not f.boarding.can_exit(),"Pilot stays inside")
+		check(f.boarding.can_exit(),"The pilot may go too: "+str(f.boarding.exit_state()))
 		await ask(a,"tap",[KEY_I])
 		await seconds(1.)
 		var cabin = await ask(a,"cabin_test")
@@ -780,7 +790,7 @@ func host_run() -> void:
 		await ask(a, "tap", [KEY_SPACE])
 		await seconds(1.0)
 		sa = await ask(a, "fstate")
-		check(not f.launched and not sa.get("launched", true), "Alfa's Space as passenger does not ignite (host %s, Alfa %s)" % [f.launched, sa.get("launched")])
+		check(not f.launched and not f.ignite_wait.running() and not sa.get("launched", true), "Alfa's Space as passenger does not ignite (host %s, Alfa %s)" % [f.launched, sa.get("launched")])
 	else:
 		skip("Passenger Space does nothing", "Alfa is not a passenger")
 
@@ -1093,6 +1103,161 @@ func host_leaves(clients: Array, where: String) -> void:
 	await seconds(1.5)
 
 
+# ---------------------------------------------------------------- everybody may go outside
+
+
+## Handrails on the rocket, one for each Chubz outside.
+func rails(f) -> int:
+	return f.rocket.get_children().filter(func(n): return n.has_node("EVA Tether") and not n.is_queued_for_deletion()).size()
+
+
+func in_orbit(f) -> void:
+	var r = f.rocket
+	f.launched = true
+	r.position = Vector3.UP*100000
+	r.on_ground = false
+	r.freeze = false
+	r.linear_velocity = Vector3.RIGHT*sqrt(f.world.mu/(f.world.radius+100000))
+	r.reset_physics_interpolation()
+	await seconds(2.)
+
+
+func leave_hatch(peer := 0) -> void:
+	if peer: probe.rpc_id(peer,"run","hold",[KEY_F,.95])
+	else: hold_key(KEY_F,.95)
+
+
+func let_go(peer: int) -> void:
+	await ask(peer,"tap",[KEY_E])
+	await seconds(.25)
+	await ask(peer,"hold",[KEY_S,1.])
+	await seconds(1.6)
+
+
+func host_lets_go(f) -> void:
+	key(KEY_E,true)
+	key(KEY_E,false)
+	await seconds(.1)
+	hold_key(KEY_S,1.)
+	await seconds(1.6)
+	check(f.boarding.eva.active and not f.boarding.eva.held,"Host drifts off the bar")
+
+
+## The host flies and goes out first, then the whole crew; the winch brings everybody home.
+func everybody_out(f, clients: Array) -> void:
+	var a: int = clients[0]
+	var b = f.boarding
+	var own := {1: f.net.my_seat_of(1)}
+	for peer in clients: own[peer] = f.net.my_seat_of(peer)
+	await in_orbit(f)
+	leave_hatch()
+	await seconds(1.6)
+	check(b.eva.active and f.net.eva_crew=={1: f.net.pilot_uid} and b.eva.held,"Pilot out through the capsule")
+	var stage: int = f.stage
+	f._ignite()
+	f.pilot.toggle(f)
+	await seconds(.3)
+	check(f.stage==stage and f.pilot.mode=="" and f.rocket.delivered_thrust==0. and f.warp.blocker(2)!="" and f.rocket.stabilization,"Staging, autopilot and warp stay locked")
+	var seen = await ask(a,"eva_status")
+	check(seen[2]==1 and "R   Recall crew" in seen[4] and seen[6][0]=="ok","Guest inside sees the pilot, may recall or follow "+str(seen))
+	await ask(a,"ask_seat",[f.net.pilot_uid])
+	await seconds(.6)
+	check(f.net.seats[f.net.pilot_uid]==1 and f.net.my_seat_of(a)==own[a],"The cockpit stays the pilot's")
+	await host_lets_go(f)
+	await ask(a,"tap",[KEY_R])
+	await seconds(3.)
+	check(b.eva.active and b.eva.held,"A guest's R winches the pilot in")
+	for peer in clients: leave_hatch(peer)
+	await seconds(2.)
+	check(f.net.eva_crew==own,"Everybody is out: %s" % str(f.net.eva_crew))
+	check(rails(f)==clients.size()+1 and await ask(a,"eva_rails")==clients.size()+1,"One bar for each on both machines")
+	for peer in clients:
+		seen = await ask(peer,"eva_status")
+		check(seen[0] and seen[1] and seen[2]==clients.size(),"Guest sees all the others outside "+str(seen))
+		await let_go(peer)
+	await host_lets_go(f)
+	# 40 s above the air, on the way down.
+	var r = f.rocket
+	var up: Vector3 = r.up()
+	r.linear_velocity = up*-150
+	r.position += up*(f.world.top+15000.-r.altitude())
+	var left: float = b.eva.reentry_time(b)
+	while left>42. and left<INF:
+		r.position -= up*400.
+		left = b.eva.reentry_time(b)
+	r.reset_physics_interpolation()
+	check(left>31.,"Falling, %.0f s to the air" % left)
+	await until(func(): return b.eva.reentry_time(b)<b.eva.WINCH_AT-1.5,20)
+	var pulled: bool = b.eva.winding or b.eva.held
+	for peer in clients:
+		seen = await ask(peer,"eva_status")
+		pulled = pulled and seen[0] and (seen[5] or seen[1])
+	check(pulled and f.net.eva_crew.size()==own.size(),"Nobody inside: the winch starts by itself for all")
+	var down := await until(func(): return not f.eva_busy(),30)
+	left = b.eva.reentry_time(b)
+	await seconds(.8)
+	check(down and left>3. and left<=b.eva.BOARD_AT+1. and not b.outside and b.seat=="pilot" and b.seat_uid==own[1],"Pilot in the cockpit again, %.1f s before the air" % left)
+	for peer in clients:
+		seen = await ask(peer,"eva_status")
+		check(not seen[0] and seen[3]==own[peer] and f.net.my_seat_of(peer)==own[peer],"Guest back in the own seat")
+	check(f.net.local_pilot() and rails(f)==0,"Controls back, no bar left behind")
+
+
+## A guest flies, the host rides in a pod. The guest goes out, comes back, goes out and is gone.
+func guest_pilot_out(f, a: int) -> void:
+	var b = f.boarding
+	var free := -1
+	for seat in f.net.seat_list:
+		if seat.kind!="pilot" and not f.net.seats.has(seat.uid): free = seat.uid
+	f.net._grant(1,free)
+	f.net._grant(a,f.net.pilot_uid)
+	await seconds(.6)
+	check(b.seat=="passenger" and f.net.pilot_peer()==a,"The guest flies, the host is a passenger")
+	await in_orbit(f)
+	leave_hatch(a)
+	await seconds(2.)
+	var seen = await ask(a,"eva_status")
+	check(seen[0] and seen[1] and f.net.eva_crew=={a: f.net.pilot_uid},"Guest pilot out through the capsule "+str(seen))
+	check("R   Recall crew" in b.label.text and b.can_exit(),"Host inside: %s / %s" % [b.label.text,b.exit_state()[1]])
+	var stage: int = f.stage
+	f._ignite()
+	f.net.request_seat(f.net.pilot_uid)
+	await seconds(.4)
+	check(f.stage==stage and f.net.pilot_peer()==a and b.seat=="passenger","Engines locked, the cockpit is taken")
+	await let_go(a)
+	key(KEY_R,true)
+	key(KEY_R,false)
+	await seconds(3.)
+	seen = await ask(a,"eva_status")
+	check(seen[0] and seen[1],"The host's R winches the guest pilot in")
+	await ask(a,"tap",[KEY_F])
+	await seconds(1.)
+	seen = await ask(a,"fstate")
+	check(seen.seat=="pilot" and not f.eva_busy() and f.net.pilot_peer()==a,"Guest pilot back in the cockpit")
+	await ask(a,"tap",[KEY_T])
+	await seconds(.5)
+	check(not f.rocket.stabilization,"and flying again (T reaches the rocket)")
+	leave_hatch(a)
+	await seconds(1.5)
+	leave_hatch()
+	await seconds(1.6)
+	check(f.net.eva_crew.size()==2 and b.eva.active and f.rocket.stabilization,"Both outside, the rocket holds its attitude")
+	await let_go(a)
+	await ask(a,"vanish")
+	var gone := await until(func(): return not session.players.has(a),30)
+	await seconds(.6)
+	check(gone and f.net.eva_crew=={1: free} and f.net.pilot_peer()==0 and rails(f)==1,"The guest is gone: no cable, no seat left behind (crew %s, pilot %d, bars %d)" % [f.net.eva_crew,f.net.pilot_peer(),rails(f)])
+	key(KEY_F,true)
+	key(KEY_F,false)
+	await seconds(.8)
+	check(not b.outside and b.seat_uid==free and not f.eva_busy(),"Host back in the pod, nothing locked")
+	f.net.request_seat(f.net.pilot_uid)
+	await seconds(.4)
+	stage = f.stage
+	f._ignite()
+	check(b.seat=="pilot" and f.stage==stage+1,"Host takes the empty cockpit and stages")
+
+
 # ---------------------------------------------------------------- client
 
 
@@ -1102,7 +1267,8 @@ func client_run() -> void:
 	check(inside, "%s follows the host into the hangar" % session.nick)
 	while session.online():
 		await process_frame
-	if expecting_exit:
+	if vanished: pass
+	elif expecting_exit:
 		check(session.last_message == "The host left the game.", "Host leaving (%s) returns %s to the menu with a message (%s)" % [exit_where, session.nick, session.last_message])
 		await until(func(): return current_scene and current_scene.scene_file_path == nav.MENU, 5)
 		check(current_scene and current_scene.scene_file_path == nav.MENU, "%s is back in the main menu" % session.nick)
@@ -1112,6 +1278,7 @@ func client_run() -> void:
 
 
 var exit_where := ""
+var vanished := false
 var board_note := ""
 
 
@@ -1221,6 +1388,16 @@ func client_command(command: String, args: Array):
 			for avatar in f.net.avatars.avatars.values():
 				if avatar.has("rail") and avatar.frame.visible and avatar.cable.visible: lines += 1
 			return [f.boarding.eva.active,f.boarding.eva.held,lines,f.boarding.seat_uid,f.boarding.label.text,f.boarding.eva.winding,f.boarding.eva.status(f.boarding),f.boarding.player.arms[0].basis.y.length() if f.boarding.eva.active else 0.0]
+		"ask_seat":
+			f.net.request_seat(args[0])
+		"eva_rails":
+			return rails(f)
+		"warp_note":
+			return f.warp.blocker(2)
+		"vanish":
+			vanished = true
+			session.leave.call_deferred("",false)
+			return true
 		"fstate":
 			return fstate()
 		"tap":

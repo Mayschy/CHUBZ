@@ -330,13 +330,13 @@ static func decline() -> String:
 
 
 ## Solo or host: the delivery happened. Records it and tells the guests.
-static func complete(crew: Array, quality := 1.0) -> void:
+static func complete(crew: Array, quality := 1.0, friends := 0) -> void:
 	if _client() or not active():
 		return
 	var s := _own()
 	if Career.on():
 		var c := current()
-		last_reward = Career.reward(c, quality)
+		last_reward = Career.reward(c, quality, friends)
 		last_reward.merge({"id": c.id, "title": c.title})
 	s.status = COMPLETE
 	s.done[s.id] = int(s.done.get(s.id, 0)) + 1

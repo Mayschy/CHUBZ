@@ -19,7 +19,7 @@ func run():
 	check(sound.jukebox.track=="forest" and not sound.liftoff,"Biome music on the pad (%s)" % sound.jukebox.track)
 	f._manual_stage()
 	var ticks := 0
-	while f.rocket.delivered_thrust<=0 and ticks<120:
+	while f.rocket.delivered_thrust<=0 and ticks<330:      # 3 s on the clamps first
 		ticks += 1
 		await physics_frame
 	for i in 6: await process_frame

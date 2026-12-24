@@ -165,6 +165,7 @@ static func _foot(now: Dictionary, done: bool) -> String:
 	if done: return "Paid. The next one is on the list."
 	var where := {"flight": "Nothing to load. Just fly.", "delivery": "Two crates wait on the launch pad.",
 		"passenger": "One passenger waits at %s." % CareerJobs.place(now.from)}
+	if Session.online() and Session.players.size()>1: return "Pays %s.   Each friend aboard at the landing: 10%% more pay, 25%% more reputation." % Career.cash(now.pay)
 	return "Pays %s.   %s" % [Career.cash(now.pay),where.get(now.kind,"Two crates wait at %s." % CareerJobs.place(now.from))]
 
 

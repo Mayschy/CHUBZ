@@ -5,11 +5,12 @@ const Hardware = preload("res://scripts/flight/eva_hardware.gd")
 const Orbit = preload("res://scripts/flight/orbit.gd")
 const World = preload("res://scripts/flight/world.gd")
 const Rope = preload("res://scripts/flight/eva_rope.gd")
+const Hatch = preload("res://scripts/flight/eva_hatch.gd")
 const LIMIT := 45.0           # m along the cable around the hull, stretch included
 const WINCH_SPEED := 3.8
-const REST := Vector3(0,-.43,.44)
+const REST := Hatch.REST
 const EXIT := Hardware.GUIDE+Vector3.BACK*.023
-const BELT := Vector3(0,.39,0)
+const BELT := Hatch.BELT
 const FLAG := 1 << 16
 ## v0.0.25 suborbital EVA: allowed at 80 km+ while the air (60 km) is more
 ## than START_MARGIN away; the winch pulls everybody in at WINCH_AT and the
@@ -37,33 +38,24 @@ var direct := false
 
 
 static func outward(h: Dictionary) -> Vector3:
-	var row: Dictionary = h.body.stack.entries[h.index]
-	return RocketPart.orientation(row)*(Vector3.FORWARD if h.uid & RocketStack.OPPOSITE else Vector3.BACK)
+	var rows: Array = h.body.stack.entries
+	return Hatch.outward(rows[h.index],h.uid) if h.index<rows.size() else Vector3.BACK
 
 
-# Conservative rail-local bounds leave room for the helmet and boots at REST.
-static func clearance(h: Dictionary) -> Array[AABB]:
-	var stack: RocketStack = h.body.stack
-	var z := outward(h)
-	var basis := Basis(Vector3.UP.cross(z),Vector3.UP,z)
-	var anchor: Vector3 = h.local+z*(h.radius+.16)
-	var bounds: Array[AABB] = []
-	for i in stack.parts.size():
-		if i==h.index: continue
-		var part: RocketPart = stack.parts[i]
-		var center: Vector3 = basis.transposed()*(stack.positions[i]-anchor)-BELT
-		var half := Vector3(part.radius+.25,part.height*.5+.52,part.radius+.25)
-		if center.z+half.z>.32:
-			bounds.append(AABB(center-half,2.*half))
-	return bounds
-
-
+## The hatch of seat `uid`, {} when that seat has left the rocket.
 static func hatch(b, uid: int) -> Dictionary:
 	for h in b.hatches():
-		if h.body==b.rocket and h.kind=="passenger" and (uid==h.uid or uid<0 and not b.net):
-			if not clearance(h).any(func(box): return box.has_point(REST)):
-				return h
+		if h.uid==uid and h.body==b.rocket: return h
 	return {}
+
+
+## Why nobody gets out of seat `uid`, "" when the way is clear.
+static func shut(b, uid: int) -> String:
+	var h := hatch(b,uid)
+	if h.is_empty(): return "no hatch here"
+	var stack: RocketStack = b.rocket.stack
+	var by := Hatch.blocker(stack.entries,stack.parts,stack.positions,h.index,uid)
+	return "" if by<0 else "hatch blocked by %s" % Hatch.noun(stack.parts[by].title)
 
 
 ## Seconds until the rocket falls back into the air (World.top) on its current
@@ -128,19 +120,17 @@ static func unsafe(b, starting := true) -> String:
 
 func status(b) -> Array:
 	if pending: return ["wait","EVA   awaiting crew"]
-	if b.net and b.seat!="passenger":
-		return ["locked","EVA   crew pod only"]
-	if hatch(b,b.seat_uid if b.net else -1).is_empty():
-		return ["locked","EVA   no clear crew hatch"]
-	var why := unsafe(b)
+	if b.net and b.seat=="": return ["locked",""]      # a spectator has no hatch
+	var why := shut(b,b.seat_uid)
+	if why=="": why = unsafe(b)
 	return ["locked","EVA   "+why] if why else ["ok","EVA   hold F to exit"]
 
 
 static func mount(b, uid: int) -> Node3D:
+	if shut(b,uid)!="": return null
 	var h := hatch(b,uid)
-	if h.is_empty(): return null
 	var normal := outward(h)
-	return Hardware.mount(b.rocket,h.local+normal*(h.radius+.16),normal)
+	return Hardware.mount(b.rocket,h.local+normal*(h.radius+Hatch.BAR),normal,.17 if h.kind=="pilot" else 0.)
 
 
 func start(b, uid: int) -> void:
@@ -299,6 +289,15 @@ func tick(b, dt: float) -> void:
 		thrust.y += float(Input.is_physical_key_pressed(KEY_SPACE))-float(Input.is_physical_key_pressed(KEY_CTRL))
 	move(p,dt,thrust)
 	draw(b)
+
+
+## For those inside while somebody is out.
+static func watch(b) -> String:
+	var left := reentry_time(b)
+	var text := "CREW OUTSIDE"
+	if left<INF: text += "   REENTRY IN "+clock(left)
+	if left<WINCH_AT: return text+"   WINCHING IN"
+	return text+"     R   Recall crew" if b.seat!="" else text
 
 
 func draw(b) -> void:

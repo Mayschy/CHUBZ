@@ -17,6 +17,9 @@ extends Node
 const STEPS := [1, 2, 4, 10, 100]
 const VOTE_SECONDS := 10.0
 const STOP_AGL := 2000.0
+## v0.0.40: under a fully open canopy the way down may be shortened.
+const CANOPY_MAX := 4
+const CANOPY_AGL := 70.0
 const NOTE_SECONDS := 4.0
 const BASE_TICKS := 60
 const BASE_STEPS := 8
@@ -206,11 +209,19 @@ func blocker(target: int = 1) -> String:
 		return "on the ground"
 	if _outside():
 		return "everybody seated first"
+	if canopy():
+		return "×%d is enough under a parachute" % CANOPY_MAX if target > CANOPY_MAX else "almost down" if flight.ground.agl(b.position) < CANOPY_AGL else ""
 	if b.recovery.inflation > 0.0 or b.recovery.chute_state in ["Drogue", "Deploying", "Deployed"]:
-		return "parachute out"
+		return "parachute opening"
 	if flight.ground.agl(b.position) < STOP_AGL and b.linear_velocity.dot(b.up()) < 0.0:
 		return "below 2 km"
 	return _space_limit(target)
+
+
+## The main canopy is open and the rocket hangs under it.
+func canopy() -> bool:
+	var b: RocketBody = flight.rocket
+	return b.recovery.chute_state == "Deployed" and b.recovery.inflation > .97 and b.linear_velocity.length() < 25.0
 
 
 func _space_limit(target: int) -> String:
@@ -241,6 +252,8 @@ func stop_reason() -> String:
 		return "somebody is outside"
 	if flight.stage != stage_seen:
 		return "staging"
+	if canopy():
+		return "almost down" if flight.ground.agl(b.position) < CANOPY_AGL else "parachute" if factor > CANOPY_MAX else ""
 	if b.recovery.inflation > 0.0 or b.recovery.chute_state in ["Drogue", "Deploying", "Deployed"]:
 		return "parachute opening"
 	if flight.ground.agl(b.position) < STOP_AGL and b.linear_velocity.dot(b.up()) < 0.0:

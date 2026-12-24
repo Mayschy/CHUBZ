@@ -11,7 +11,7 @@ const SPACE := {"heavy":1,"wide":1,"adapter":1,"capsule":1,"chute":1}
 const FLIGHTS := {
 	&"office_ground": {"capsule":1,"tank":1,"engine":1,"chute":1},
 	&"office_ten": {"capsule":1,"tank":2,"engine":1,"chute":1},
-	&"office_soft": SMALL, &"office_engine": SMALL,
+	&"office_crew": SMALL, &"office_soft": SMALL, &"office_engine": SMALL,
 	&"office_stage": {"capsule":1,"tank":2,"engine":2,"chute":1,"ring":1},
 	&"office_space": SPACE,
 	&"office_wave": {"heavy":1,"wide":2,"adapter":1,"passenger":1,"capsule":1,"chute":1},

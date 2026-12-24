@@ -6,7 +6,7 @@ signal lighting(enabled: bool)
 ## Shop cards and atlas slots share this order. Append new parts and rerun tools/build_order_sheet.gd.
 const SHOP_ORDER := ["capsule","chute","shield","lamp","adapter",
 	"tank","wide","engine","heavy","ring","wide_ring","brace","ejector","fin","wing","ladder","leg","big_leg","rcs","passenger","cargo","booster","fairing",
-	"collar","lounge","taper","titan","quad","titan_ring","aurora","horizon","shoulder","battery","solar","drogue","sunbook","titan_shield"]
+	"collar","lounge","taper","titan","quad","titan_ring","aurora","horizon","shoulder","battery","solar","drogue","sunbook","titan_shield","crew_rail"]
 const CATALOG = {
 	"battery":preload("res://data/parts/battery.tres"),
 	"sunbook":preload("res://data/parts/sunbook.tres"),
@@ -25,6 +25,7 @@ const CATALOG = {
 	"booster":preload("res://data/parts/booster.tres"),
 	"fairing":preload("res://data/parts/fairing.tres"),
 	"ladder":preload("res://data/parts/ladder.tres"),
+	"crew_rail":preload("res://data/parts/crew_rail.tres"),
 	"leg":preload("res://data/parts/leg.tres"),
 	"big_leg":preload("res://data/parts/big_leg.tres"),
 	"rcs":preload("res://data/parts/rcs.tres"),
@@ -104,6 +105,9 @@ func ports(rows: Array,exclude := -1) -> Array:
 	for a in result:
 		if a.uid == exclude or a.occupied or a.kind=="mount":
 			continue
+		# A rail section over a joint belongs to the part behind its middle, or else to the next one.
+		if a.has("slack"): _bridge(result,a,exclude,joints)
+		if a.occupied: continue
 		for b in result:
 			if a.uid == b.uid or b.uid == exclude or b.occupied:
 				continue
@@ -124,6 +128,27 @@ func ports(rows: Array,exclude := -1) -> Array:
 			break
 	result.append_array(joints)
 	return result
+
+
+func _bridge(sockets: Array,foot: Dictionary,exclude: int,joints: Array) -> void:
+	var near := INF
+	var hold := {}
+	for b in sockets:
+		if b.kind!="mount" or b.uid in [foot.uid,exclude] or not RocketPart.compatible(foot,b): continue
+		if not RocketPart.rail_rests(b,foot.pos): continue
+		var away: float = maxf(0.,absf(foot.pos.y-b.pos.y)-b.span)
+		if away<near:
+			near = away
+			hold = b
+	if hold.is_empty(): return
+	var mate := hold.duplicate()
+	mate.key += "@"+foot.key
+	mate.pos = foot.pos
+	mate.occupied = true
+	mate.peer_key = foot.key
+	foot.occupied = true
+	foot.peer = mate
+	joints.append(mate)
 
 
 func groups(rows: Array,cuts := []) -> Array:
@@ -179,7 +204,8 @@ func valid() -> bool:
 
 func overlap(a: Dictionary,b: Dictionary) -> bool:
 	var d: Vector3 = a.pos-b.pos
-	return absf(d.y)<(part(a).height+part(b).height)/2-.001 and Vector2(d.x,d.z).length()<part(a).radius+part(b).radius-.001
+	var play := RocketPart.RAIL_PLAY if (a.id=="crew_rail")!=(b.id=="crew_rail") else .001
+	return absf(d.y)<(part(a).height+part(b).height)/2-.001 and Vector2(d.x,d.z).length()<part(a).radius+part(b).radius-play
 
 
 func flight_stack(for_launch := false) -> RocketStack:
@@ -210,11 +236,12 @@ func encode() -> String:
 	return JSON.stringify(result,"",true,true)
 
 
+## Crew rails weigh nothing and make no drag, so a design with them is still that design.
 ## v0.0.20: the current layout is the design stored in `path` (same parts,
 ## positions, stages and stops; loaded cargo does not matter). `refit` also accepts
 ## R-4 blocks bolted on: the autopilots fly such a rocket just the same.
 func matches_file(path: String, refit := false) -> bool:
-	var rows := layout.filter(func(row): return row.id!="rcs") if refit else layout
+	var rows := layout.filter(func(row): return row.id!="crew_rail" and not (refit and row.id=="rcs"))
 	var data = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
 	if not data is Dictionary or not data.get("parts") is Array or data.parts.size() != rows.size():
 		return false
@@ -313,7 +340,7 @@ func decode(raw: String) -> bool:
 	stages = count
 	# Only untouched, unloaded factory designs are upgraded. Float positions
 	# round-trip through Vector3, so comparing the original JSON is unreliable.
-	if count==2 and not data.has("cargo") and not data.has("flipped") and layout.any(func(r): return r.id=="aurora") and not layout.any(func(r): return r.id=="sunbook"):
+	if count==2 and not data.has("cargo") and not data.has("flipped") and layout.any(func(r): return r.id=="aurora") and not layout.any(func(r): return r.id in ["sunbook","crew_rail"]):
 		for path in ["res://data/kryos_33.json","res://data/kryos_32.json","res://data/kryos_vista.json"]:
 			if not matches_file(path): continue
 			var old=JSON.parse_string(FileAccess.get_file_as_string(path))

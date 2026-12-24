@@ -13,7 +13,7 @@ const SIZE := 208.0             # frame of an extra portrait
 const PIXELS := 256             # extra portrait render size (main is 512)
 const GAP := 40.0              # two bezels (up to 19 px each)
 const MARGIN := 32.0
-const TAGS := {"pilot": "PILOT", "passenger": "PASSENGER", "outside": "OUTSIDE",
+const TAGS := {"pilot": "PILOT", "passenger": "PASSENGER", "chair": "JUMP SEAT", "outside": "OUTSIDE",
 	"watching": "WATCHING", "spectator": "WATCHING"}
 
 var flight: FlightSession

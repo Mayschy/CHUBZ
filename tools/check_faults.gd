@@ -38,7 +38,8 @@ func run():
 	b.bus.extension = 1.
 	b.linear_velocity = Vector3.RIGHT*sqrt(f.world.mu/(f.world.radius+110000.))
 	x.wait = 0.
-	for i in 60: x._roll(5.)
+	x.luck = 1.
+	for i in 60: x._roll(60.)
 	check(x.list.is_empty(),"Creative: nothing breaks")
 	s.set_career(true)
 	check(Contracts.book()==Contracts.CAREER,"Career keeps its own book")
@@ -50,7 +51,7 @@ func run():
 		x.made = 0
 		x.wait = 0.
 		x.list.clear()
-		x._roll(1.)
+		x._roll(60.)
 		for row in x.list: kinds[row.kind] = true
 	check(kinds.has("engine") and kinds.has("lights") and kinds.has("solar"),"All three kinds turn up "+str(kinds.keys()))
 	b.throttle = 1.
@@ -59,7 +60,7 @@ func run():
 		x.made = 0
 		x.wait = 0.
 		x.list.clear()
-		x._roll(1.)
+		x._roll(60.)
 		hit = hit or x.list.any(func(r): return r.kind=="engine")
 	check(not hit,"A burning engine never fails")
 	b.throttle = 0.

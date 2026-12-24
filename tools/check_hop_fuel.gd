@@ -62,6 +62,9 @@ func run() -> void:
 	check(p.mode == "" and not f.launched, "%.0f kg, a little short: G refuses (%s)" % [b.fuel, p.status])
 	b.refuel_full()
 	key(f, KEY_G)
+	for i in 210:      # the engines spool up first
+		if f.launched: break
+		await physics_frame
 	check(p.mode == "Climb" and f.launched, "Full tanks: G starts the hop (%s)" % p.status)
 	for i in 120:
 		await physics_frame

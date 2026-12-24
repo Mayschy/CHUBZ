@@ -498,6 +498,7 @@ func eva_shot(name:String,each:Callable,seconds:float,route:Array,around:bool):
 	r.linear_velocity = Vector3.RIGHT*sqrt(f.world.mu/(f.world.radius+150000))
 	r.throttle = 0
 	for i in 5: await physics_frame
+	b.enter_seat(b.hatches()[1].uid,"passenger")      # framed for the Horizon's hatch
 	b.disembark()
 	var p = b.player
 	eva.key(b,KEY_E)

@@ -40,14 +40,16 @@ def pad(s):
         for z in (-1, 1):
             flood(s, (x*11.6, 0, z*10.4), 8.2, yaw=math.degrees(math.atan2(-x*11.6, -z*10.4)))
     # Blast walls: three curved shields with gaps for the road, the lift and the crates.
-    for mid, half in ((150, 17), (210, 17), (270, 14)):
+    # A panel is exactly as wide as its slice of the circle: wider ones lie inside each other and flicker.
+    for mid, half in ((150, 15), (210, 15), (270, 14)):
+        wide = 2*14.86*math.tan(math.radians(half/7))
         for k in range(-3, 4):
             a = mid+k*half*2/7
             with s.push(yaw=a):
-                s.prism((0, 0, 15.2), [(-.98, 0), (.98, 0), (.98, 1.5), (-.98, 1.5)], .5, CONCRETE)
-                s.box((0, 1.5, 15.2), (2.02, .18, .66), AMBER if k % 2 else NAVY, .05)
+                s.prism((0, 0, 15.2), [(-wide/2+.01, 0), (wide/2-.01, 0), (wide/2-.01, 1.5), (-wide/2+.01, 1.5)], .5, CONCRETE)
+                s.box((0, 1.5, 15.2), (wide-.004, .18, .66), AMBER if k % 2 else NAVY, .05)
                 s.box((0, .5, 15.52), (.22, 1.0, .5), STONE, .06, pitch=-18)
-                s.solid((0, .8, 15.2), (2, 1.6, .6))
+                s.solid((0, .8, 15.2), (wide, 1.6, .6))
     s.part("Tower")
     tower(s)
 
@@ -449,7 +451,6 @@ def yard(s):
     with s.push((-21.5, 0, 14.5), yaw=124):
         for i in range(5):
             s.box((0, .28+.42*i, -.9*i), (9.6, .56+.0*i, .95), CONCRETE if i % 2 else STONE, .06)
-            s.box((0, .28+.42*i, -.9*i-.02), (9.6, .5+.84*0, .9), CONCRETE, .06)
             for k in range(8): s.box((-4.1+1.17*k, .66+.42*i, -.9*i+.05), (.72, .2, .5), NAVY, .07)
             s.box((0, .2*i, -.9*i-.3), (9.4, .42*i+.02, .5), STONE, .02) if i else None
         s.solid((0, 1, -1.9), (9.6, 2, 4.8))

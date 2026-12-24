@@ -8,7 +8,7 @@ const SHELVES := [
 	["Tanks",["tank","wide","titan","taper","shoulder","adapter","collar"]],
 	["Engines",["engine","heavy","quad","aurora","booster"]],
 	["Joints",["ring","wide_ring","titan_ring","brace","ejector"]],
-	["Landing",["leg","big_leg","chute","drogue","ladder"]],
+	["Landing",["leg","big_leg","chute","drogue","ladder","crew_rail"]],
 	["Wings",["fin","wing"]],
 	["Utility",["lamp","battery","solar","sunbook","rcs"]],
 ]
@@ -43,6 +43,7 @@ const ABOUT := {
 	"chute": "Main parachute for the top of the capsule. Key P.",
 	"drogue": "Small side parachute that slows the fall early.",
 	"ladder": "Rungs from the hatch to the ground.",
+	"crew_rail": "Track for the jump seat. No charge, no mass, no questions. For friends.",
 	"fin": "Keeps the pointed end in front.",
 	"wing": "Larger fin for larger doubts.",
 	"lamp": "Work light for night landings.",

@@ -1,5 +1,7 @@
 #!/bin/sh
 # v0.0.25: online EVA scenarios (orbital 2 and 3 players, suborbital 2 players).
+# v0.0.40: --eva-all: the pilot and everybody else out, reentry with nobody inside;
+# --eva-guest: a guest pilot out, recalled by the host, then disconnected outside.
 # Usage: GODOT_BIN=/path/to/godot tools/run_net_eva_checks.sh [lag_ms]
 root=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
 godot=${GODOT_BIN:-godot}
@@ -16,7 +18,7 @@ start() {
         --port "$run_port" --net-lag "$lag" "$@" > "$logs/$name.log" 2>&1 &
 }
 n=0
-set -- ${SCENARIOS:-"2:--eva" "3:--eva" "2:--eva-sub"}
+set -- ${SCENARIOS:-"2:--eva" "3:--eva" "2:--eva-sub" "2:--eva-all" "3:--eva-all" "2:--eva-guest"}
 for scenario in "$@"; do
     players=${scenario%%:*}
     flag=${scenario#*:}

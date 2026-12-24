@@ -1139,6 +1139,7 @@ func host_far() -> void:
 		if seat.kind == "passenger": pod = seat.uid
 	# ---- out: G, a short climb, then put down on Kettle Flats
 	host_key(f, KEY_G)
+	await until(func(): return f.launched, 6)      # the engines spool up first
 	await seconds(3.0)
 	check(f.pilot.mode == "Climb" and f.ground.agl(f.rocket.position) > 5.0, "G: the Hopper climbs (%s, %.0f m)" % [f.pilot.mode, f.ground.agl(f.rocket.position)])
 	var b: RocketBody = f.rocket

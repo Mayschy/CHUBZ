@@ -104,6 +104,15 @@ func run():
 	check(not access.outside and pad.camera.current,"F boards")
 	access.disembark()
 	pip = access.player
+	# v0.0.40: the whole spaceport may be walked before the launch.
+	for metres in [300.,1300.]:
+		var spot: Vector3 = access.capsule+Vector3(metres,0,0)
+		spot -= pad.world.up(spot)*(pad.ground.agl(spot)-.5)
+		pip.position = spot
+		pip.velocity = Vector3.ZERO
+		await ticks(12)
+		var away: float = pip.position.distance_to(access.capsule)
+		check(away>280 and away<320 if metres<1000 else away<10,"%d m from the rocket: %s (%.0f m)" % [metres,"left alone" if metres<1000 else "put back at the hatch",away])
 	pip.position = Vector3(1.13,1.18,0)
 	pip.rotation.y = PI/2
 	pip.forced_move = Vector2(0,-1)

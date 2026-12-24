@@ -23,7 +23,7 @@ const BOARD_TIME := 3.0
 const REST_SPEED := .5
 const G_SMOOTH := .12        # s: a jolt shorter than this breaks nothing
 const EVA_FLOOR := 70000.0
-const ALTITUDE := {&"office_ground": 1000., &"office_ten": 10000., &"office_soft": 3000., &"office_engine": 5000., &"office_space": 70000.}
+const ALTITUDE := {&"office_ground": 1000., &"office_ten": 10000., &"office_crew": 10000., &"office_soft": 3000., &"office_engine": 5000., &"office_space": 70000.}
 const SOFT := 5.0
 ## Where the crates wait, on the station's asphalt near its north edge (site frame, metres).
 const STACK := Vector3(14, 0, -31)
@@ -146,7 +146,7 @@ func _resting(body: RocketBody) -> bool:
 ## A clean try. `first`: the flight has just begun, so the crates may be loaded on the pad.
 func _begin(first := false) -> void:
 	run = {"take": Contracts.takes, "picked": false, "late": not first and flight.launched, "g": 0., "clock": 0., "rolling": false,
-		"top": 0., "turn": 0., "staged": false, "touch": -1., "welcome": false}
+		"top": 0., "turn": 0., "staged": false, "touch": -1., "welcome": false, "friends": 0}
 	note = ""
 	smooth_g = 1.0
 	waited = 0.
@@ -217,6 +217,7 @@ func _measure(dt: float) -> void:
 	if flight.landings!=landings:
 		landings = flight.landings
 		run.touch = b.touchdown
+		run.friends = friends()
 		_touched()
 	var c := job()
 	if c.is_empty() or note!="" or c.kind=="flight" or not collected(): return
@@ -339,8 +340,18 @@ func _flown(id: StringName) -> bool:
 	match id:
 		&"office_soft": return run.top>=ALTITUDE[id] and run.touch<SOFT
 		&"office_stage": return run.staged
+		&"office_crew": return run.top>=ALTITUDE[id] and flight.faults.mended>0
 		&"office_engine": return run.top>=ALTITUDE[id] and _bodies().any(func(b): return _resting(b) and b.stack.parts.any(func(p): return p.thrust>0 and not p.solid))
 	return run.top>=ALTITUDE.get(id,INF)
+
+
+## Friends of the pilot who are aboard now: Career pays extra for each of them.
+func friends() -> int:
+	if not flight.net: return 0
+	var n := 0
+	for uid in flight.net.seats:
+		if flight.net.seat_body(uid)==flight.rocket and Session.players.has(flight.net.seats[uid]): n += 1
+	return maxi(0,n-1)
 
 
 func _outside() -> Array:
@@ -485,7 +496,7 @@ func _complete() -> void:
 	var id := String(Contracts.current().id)
 	var quality := 1.
 	if not shares.is_empty(): quality = shares.reduce(func(a,b): return a+b)/shares.size()
-	Contracts.complete(crew,quality)
+	Contracts.complete(crew,quality,run.friends if flight.rocket.on_ground else friends())
 	_leave()
 	var reward := Contracts.last_reward if Career.on() else {}
 	if Session.is_host(): Session.send(Callable(Session,"rpc").bind("station_event","complete",[id,crew,reward]),96)
@@ -499,10 +510,33 @@ func _tell(what: String, args: Array) -> void:
 
 func receive_event(what: String, args: Array) -> void:
 	match what:
+		"spool": flight.ignite_wait.show(args[0])
+		"key": _pressed(args[0],args[1],args[2])
+		"crew_lost": flight.watch.show(args[0],args[1])
 		"blast": flight.cargo.care.show_blast(flight.world.local(args[0]))
 		"fail": flight.station.plate("NOT THIS TIME",String(args[0])+"\n"+retry_text(),true)
 		"lost": flight.station.plate("PASSENGER LOST",String(args[0]),true)
 		"aboard": flight.station.plate("%s IS ABOARD" % String(Career.CLIENTS[StringName(args[0])].name).to_upper(),"One seat of the Vista is taken.",false)
+
+
+## P and N belong to the whole crew: everybody reads whose hand it was.
+func _pressed(peer: int, what: String, on: bool) -> void:
+	var who := "You" if peer==Session.me() else Session.player_name(peer)
+	var words: String = {"chute": "%s armed the parachute   (P)" if on else "%s packed the parachute away   (P)","legs": "%s put the legs out   (N)" if on else "%s folded the legs   (N)"}.get(what,"%s")
+	flight.social.note(words % who)
+
+
+## Host and Solo: a crew member pressed P or N.
+func key(peer: int, what: String) -> void:
+	var b: RocketBody = flight.rocket
+	if what=="chute":
+		if b.broken or not b.has_chute: return
+		b.recovery.toggle_arm()
+		if Session.online(): news("key",[peer,what,b.recovery.chute_state!="Packed"])
+	else:
+		var was := b.gear_down
+		b.toggle_legs()
+		if Session.online() and was!=b.gear_down: news("key",[peer,what,b.gear_down])
 
 
 func retry_text() -> String:

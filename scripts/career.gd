@@ -12,18 +12,20 @@ const START := 3000
 const BASIC := 1500           # capsule, tank, engine, parachute: the office always pays up to this
 const KEPT := .9              # refund for a part that came back whole
 const INSURED := .5           # and for one that did not
+const FRIEND_PAY := .10
+const FRIEND_REP := .25
 const LEVELS := [0, 10, 25, 45, 70, 100]      # reputation points of level 0..5
 
 const PRICES := {"capsule":600,"passenger":500,"lounge":1400,"horizon":3500,"cargo":400,"fairing":80,"shield":200,
 	"titan_shield":900,"tank":250,"wide":600,"titan":1500,"taper":900,"shoulder":1100,"adapter":450,"collar":150,
 	"engine":500,"heavy":1200,"quad":3600,"aurora":6000,"booster":450,"ring":100,"wide_ring":160,"titan_ring":300,
-	"brace":40,"ejector":90,"leg":90,"big_leg":350,"chute":150,"drogue":100,"ladder":10,"fin":30,"wing":70,"lamp":20,
+	"brace":40,"ejector":90,"leg":90,"big_leg":350,"chute":150,"drogue":100,"ladder":10,"crew_rail":0,"fin":30,"wing":70,"lamp":20,
 	"battery":500,"solar":300,"sunbook":900,"rcs":200}
 
 ## Who gives work. `opens`: parts by reputation level. Station ids match Stations.LIST.
 const CLIENTS := {
 	&"office": {"name":"Dispatch","role":"flight office","place":"Spaceport",
-		"opens":[["capsule","engine","tank","chute","shield","leg","ladder","ring","fin"],["fairing","passenger","lamp","brace"],
+		"opens":[["capsule","engine","tank","chute","shield","leg","ladder","crew_rail","ring","fin"],["fairing","passenger","lamp","brace"],
 			["heavy","wide","adapter"],["cargo","wide_ring"],["ejector","collar"],[]]},
 	&"kettle": {"name":"Crumb","role":"cook","place":"Kettle Flats",
 		"opens":[[],["taper"],["titan"],["quad"],[],[]]},
@@ -163,10 +165,18 @@ static func flown() -> void:
 	Contracts.save()
 
 
+## Somebody was left behind: the rocket flies home by itself, all of it counts as kept.
+static func spare() -> void:
+	if not on() or Contracts._client() or bill().is_empty(): return
+	Contracts._own().bill.spared = true
+	Contracts.save()
+
+
 static func open_refund(whole := {}) -> int:
 	var b := bill()
 	if b.is_empty(): return 0
 	if not b.flown: return int(b.total)
+	if b.get("spared",false): return roundi(int(b.total)*KEPT)
 	var left: Dictionary = whole.duplicate()
 	var sum := 0.
 	for id in b.parts:
@@ -215,16 +225,18 @@ static func top_up() -> int:
 
 
 ## A contract is done: pays, raises the reputation, returns {pay, rep, client, opened: part ids}.
-## `quality`: how much of the pay the goods are still worth.
-static func reward(contract: Dictionary, quality := 1.) -> Dictionary:
+## `quality`: how much of the pay the goods are still worth. `friends`: crew aboard at the landing
+## besides the pilot, each worth FRIEND_PAY and FRIEND_REP more.
+static func reward(contract: Dictionary, quality := 1., friends := 0) -> Dictionary:
 	var client: StringName = contract.get("client_id",&"office")
 	var before := level(client)
 	var s := Contracts._own()
 	var pay := roundi(int(contract.get("pay",0))*quality/10.)*10 if quality<1. else int(contract.get("pay",0))
+	pay = roundi(pay*(1.+FRIEND_PAY*friends))
 	s.money = money()+pay
 	s.earned = int(s.get("earned",0))+pay
-	var points := int(contract.get("rep",0))
+	var points := ceili(int(contract.get("rep",0))*(1.+FRIEND_REP*friends)-.001)
 	s.rep[String(client)] = rep(client)+points
 	var opened := []
 	for n in range(before+1,level(client)+1): opened.append_array(CLIENTS[client].opens[n])
-	return {"quality":quality,"pay":pay,"rep":points,"client":client,"opened":opened,"level":level(client)}
+	return {"friends":friends,"quality":quality,"pay":pay,"rep":points,"client":client,"opened":opened,"level":level(client)}

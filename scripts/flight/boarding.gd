@@ -1,8 +1,8 @@
 extends Node3D
 ## Service lift before launch. After landing, only installed ladders provide access.
 const ROAM := 1500.0
+const PAD_ROAM := 1200.0
 
-const LIFT_SPEED := 2.7
 const MAX_EXIT_SPEED := .35
 const MAX_EXIT_SPIN := .25
 const SETTLE_TIME := .6
@@ -17,6 +17,8 @@ const PLAYER = preload("res://scripts/hall_player.gd")
 const Seats = preload("res://scripts/flight/seats.gd")
 const Jetpack = preload("res://scripts/flight/jetpack.gd")   # v18 jetpack
 const CrewLift = preload("res://scripts/flight/crew_lift.gd")
+const LiftDrive = preload("res://scripts/flight/lift_drive.gd")
+const PAUSE := .4                # seconds at a hatch on the way past
 const HatchMarker = preload("res://scripts/flight/hatch_marker.gd")
 
 signal disembarking
@@ -52,7 +54,7 @@ var marker: HatchMarker
 var settle: float = 0.0             # seconds the vehicle has been at rest
 var flash: float = 0.0              # a refused exit attempt, for the badge
 ## Seats. A seat is the layout uid of its capsule (pilot) or passenger pod.
-var seat: String = Seats.PILOT     # "pilot" | "passenger" | "" (outside or spectator)
+var seat: String = Seats.PILOT     # "pilot" | "passenger" | "chair" | "" (outside or spectator)
 var seat_uid: int = -1             # seat part of the local Chubz, -1 when outside
 var exit_uid: int = -1             # the seat Chubz last left, its hatch is the exit
 ## Online hook (null in Solo): request_seat(uid), seat_left(uid). The host
@@ -75,6 +77,9 @@ var detent: float = 0.0            # lift pause at an intermediate hatch
 ## carries its own Chubz when it rides, as before. Solo never sets this.
 var shared_lift: bool = false
 var lift_target: float = -1.0
+var lift_rate: float = 0.0            # clients: the host deck's speed and the age of that news
+var lift_age: float = 0.0
+var drive := LiftDrive.new()
 
 
 func _ready() -> void:
@@ -140,9 +145,8 @@ func exit_state() -> Array:
 		return ["locked",""]
 	if not launched:
 		return ["ok","EXIT   hold F"]
+	if seat==Seats.CHAIR and not body.on_ground: return ["locked","STRAPPED IN"]
 	if not body.on_ground and body==rocket and body.altitude()>=(11000 if rocket.world.icy else 60000) and not outside:
-		if net and net.eva_crew.size() and seat==Seats.PILOT:
-			return ["locked","EVA   R to recall crew"]
 		return eva.status(self)
 	if body.delivered_thrust>0:
 		return ["locked","EXIT LOCKED   engines running"]
@@ -214,6 +218,11 @@ func _nearest(list: Array) -> Dictionary:
 
 func _reaches(hatch: Dictionary) -> bool:
 	var spot: Vector3 = hatch.position
+	if hatch.kind==Seats.CHAIR:       # it comes down the rail for whoever stands below
+		if not hatch.body.on_ground and launched: return false
+		var aside: Vector3 = player.global_position-spot
+		var above: float = aside.dot(rocket.world.up(spot))
+		return above<1.2 and aside.slide(rocket.world.up(spot)).length()<2.3
 	if remote:
 		var up: Vector3 = rocket.world.up(spot)
 		var offset: Vector3 = player.global_position+up*.43-spot
@@ -237,12 +246,12 @@ func _target(list: Array, near: Dictionary) -> Dictionary:
 
 
 func _noun(hatch: Dictionary) -> String:
-	return "crew pod" if hatch.get("kind","")==Seats.PASSENGER else "capsule"
+	return "crew pod" if hatch.get("kind","")==Seats.PASSENGER else "jump seat" if hatch.get("kind","")==Seats.CHAIR else "capsule"
 
 
 func _board_prompt(hatch: Dictionary) -> String:
 	if taken.has(hatch.uid):
-		return "Cockpit taken" if hatch.kind==Seats.PILOT else "Crew pod taken"
+		return "Cockpit taken" if hatch.kind==Seats.PILOT else "Jump seat taken" if hatch.kind==Seats.CHAIR else "Crew pod taken"
 	return "F   Board %s" % _noun(hatch)
 
 
@@ -315,7 +324,7 @@ func _physics_process(dt: float) -> void:
 		else:
 			hold += dt
 			label.visible = true
-			var hatch_name := "crew pod" if seat==Seats.PASSENGER or (launched and not rocket.on_ground) else "capsule"
+			var hatch_name := _noun({"kind":seat})
 			label.text = "Leaving %s    %d%%" % [hatch_name,mini(100,roundi(100*hold/HOLD))]
 			if hold>=HOLD: disembark()
 	if eva.active: return
@@ -325,13 +334,11 @@ func _physics_process(dt: float) -> void:
 		if not holding:
 			label.visible = not notice.is_empty() and not body.broken
 			label.text = notice
-			# v0.0.25: seated crew see the reentry clock while somebody is outside.
+			# v0.0.25: whoever sits inside sees the reentry clock while somebody is outside.
 			var crew_out: bool = net != null and not net.eva_crew.is_empty()
 			if crew_out and not body.broken:
-				var left: float = eva.reentry_time(self)
-				if left < INF:
-					label.visible = true
-					label.text = "CREW OUTSIDE   REENTRY IN %s%s" % [eva.clock(left), "   WINCHING IN" if left < eva.WINCH_AT else ""] + ("\n" + notice if notice else "")
+				label.visible = true
+				label.text = eva.watch(self) + ("\n" + notice if notice else "")
 		return
 	var people: Variant = get_parent().get("people")
 	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED and not mission.open and not (people and people.talking()):
@@ -347,6 +354,9 @@ func _physics_process(dt: float) -> void:
 		_roam(list,near)
 		if repack_hint:
 			label.text = repack_hint + "\n" + label.text
+		return
+	if launched:
+		_left_behind()
 		return
 	var here := rig.to_local(player.position)
 	var above := absf(here.z)<.72 and absf(here.x)<1.25
@@ -380,7 +390,8 @@ func _physics_process(dt: float) -> void:
 	label.text = prompt+"\nWASD   Walk     W / S   Climb ladder     Space   Jump"
 	if repack_hint:
 		label.text = repack_hint + "\n" + label.text
-	if player.position.y < -2 or player.position.distance_to(capsule)>maxf(56,high+20):
+	# v0.0.40: the whole spaceport may be walked, it used to end 56 m from the hatch.
+	if ground.agl(player.global_position)< -4.0 or player.position.distance_to(capsule)>PAD_ROAM:
 		place_player()
 
 
@@ -396,29 +407,41 @@ func _parked() -> int:
 ## parking at a hatch and a short pause at lower hatches on the way.
 ## `docked` / `parked` describe the deck before this tick's level update.
 func _drive_deck(motion: float, dt: float, docked: bool, parked: int, riding: bool) -> void:
+	# Somebody stands under the deck: it stays where it is.
+	if drive.speed<0 and _underneath(): drive.halt()
 	# Pause briefly at a lower hatch on the way, then carry on if still held.
 	detent = maxf(0,detent-dt) if motion!=0 else 0.0
 	if detent>0: motion = 0.
-	var next := clampf(deck_height+motion*dt*LIFT_SPEED,DECK_LOW,top())
+	var next := deck_height
+	var still := motion==0 and drive.speed==0
 	if motion<=0: top_stop = false
-	if parked>=0 and levels.has(parked) and motion==0: next = levels[parked]
-	elif docked and motion==0: next = high
+	if parked>=0 and levels.has(parked) and still: next = levels[parked]   # legs raise the hatch
+	elif docked and still: next = high
 	elif docked and top_stop: next = high
-	elif motion>0 and deck_height<high-.001 and next>=high:
-		# v19: riding up, the deck stops at the top hatch; let go of E and
-		# press it again to climb the last LIFT_EXTRA metres.
-		next = high
-		top_stop = true
 	else:
-		for uid in levels:
-			var level: float = levels[uid]
-			if level<high and motion!=0 and (deck_height-level)*(next-level)<0:
-				next = level
-				detent = .5
+		next = clampf(drive.step(deck_height,motion,stops(),dt),DECK_LOW,top())
+		if drive.docked and motion!=0:
+			# v19: riding up, the deck stops at the top hatch; let go of E and
+			# press it again to climb the last LIFT_EXTRA metres.
+			if is_equal_approx(next,high): top_stop = motion>0
+			elif next<high and next>DECK_LOW: detent = PAUSE
 	_move_deck(next,riding)
 
 
+## Heights the deck docks at: every hatch and both ends of the mast.
+func stops() -> Array:
+	return levels.values()+[DECK_LOW,top()]
+
+
+## The local Chubz is below the deck, close enough to be hit.
+func _underneath() -> bool:
+	if not outside or remote or not player: return false
+	var here := rig.to_local(player.position)
+	return absf(here.z)<.95 and absf(here.x)<1.45 and here.y<deck_height-.08 and here.y+1.25>deck_height
+
+
 func _move_deck(next: float, riding: bool) -> void:
+	rig.run(next,drive.speed)
 	if next!=deck_height:
 		if riding: player.position.y += next-deck_height
 		deck_height = next
@@ -485,7 +508,8 @@ func _shared_lift(dt: float) -> void:
 	else:
 		net.lift_input(mine)
 		if lift_target<0: lift_target = deck_height
-		_move_deck(move_toward(deck_height,clampf(lift_target,DECK_LOW,top()),LIFT_SPEED*2*dt),riding)
+		lift_age += dt
+		_move_deck(clampf(drive.follow(deck_height,clampf(lift_target,DECK_LOW,top()),lift_rate,lift_age,stops(),dt),DECK_LOW,top()),riding)
 
 
 func disembark() -> void:
@@ -498,7 +522,7 @@ func disembark() -> void:
 			eva.pending = true
 			net.request_eva(true)
 		else:
-			eva.start(self,eva.hatch(self,-1).uid)
+			eva.start(self,seat_uid)
 		return
 	var exit := {}
 	var list := hatches()
@@ -533,6 +557,7 @@ func disembark() -> void:
 	else:
 		_update_levels()
 		deck_height = levels.get(exit_uid,high)
+		drive.halt()
 		build_lift(stack)
 		add_child(player)
 	player.platform_floor_layers = 0
@@ -552,6 +577,7 @@ func disembark() -> void:
 func _update_levels() -> void:
 	levels.clear()
 	for hatch in hatches():
+		if hatch.kind==Seats.CHAIR: continue
 		if hatch.uid==exit_uid or net!=null or hatch.kind==Seats.PILOT or hatch.body.stack.parts[hatch.index].id=="horizon":
 			levels[hatch.uid] = maxf(DECK_LOW,hatch.position.y-.48)
 	if levels.is_empty():
@@ -708,6 +734,22 @@ func _place_frame() -> void:
 	frame.global_transform = Transform3D(Basis(side,up,side.cross(up)),foot)
 
 
+## The rocket went off while this Chubz stood on the pad or on the lift: from now on it walks
+## on the planet like after a landing. Placing it beside the climbing hatch again, as before
+## v0.0.40, threw it into the air, and 500 m under the ground with every shift of the origin.
+func _left_behind() -> void:
+	remote = true
+	var up := rocket.world.up(player.global_position)
+	var here := player.global_transform
+	frame = Node3D.new()
+	add_child(frame)
+	frame.global_transform = Transform3D(rocket.world.tangent(rocket.world.planet(here.origin)),here.origin-up*ground.clearance(here.origin))
+	player.reparent(frame)
+	player.lake_world = rocket.world
+	player.camera.far = 60000
+	player.reset_physics_interpolation()
+
+
 func _roam(list: Array, near: Dictionary) -> void:
 	var target := _target(list,near)
 	if list.is_empty():
@@ -725,6 +767,7 @@ func _roam(list: Array, near: Dictionary) -> void:
 		movement += "     W / S   Climb"
 	label.text = prompt+"\n"+movement
 	var sunk: bool = ground.agl(player.global_position)< -4.0
-	if away>ROAM or sunk:
+	# Never after a rocket that flies: see crew_watch.gd.
+	if sunk or (away>ROAM and rocket.on_ground):
 		place_player()
 		label.text = "%s found the way back to the rocket.\n" % Session.nick + label.text

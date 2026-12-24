@@ -60,6 +60,9 @@ const BOOK:={
 	"fault_engine":[8,5,2,["The engine sneezed and died!","Uh oh. No more whoosh.","Engine says no. Who has the wrench?"]],
 	"fault_lights":[7,5,0,["Who sat on the light switch?","It is dark! Hold my hand!","Fuse box! Where is the fuse box?"]],
 	"fault_solar":[7,5,2,["A wing went to sleep!","The sun fell off our panel.","Somebody unplugged the sun."]],
+	"fault_leak":[8,5,2,["We are leaking!","That was fuel. We needed that.","Somebody put a finger in the hole!"]],
+	"fault_fire":[9,5,2,["FIRE! The small kind! No, the big kind!","The engine is on fire. More than usual.","Extinguisher! The red thing!"]],
+	"fault_leg":[7,5,2,["The leg says no.","Something bent. It was us.","Legs jammed. Nobody move."]],
 	"repaired":[7,5,3,["Fixed! I only used two screws!","Good as new. Newer!","Repaired! There is one part left over.","We are engineers now!"]],
 	"record":[5,60,3,["Higher than ever!","New high score!"]],
 }
