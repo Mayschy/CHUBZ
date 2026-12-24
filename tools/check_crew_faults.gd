@@ -87,7 +87,16 @@ func run() -> void:
 	# Legs.
 	b.gear_down = true
 	b.on_ground = true
+	b.touchdown = 9.
+	x.guided = 1.
+	f.landings += 1
+	await ticks(3)
+	check(x.list.is_empty(),"The autopilot does not jam them")
+	x.guided = 0.
 	b.touchdown = 6.5
+	f.landings += 1
+	await ticks(3)
+	x.strain.clear()
 	f.landings += 1
 	await ticks(3)
 	check(x.list.size()==1 and x.list[0].kind=="leg","A hard landing jams the legs")

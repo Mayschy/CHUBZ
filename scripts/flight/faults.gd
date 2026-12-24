@@ -39,7 +39,7 @@ const PULL := 7.0                         # g, without the jolts, for HOLD_G sec
 const HOLD_G := .6
 const HOT := .9                           # of what the hull stands, flown by hand: the autopilot cuts it finer and knows why
 const WIND := 700.0                       # Pa on opened wings
-const HARD := 5.5                         # m/s at touchdown
+const HARD := 5.5                         # m/s at touchdown by hand; the autopilot comes down with up to 9.9
 const NERVE := .75                        # dynamite below this wants company
 const DRILL := 2500.0                     # m: here the training contract breaks something
 const ARM := 1.9                          # reach from the belt of the jump seat
@@ -62,6 +62,7 @@ var mended := 0               # host: repairs since the last lift-off
 var drilled := false          # the training contract had its fault on this hop
 var strain := {}              # cause -> how long it lasts already; INF once it broke something
 var landings := 0
+var guided := 0.0             # s since the autopilot let go, counted down
 var hopping := false
 var job := {}                 # what the local Chubz could repair now: {index, time, key, text}
 var ui := CanvasLayer.new()
@@ -205,6 +206,7 @@ func _causes(dt: float) -> void:
 		mended = 0
 		drilled = false
 	hopping = flight.airborne
+	guided = 3. if flight.pilot.mode!="" else guided-dt
 	var drill: String = flight.jobs.job().get("fault","") if flight.jobs else ""
 	if drill!="" and hopping and not drilled and b.altitude()>DRILL:
 		drilled = true
@@ -223,7 +225,7 @@ func _causes(dt: float) -> void:
 				break
 	elif _cause("wind",hopping and b.bus.extension>.3 and _wind(b)>WIND,dt,.5):
 		if not list.any(func(f): return f.kind=="solar"): strike("solar",int(b.bus.panels[random.randi()%b.bus.panels.size()].uid))
-	elif hard and b.on_ground and b.touchdown>HARD and b.gear_down and _cause("leg",true,1.,0.):
+	elif hard and guided<=0. and b.on_ground and b.touchdown>HARD and b.gear_down and not list.any(func(f): return f.kind=="leg") and _cause("leg",true,1.,0.):
 		for row in b.stack.entries:
 			if RocketPart.leg(row.id):
 				strike("leg",int(row.uid))
