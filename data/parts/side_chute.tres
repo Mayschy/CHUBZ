@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="RocketPart" format=3]
+
+[ext_resource type="Script" path="res://scripts/parts/rocket_part.gd" id="1"]
+[ext_resource type="PackedScene" path="res://scenes/parts/side_chute.tscn" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = &"side_chute"
+title = "P-9 Side Parachute"
+model = ExtResource("2")
+height = 0.95
+radius = 0.24
+dry_mass = 50.0
+propellant = 0.0
+thrust = 0.0
+specific_impulse = 0.0

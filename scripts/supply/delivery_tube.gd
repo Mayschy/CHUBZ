@@ -333,7 +333,7 @@ func _let_go() -> void:
 		if hall.carried!=body and body.get_child(0) is Node3D:
 			var skin: Node3D = body.get_child(0)
 			skin.position = Vector3.ZERO
-			skin.rotation = Vector3(PI if body.get_meta("flipped",false) else 0.,0.,0.)
+			hall.grip.settle(body)
 	body = null
 
 

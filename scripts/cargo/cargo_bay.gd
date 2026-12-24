@@ -137,6 +137,7 @@ func _process(delta: float) -> void:
 	clock += delta
 	var target := 1.0 if want_open else 0.0
 	var was := open
+	if row.get("door", false): target = .62 + .38 * sin(clock * 5.3) * sin(clock * 1.9)     # broken: it flaps
 	open = move_toward(open, target, delta / OPEN_TIME)
 	if open != was or not _posed:
 		_posed = true

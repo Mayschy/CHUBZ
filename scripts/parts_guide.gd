@@ -4,11 +4,11 @@ extends RefCounted
 ## A part that is not listed goes to the last shelf and describes itself from its data.
 
 const SHELVES := [
-	["Command",["capsule","passenger","lounge","horizon","cargo","fairing","shield","titan_shield"]],
+	["Command",["capsule","passenger","lounge","horizon","cargo","fairing","dock","shield","titan_shield"]],
 	["Tanks",["tank","wide","titan","taper","shoulder","adapter","collar"]],
 	["Engines",["engine","heavy","quad","aurora","booster"]],
 	["Joints",["ring","wide_ring","titan_ring","brace","ejector"]],
-	["Landing",["leg","big_leg","chute","drogue","ladder","crew_rail"]],
+	["Landing",["leg","big_leg","chute","side_chute","drogue","ladder","crew_rail"]],
 	["Wings",["fin","wing"]],
 	["Utility",["lamp","battery","solar","sunbook","rcs"]],
 ]
@@ -19,6 +19,7 @@ const ABOUT := {
 	"horizon": "The biggest crew module: room to walk around on a long flight.",
 	"cargo": "Bay with doors and a loading beam. Contract crates travel in here.",
 	"fairing": "Pointed cover for the top of a small stack. Less drag, more dignity.",
+	"dock": "Lets the ship hold on to the space station. Goes on the very top, nothing goes on it.",
 	"shield": "Burns away instead of the capsule on the way home. Small parts.",
 	"titan_shield": "The same idea for an XL stack.",
 	"tank": "Small fuel tank. Light, cheap, soon empty.",
@@ -42,8 +43,9 @@ const ABOUT := {
 	"big_leg": "Tall folding leg for wide and heavy landers.",
 	"chute": "Main parachute for the top of the capsule. Key P.",
 	"drogue": "Small side parachute that slows the fall early.",
+	"side_chute": "Main parachute that hangs on a side and leaves the nose free. One or several. Key P.",
 	"ladder": "Rungs from the hatch to the ground.",
-	"crew_rail": "Track for the jump seat. No charge, no mass, no questions. For friends.",
+	"crew_rail": "Track for the jump seat. No charge. The chair weighs 60 kg, every further section 3.",
 	"fin": "Keeps the pointed end in front.",
 	"wing": "Larger fin for larger doubts.",
 	"lamp": "Work light for night landings.",

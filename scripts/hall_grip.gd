@@ -80,28 +80,59 @@ func start_toss(flip: bool) -> void:
 func finish_turn() -> void:
 	if hall.caught: return
 	hall.caught = true
-	if toss_flip:
-		hall.carried.set_meta("flipped",not hall.carried.get_meta("flipped"))
-	else:
-		hall.carried.set_meta("turn",fposmod(hall.carried.get_meta("turn")+1.,4.))
-		grip_yaw += PI/2
-		hall.carried.rotation.y += PI/2
+	var yaw := turn_part(hall.carried,toss_flip)
+	grip_yaw += yaw
+	hall.carried.rotation.y += yaw
 	animate(hall.carried,0,false,false)
+
+
+## How a loose part lies, see RocketPart.tilt().
+static func tilt_of(part: Node) -> int:
+	return 2 if part.get_meta("flipped",false) else int(part.get_meta("tilt",0))
+
+
+## Quarter turns of one T: onto its side, or straight on its head if it can not lie.
+static func tilt_step(part: Node) -> int:
+	return 1 if RocketPart.can_lie(part.get_meta("id")) else 2
+
+
+## T (`over`) lays the part on its next side, R turns it around its own axis. Returns the yaw the body takes.
+static func turn_part(part: Node3D, over: bool) -> float:
+	var roll := int(part.get_meta("roll",0))
+	var yaw := 0
+	if over:
+		var now := posmod(tilt_of(part)+tilt_step(part),4)
+		part.set_meta("flipped",now==2)
+		part.set_meta("tilt",now%2*now)
+		if now%2==0:
+			yaw = roll if now==0 else -roll
+			part.set_meta("roll",0)
+	elif tilt_of(part)%2: part.set_meta("roll",(roll+1)%4)
+	else: yaw = 1
+	part.set_meta("turn",fposmod(part.get_meta("turn")+yaw,4.))
+	return yaw*PI/2
+
+
+## Model and collider of a loose part as its metas say.
+static func settle(part: Node3D) -> void:
+	var pose := Quaternion(Vector3.RIGHT,tilt_of(part)*PI/2)*Quaternion(Vector3.UP,part.get_meta("roll",0)*PI/2)
+	part.get_child(0).quaternion = pose
+	part.get_child(0).position = Vector3.ZERO
+	if part.get_child_count()>1 and part.get_child(1) is CollisionShape3D: part.get_child(1).quaternion = pose
 
 
 ## The toss of a part at t = 0..1: spin in the air, regrip, land in the hands.
 static func animate(part: Node3D, t: float, flip: bool, caught: bool) -> void:
 	var model: Node3D = part.get_child(0)
-	var pitch := PI if part.get_meta("flipped", false) else 0.0
 	if t <= 0:
-		model.rotation = Vector3(pitch, 0, 0)
-		model.position = Vector3.ZERO
+		settle(part)
 		return
-	if caught:
-		model.rotation = Vector3(pitch, 0, 0)
-	else:
-		var spin := smoothstep(.16, .76, t)
-		model.rotation = Vector3(pitch + PI * spin if flip else pitch, 0. if flip else PI * .5 * spin, 0.)
+	var spin := 0. if caught else smoothstep(.16, .76, t)
+	var tilt := tilt_of(part)
+	var pitch: float = tilt + (tilt_step(part) * spin if flip else 0.)
+	var roll := Quaternion(Vector3.UP, (part.get_meta("roll", 0) + (spin if not flip and tilt % 2 else 0.)) * PI / 2)
+	var yaw := Quaternion(Vector3.UP, spin * PI / 2 if not flip and tilt % 2 == 0 else 0.)
+	model.quaternion = yaw * Quaternion(Vector3.RIGHT, pitch * PI / 2) * roll
 	model.position = Vector3(0, .76 * 4 * t * (1. - t) - .15 * sin(PI * minf(1., t / .22)), 0)
 
 
@@ -177,7 +208,7 @@ func carry_step(dt: float) -> void:
 	var centre: Vector3 = grip_centre if hall.toss>0 else (hall.contacts[0]+hall.contacts[1])*.5
 	var target := camera.global_position-camera.global_basis.z*hall.carry_distance-camera.global_basis.y*.38
 	target -= hall.carried.global_basis*centre
-	target.y = maxf(target.y,part.height*hall.K/2+.12)
+	target.y = maxf(target.y,(part.radius if tilt_of(hall.carried)%2 else part.height*.5)*hall.K+.12)
 	var wish := pull_velocity(target-hall.carried.global_position,hall.carried.mass)
 	hall.carried.linear_velocity = hall.carried.linear_velocity.lerp(wish,1-exp(-rate*dt))
 	if hall.toss>0: return

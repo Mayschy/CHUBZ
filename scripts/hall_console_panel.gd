@@ -98,13 +98,14 @@ func refresh() -> void:
 	var fuel := 0.0
 	var thrust := 0.0
 	var liftoff := 0.0
+	for kg in RocketStack.chair_loads(Workshop.layout).values(): mass += kg
 	for entry in Workshop.layout:
 		var part := Workshop.part(entry)
 		mass += Cargo.wet_mass(part,entry)
 		fuel += part.propellant
 		thrust += part.thrust * entry.limit / 100.0
 		if entry.stage == 0:
-			liftoff += part.thrust * entry.limit / 100.0 * (-1 if entry.get("flipped",false) else 1)
+			liftoff += part.thrust * entry.limit / 100.0 * RocketPart.orientation(entry).y.y
 	var twr := liftoff / (mass * RocketForces.STANDARD_GRAVITY) if fuel else 0.0
 	display.text = "%02d PARTS      %d kg      TWR %.2f" % [Workshop.layout.size(),mass,twr]
 	hall.info.text = "%s\nMass   %.0f kg    Fuel   %.0f kg\nTotal   %.1f kN    Pad TWR   %.2f\nParts on crane   %d    Hook   %.1f m" % [
@@ -222,6 +223,7 @@ const BUILT_INS := {
 	"Chubz Orbiter Mk.I":"res://data/orbiter.json",
 	"Hopper":"res://data/hopper.json",
 	"Hopper XL":"res://data/hopper_xl.json",
+	"Courier":"res://data/courier.json",
 	"Dune Express":"res://data/dune.json",
 	"Kryos Express":"res://data/kryos_express.json",
 	"Volcano Express":"res://data/volcano.json",

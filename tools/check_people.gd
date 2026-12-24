@@ -1,5 +1,5 @@
 extends SceneTree
-## The five people of the stations: figures and budget, where they stand, the prompt and
+## The people of the stations: figures and budget, where they stand, the prompt and
 ## the talk window, who owns E, offers and Creative, the passenger seat, cost far away.
 ## godot --headless --path . --fixed-fps 60 --script res://tools/check_people.gd
 const Person := preload("res://scripts/people/person.gd")
@@ -95,9 +95,9 @@ func words() -> void:
 			for text in Lines.SAY[client][moment]:
 				n += 1
 				longest = maxi(longest,text.length())
-		ok = ok and n>=25 and n<=40
-		ok = ok and Lines.SAY[client].keys()==Lines.SAY[&"kettle"].keys()
-	check(ok and Lines.SAY.size()==5,"25-40 lines each, every moment covered")
+		ok = ok and n>=25 and n<=(40 if client!=&"halfway" else 52)
+		ok = ok and Lines.SAY[&"kettle"].keys().all(func(moment): return Lines.SAY[client].has(moment))
+	check(ok and Lines.SAY.size()==6,"25-40 lines each, some more on the radio, every moment covered")
 	check(longest<95,"Short lines (longest %d)" % longest)
 
 

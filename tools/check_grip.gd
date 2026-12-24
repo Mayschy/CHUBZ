@@ -34,6 +34,9 @@ func run():
 	await ticks(14)
 	check(hall.toss>0 and part.get_child(0).position.y>.6 and not hall.ghost.visible,"T toss hides snap and lifts the model")
 	await ticks(40)
+	check(part.get_meta("tilt")==1,"T lays it on its side")
+	press(hall,KEY_T)
+	await ticks(55)
 	check(part.get_meta("flipped") and part.get_child(0).basis.y.y<0 and hall.toss==0,"T turns upside down")
 	press(hall,KEY_R)
 	await ticks(55)
@@ -43,7 +46,7 @@ func run():
 	press(hall,KEY_T)
 	await ticks(4)
 	hall.end_carry()
-	check(not part.get_meta("flipped") and hall.toss==0 and part.get_child(0).position.is_zero_approx(),"Release during toss leaves no residual transform")
+	check(part.get_meta("tilt")==3 and not part.get_meta("flipped") and hall.toss==0 and part.get_child(0).position.is_zero_approx(),"Release during toss leaves no residual transform")
 	var tank: Dictionary = shop.layout.filter(func(row): return row.id=="tank")[0]
 	tank.flipped = true
 	var core: Vector3 = tank.pos

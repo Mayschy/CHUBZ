@@ -8,10 +8,20 @@ const SPACE := 70000.0
 const BASE := {&"kettle": Color("#7fae57"), &"polar": Color("#dcecf4"), &"dune": Color("#e0b56a"), &"ridge": Color("#8d8791"), &"kryos": Color("#bfe0ee")}
 
 
+const ORBIT := 160000.0           # Halfway Station, orbital.gd
+const DOCKING := [&"office_dock", &"halfway_line"]     # flights that end at the port
+
+
+static func up_there(contract: Dictionary) -> bool:
+	return contract.id in DOCKING or &"halfway" in [contract.get("station",&""),contract.get("from",&"")]
+
+
 ## Between the two ends of the route; 0 for a flight of the office.
 static func distance(contract: Dictionary) -> float:
+	if up_there(contract): return ORBIT
 	if contract.has("client_id") and contract.station!=&"kryos":
 		if contract.kind=="flight": return 0.
+		if CareerJobs.HALFWAY_ID in [contract.from,contract.station]: return 160000.
 		return Terrain.RADIUS*_dir(contract.from).angle_to(_dir(contract.station))
 	if contract.station==&"kryos": return float(load("res://data/kryos.tres").get_meta("orbit_radius"))
 	return float(Stations.by_id(contract.station).range)
@@ -32,7 +42,7 @@ static func summary(contract: Dictionary) -> String:
 
 static func distance_text(contract: Dictionary) -> String:
 	var km := str(roundi(distance(contract)/1000.))
-	return (km.insert(km.length()-3," ") if km.length()>3 else km)+" km"
+	return (km.insert(km.length()-3," ") if km.length()>3 else km)+(" km up" if up_there(contract) else " km")
 
 
 static func paint(c: Control, contract: Dictionary) -> void:
@@ -42,7 +52,8 @@ static func paint(c: Control, contract: Dictionary) -> void:
 	random.seed = 12
 	for i in 46:
 		c.draw_circle(Vector2(random.randf()*size.x,random.randf()*size.y*.6),random.randf_range(.6,1.5),Color(1,1,1,random.randf_range(.12,.45)))
-	if contract.get("kind","")=="flight": _climb(c,contract)
+	if up_there(contract): _halfway(c,contract)
+	elif contract.get("kind","")=="flight": _climb(c,contract)
 	elif contract.station==&"kryos": _transfer(c,contract)
 	else: _hop(c,contract)
 
@@ -72,6 +83,59 @@ static func _hop(c: Control, contract: Dictionary) -> void:
 	_place(c,at.call(-half,0.),-half,ends[0][1],ends[0][0],-1)
 	_place(c,at.call(half,0.),half,ends[1][1],ends[1][0],1)
 	_caption(c,contract)
+
+
+## Up to the wheel over the planet, down from it, or both.
+static func _halfway(c: Control, contract: Dictionary) -> void:
+	var size := c.size
+	var scale := size.y*.50/ORBIT
+	var r := Terrain.RADIUS*scale
+	var core := Vector2(size.x*.5,size.y*.80+r)
+	var at := func(x: float, h: float) -> Vector2: return core+Vector2(sin(x/r),-cos(x/r))*(r+h*scale)
+	c.draw_arc(core,r+SPACE*scale*.5,-PI,0,220,Color("#16384a55"),SPACE*scale,true)
+	c.draw_colored_polygon(_cap(core,r,size),Color("#1d4a4d"))
+	c.draw_arc(core,r,-PI*.75,-PI*.25,160,Color("#3f8f86"),4,true)
+	_dashes(c,core,r+ORBIT*scale,-1.15,1.15,Color("#5f8fa0"),1.5,14./r)
+	c.draw_string(ThemeDB.fallback_font,at.call(-size.x*.22,ORBIT)+Vector2(-62,-6),"160 km",HORIZONTAL_ALIGNMENT_LEFT,-1,16,Color("#7fa9b7"))
+	var hub: Vector2 = at.call(size.x*.13,ORBIT)
+	var down: bool = contract.get("from",&"")==&"halfway"
+	var far: StringName = contract.station if down else CareerJobs.HOME
+	var side := 1. if down and far!=CareerJobs.HOME else -1.
+	var foot: Vector2 = at.call(size.x*.10*side,0.)
+	# A ship arrives from below, nose first, and leaves the same way.
+	var port := hub+Vector2(0,40)
+	var line := PackedVector2Array()
+	for i in 61: line.append(foot.bezier_interpolate(foot+Vector2(size.x*.05*side,-size.y*.42),port+Vector2(size.x*.02*side,size.y*.34),port,i/60.))
+	c.draw_polyline(line,Desk.AMBER,3.5,true)
+	_ship(c,line[34],(line[33]-line[34]) if down else (line[35]-line[34]))
+	if contract.id==&"halfway_line": c.draw_polyline(PackedVector2Array([line[56],hub+Vector2(-30,26),hub+Vector2(-13,9)]),Desk.ORANGE,2.,true)
+	_wheel(c,hub)
+	c.draw_string(SetDressing.font("bold"),hub+Vector2(64,-16),"HALFWAY",HORIZONTAL_ALIGNMENT_LEFT,300,17,Desk.WARM)
+	_place(c,foot,(foot.x-core.x)/r,BASE.get(far,Desk.WARM if far==CareerJobs.HOME else Desk.TEAL),"SPACEPORT" if far==CareerJobs.HOME else CareerJobs.place(far).to_upper(),-1 if side<0. else 1)
+	_caption(c,contract)
+
+
+static func _cap(core: Vector2, r: float, size: Vector2) -> PackedVector2Array:
+	var out := PackedVector2Array([Vector2(size.x-3,size.y-3),Vector2(3,size.y-3)])
+	for i in 41:
+		var x := lerpf(3.,size.x-3.,i/40.)-core.x
+		out.append(Vector2(core.x+x,minf(size.y-3.,core.y-sqrt(maxf(0.,r*r-x*x)))))
+	return out
+
+
+## The station from its front: wheel, cross, four long pairs of panels.
+static func _wheel(c: Control, at: Vector2) -> void:
+	for q in [-1.,1.]:
+		for x in [31.,36.,43.,48.]:
+			for v in [-1.,1.]: c.draw_rect(Rect2(at+Vector2(q*x-1.8,v*21.-(16. if v>0. else 16.)),Vector2(3.6,32)),Color("#3c5aa0"))
+		c.draw_line(at,at+Vector2(q*56,0),Desk.WARM,3.,true)
+		c.draw_line(at,at+Vector2(0,q*44),Desk.WARM,3.,true)
+	c.draw_arc(at,33.,0,TAU,72,Color("#0a141b"),8.,true)
+	c.draw_arc(at,33.,0,TAU,72,Desk.WARM,4.5,true)
+	for i in 24: c.draw_circle(at+Vector2.from_angle(i*TAU/24.)*33.,1.,Desk.AMBER)
+	c.draw_circle(at,11.,Desk.WARM,true,-1,true)
+	c.draw_circle(at,6.,Color("#0a141b"),true,-1,true)
+	c.draw_arc(at,8.,0,TAU,32,Desk.AMBER,1.6,true)
 
 
 ## Straight up and down again, or once round: the flights of the office.

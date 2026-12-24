@@ -9,6 +9,7 @@ var cushioned := false          # some legs soften a landing, see absorb()
 
 
 static func dress(model: Node3D, row: Dictionary, rows: Array) -> void:
+	if RocketPart.lying(row): _saddle(model,row,rows)
 	if row.id=="ladder":
 		model.add_to_group("chubz_ladder")
 		_ladder_mount(model,row,rows)
@@ -16,7 +17,7 @@ static func dress(model: Node3D, row: Dictionary, rows: Array) -> void:
 		model.add_to_group("chubz_crew_rail")
 		model.join(row,rows)
 		_rail_struts(model,row,rows)
-	if row.id in ["lamp","leg","rcs","solar","sunbook","drogue"]:
+	if row.id in ["lamp","leg","rcs","solar","sunbook","drogue","side_chute"]:
 		cabin_bracket(model,row,rows)
 	if row.id=="cargo":
 		# v18 cargo: doors, tractor beams and the crates in both cells.
@@ -132,6 +133,24 @@ static func _rail_struts(model: Node3D, row: Dictionary, rows: Array) -> void:
 			for z in [-.06,.06]:
 				SetDressing.box(model,Vector3(gap+.03,.05,.035),Vector3(-.08-gap*.5,foot,z),Color("#495766"))
 			break
+
+
+## A flat end on a round hull: a short drum fills the gap.
+static func _saddle(model: Node3D, row: Dictionary, rows: Array) -> void:
+	var spec: RocketPart = load("res://data/parts/%s.tres"%row.id)
+	var side := -1. if RocketPart.tilt(row)==1 else 1.
+	var out := RocketPart.orientation(row).y*-side
+	var foot: Vector3 = row.pos-out*spec.height*.5
+	for other in rows:
+		if other.uid==row.uid or RocketPart.lying(other): continue
+		var off: Vector3 = foot-other.pos
+		var hull := _wall(other,off.y*(-1. if other.get("flipped",false) else 1.))
+		var gap := off.slide(Vector3.UP).length()-hull
+		if gap< -.01 or gap>.9 or off.slide(Vector3.UP).normalized().dot(out)<.99: continue
+		var r := minf(spec.radius,hull)*.62
+		var deep := gap+hull-sqrt(maxf(0.,hull*hull-r*r))+.02
+		Props.drum(model,r,deep+.06,Vector3.UP*side*(spec.height*.5+deep*.5-.03),Props.paint(Color("#495766"),.44,.21))
+		return
 
 
 static func _ladder_mount(model:Node3D,row:Dictionary,rows:Array) -> void:

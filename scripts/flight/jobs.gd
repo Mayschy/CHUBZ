@@ -13,6 +13,8 @@ const EVA = preload("res://scripts/flight/eva.gd")
 const Seats = preload("res://scripts/flight/seats.gd")
 const Kit = preload("res://scripts/social/kit.gd")
 const HOME := CareerJobs.HOME
+const HALFWAY := &"halfway"    # docked, not landed: orbital.gd
+const HANDLING := 3.0        # s after docking until the crew of the station moves the crates
 const STATE_HZ := 5.0
 const JUDGE := .5
 const PICKUP := 3000.0       # crates come out when somebody is this close to the station
@@ -87,6 +89,7 @@ func goal() -> StringName:
 func goal_direction() -> Vector3:
 	var id := goal()
 	if id==HOME: return Vector3.UP
+	if id==HALFWAY: return Vector3.ZERO
 	return Stations.direction(Stations.FLAG if id==Stations.FLAG.id else Stations.by_id(id)) if id!=&"" else Vector3.ZERO
 
 
@@ -146,7 +149,7 @@ func _resting(body: RocketBody) -> bool:
 ## A clean try. `first`: the flight has just begun, so the crates may be loaded on the pad.
 func _begin(first := false) -> void:
 	run = {"take": Contracts.takes, "picked": false, "late": not first and flight.launched, "g": 0., "clock": 0., "rolling": false,
-		"top": 0., "turn": 0., "staged": false, "touch": -1., "welcome": false, "friends": 0}
+		"top": 0., "turn": 0., "staged": false, "touch": -1., "welcome": false, "friends": 0, "docked": false, "lined": false}
 	note = ""
 	smooth_g = 1.0
 	waited = 0.
@@ -206,9 +209,14 @@ func _measure(dt: float) -> void:
 		# A new hop: only what happens from here to the next landing counts.
 		for key in ["top","turn"]: run[key] = 0.
 		run.staged = false
+		run.docked = false
+		run.lined = false
 		run.touch = -1.
 		run.welcome = false
 	flying = flight.airborne
+	if flight.orbital.docked():
+		run.docked = true
+		run.lined = run.lined or flight.orbital.lined
 	if up:
 		run.top = maxf(run.top,b.altitude())
 		smooth_g = lerpf(smooth_g,b.proper_g,1.-exp(-dt/G_SMOOTH))
@@ -284,7 +292,8 @@ func _judge() -> void:
 	if c.kind=="flight":
 		if _flown(c.id): _complete()
 		return
-	_source(c)
+	if HALFWAY in [c.from,c.station] and _through_the_port(c): return
+	if c.from!=HALFWAY: _source(c)
 	if note!="": return
 	var landed: bool = run.welcome or not (c.strict.has("soft") or c.strict.has("night"))
 	if c.kind=="passenger":
@@ -293,6 +302,49 @@ func _judge() -> void:
 		if where.is_empty() or where.body.broken: _lost()
 		elif landed and _resting(where.body) and rested>1.5 and distance(c.station,where.body.global_position)<ARRIVED: _complete()
 	elif landed and run.picked and _enough(flight.station.zone_counts): _complete()
+
+
+## Docked at Halfway: its crew takes the goods out of the bays, or puts them in.
+func _through_the_port(c: Dictionary) -> bool:
+	if not flight.orbital.docked() or flight.orbital.docked_for<HANDLING: return false
+	if c.from==HALFWAY:
+		if note!="": _again()
+		if run.picked and _enough(aboard()): return false
+		if _load(c.need): run.picked = true
+		elif note=="": flight.social.note("No room: Latch needs an empty G-01 bay")
+		return false
+	if note!="" or not _enough(aboard()): return false
+	run.welcome = true
+	shares.clear()
+	var left: Dictionary = c.need.duplicate()
+	for bay in flight.cargo.bays():
+		var cells := Cargo.contents(bay.row)
+		for i in cells.size():
+			if int(left.get(cells[i],0))<=0 or Goods.ruined(cells[i],Cargo.conditions(bay.row)[i]): continue
+			left[cells[i]] -= 1
+			shares.append(Goods.share(Cargo.conditions(bay.row)[i]))
+			Cargo.set_slot(bay.row,i,"")
+		flight.cargo._mass_changed(bay)
+	_complete()
+	shares.clear()
+	return true
+
+
+func _load(need: Dictionary) -> bool:
+	var goods := []
+	var there := aboard()
+	for k in need:
+		for i in int(need[k])-int(there.get(k,0)): goods.append(k)
+	var room := []
+	for bay in flight.cargo.bays():
+		var cells := Cargo.contents(bay.row)
+		for i in cells.size():
+			if cells[i]=="": room.append([bay,i])
+	if room.size()<goods.size(): return false
+	for i in goods.size():
+		Cargo.set_slot(room[i][0].row,room[i][1],goods[i])
+		flight.cargo._mass_changed(room[i][0])
+	return true
 
 
 ## Crates resting in the zone of the contract's destination.
@@ -317,6 +369,7 @@ func _count(c: Dictionary) -> void:
 
 ## Standing at a station once is enough to know whoever lives there.
 func _greet() -> void:
+	if flight.orbital.docked(): Contracts.visit(HALFWAY)
 	if not flight.launched or flight.world.icy or rested<=0.: return
 	var i: int = flight.station.site_at(flight.rocket.global_position)
 	if i>=0: Contracts.visit(flight.station.sites[i].station.id)
@@ -340,6 +393,8 @@ func _flown(id: StringName) -> bool:
 	match id:
 		&"office_soft": return run.top>=ALTITUDE[id] and run.touch<SOFT
 		&"office_stage": return run.staged
+		&"office_dock": return run.docked
+		&"halfway_line": return run.docked and run.lined
 		&"office_crew": return run.top>=ALTITUDE[id] and flight.faults.mended>0
 		&"office_engine": return run.top>=ALTITUDE[id] and _bodies().any(func(b): return _resting(b) and b.stack.parts.any(func(p): return p.thrust>0 and not p.solid))
 	return run.top>=ALTITUDE.get(id,INF)
@@ -512,6 +567,7 @@ func receive_event(what: String, args: Array) -> void:
 	match what:
 		"spool": flight.ignite_wait.show(args[0])
 		"key": _pressed(args[0],args[1],args[2])
+		"orbital": flight.orbital.receive_event(args[0],args.slice(1))
 		"crew_lost": flight.watch.show(args[0],args[1])
 		"blast": flight.cargo.care.show_blast(flight.world.local(args[0]))
 		"fail": flight.station.plate("NOT THIS TIME",String(args[0])+"\n"+retry_text(),true)
@@ -531,6 +587,9 @@ func key(peer: int, what: String) -> void:
 	var b: RocketBody = flight.rocket
 	if what=="chute":
 		if b.broken or not b.has_chute: return
+		if b.recovery.jammed:
+			flight.social.publish(["note",peer,"Parachute jammed   •   it wants a wrench"],peer)
+			return
 		b.recovery.toggle_arm()
 		if Session.online(): news("key",[peer,what,b.recovery.chute_state!="Packed"])
 	else:

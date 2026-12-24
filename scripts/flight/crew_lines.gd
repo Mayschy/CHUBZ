@@ -63,6 +63,10 @@ const BOOK:={
 	"fault_leak":[8,5,2,["We are leaking!","That was fuel. We needed that.","Somebody put a finger in the hole!"]],
 	"fault_fire":[9,5,2,["FIRE! The small kind! No, the big kind!","The engine is on fire. More than usual.","Extinguisher! The red thing!"]],
 	"fault_leg":[7,5,2,["The leg says no.","Something bent. It was us.","Legs jammed. Nobody move."]],
+	"fault_door":[7,5,2,["The cargo door is waving at us.","Who had the key to the hold?","The cargo is looking out."]],
+	"fault_valve":[8,5,2,["The tap is stuck. On.","Less throttle, please. Hello? Throttle?","It only knows one speed now."]],
+	"fault_chute_jam":[8,5,2,["The parachute will not come out.","The box says pull. I pulled.","Chute jammed. We have until the ground."]],
+	"fault_wiring":[9,5,2,["It smells of burnt cable.","The lights went out. The other light is fire.","Something in the wall is on fire."]],
 	"repaired":[7,5,3,["Fixed! I only used two screws!","Good as new. Newer!","Repaired! There is one part left over.","We are engineers now!"]],
 	"record":[5,60,3,["Higher than ever!","New high score!"]],
 }

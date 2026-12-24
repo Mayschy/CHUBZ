@@ -41,6 +41,7 @@ func build(stack: RocketStack, hatch_local: Vector3, capsule: Vector3, height: f
 		for i in stack.parts.size():
 			var offset := stack.positions[i]-Vector3(hatch_local.x,0,hatch_local.z)
 			var radius := stack.parts[i].radius
+			if not stack.entries.is_empty() and RocketPart.lying(stack.entries[i]): radius = maxf(radius,stack.parts[i].height*.5)
 			if absf(offset.dot(axis.cross(Vector3.UP))) < radius+.74:
 				clearance = maxf(clearance,offset.dot(axis)+radius+.035)
 		if clearance < gap-.0001:

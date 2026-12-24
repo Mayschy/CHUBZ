@@ -21,6 +21,12 @@ func client_command(command:String,args:Array):
 		"drive":
 			f.chairs.test_drive=Vector2(args[0],args[1])
 			return true
+		"item":
+			f.social.request("slot",args[0])
+			return true
+		"use":                       # the left mouse button
+			f.social.test_use=args[0]
+			return true
 		"key":
 			var e:=InputEventKey.new()
 			e.physical_keycode=args[0]
@@ -38,13 +44,13 @@ func client_command(command:String,args:Array):
 func chair(a:int):
 	var b:=peer_named("Bruno") if crowd>2 else 0
 	var made:int=Rail.rail(workshop,1./3.,3.2,4)
-	if b: Rail.rail(workshop,7./3.,3.2,4)
+	Rail.rail(workshop,7./3.,3.2,4)       # with two players it is the host's
 
 	nav.go(nav.HALL)
 	await seconds(3.)
 	await on_pad(a)
 	var f=flight()
-	check(f.chairs.list.size()==(2 if b else 1) and f.chairs.list[0].sections.size()==made,"A rail of %d sections"%made)
+	check(f.chairs.list.size()==2 and f.chairs.list[0].sections.size()==made,"A rail of %d sections"%made)
 	if f.chairs.list.is_empty(): return
 	var c:Dictionary=f.chairs.list[0]
 	if b and f.net.kind_of(f.net.my_seat_of(a))=="chair":      # the module goes to the lower id
@@ -88,12 +94,22 @@ func chair(a:int):
 	f.faults.strike("leak",int(f.rocket.stack.entries[tank].uid))
 	await seconds(.6)
 	g=await ask(a,"chair",[c.uid])
-	check(g.broken==1 and g.job.begins_with("Hold E"),"The leak is within his reach: %s"%g.job)
-	await ask(a,"key",[KEY_E,true])
+	check(g.broken==1 and g.job=="2   Take the wrench","The leak is within his reach: %s"%g.job)
+	await ask(a,"item",[6])
+	await seconds(.4)
+	await ask(a,"use",[true])
+	await seconds(.8)
+	check(c.work==2 and f.social.spraying(a) and f.faults.list[0].fix<.01,"Powder does nothing for a leak, but everybody sees it")
+	await ask(a,"use",[false])
+	await ask(a,"item",[1])
+	await seconds(.6)
+	g=await ask(a,"chair",[c.uid])
+	check(c.work==4 and g.job=="Hold LMB   Repair","The wrench in his hand: %s"%g.job)
+	await ask(a,"use",[true])
 	await seconds(1.5)
-	check(c.work==1,"The host sees the wrench")
-	await until(func(): return f.faults.list.is_empty(),6)
-	await ask(a,"key",[KEY_E,false])
+	check(c.work==1,"The host sees it turn")
+	await until(func(): return f.faults.list.is_empty(),9)
+	await ask(a,"use",[false])
 	check(f.faults.list.is_empty() and f.faults.mended==1,"Repaired from the jump seat in flight")
 	# Heat.
 	f.chairs.test_heat=140.
@@ -105,6 +121,22 @@ func chair(a:int):
 	g=await ask(a,"chair",[c.uid])
 	check(not g.closed and g.hood<.1,"and opens in the cold")
 	f.chairs.test_heat=-1.
+	# The host leaves his cockpit for a chair: nobody else gets it.
+	f.pilot.mode=""
+	f.throttle_command=0.
+	await seconds(.5)
+	var other:Array=f.chairs.list.filter(func(x): return not f.net.seats.has(x.uid))
+	if other:
+		var own:int=f.net.my_seat_of(1)
+		f.chairs.ride(other[0].uid)
+		await seconds(.4)
+		check(f.boarding.seat=="chair" and f.eva_busy() and f.chairs.pilot_out(),"The host rides, the engines are locked")
+		await ask(a,"seat",[own])
+		await seconds(.5)
+		check(not f.net.seats.has(own),"His cockpit waits for him")
+		f.chairs.return_home()
+		await seconds(.4)
+		check(f.net.seats.get(own,0)==1 and f.boarding.seat=="pilot","and he is back in it")
 	# Home through the module, then away with a dropped stage.
 	await ask(a,"drive",[-.6,1.])
 	await seconds(5.)

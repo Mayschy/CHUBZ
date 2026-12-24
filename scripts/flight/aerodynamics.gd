@@ -21,6 +21,13 @@ func _init(stack: RocketStack) -> void:
 		var part := stack.parts[i]
 		var pos := stack.positions[i]
 		var area := part.height*part.radius*2.0
+		if not stack.entries.is_empty() and RocketPart.lying(stack.entries[i]):
+			# On its side it is a wall in the wind from below and from above.
+			_add_face(pos,area*.9,area*.9)
+			area = (area+PI*part.radius*part.radius)*.5
+			broadside += area
+			side_moment += pos*area
+			continue
 		match part.id:
 			&"crew_rail": continue      # a friend costs the pilot nothing
 			&"fin", &"wing":
@@ -28,7 +35,7 @@ func _init(stack: RocketStack) -> void:
 				fin_areas.append(.34 if part.id=="wing" else .13)
 				_add_face(pos,fin_areas.back()*.2,fin_areas.back()*.2)
 				continue
-			&"lamp","solar","sunbook","drogue", &"ladder", &"leg", &"big_leg", &"rcs", &"brace", &"ejector":
+			&"lamp","solar","sunbook","drogue","side_chute", &"ladder", &"leg", &"big_leg", &"rcs", &"brace", &"ejector":
 				area *= .55
 				_add_face(pos,area*.25,area*.25)
 			_:
@@ -46,7 +53,7 @@ func _init(stack: RocketStack) -> void:
 		var nose := stack.parts[top].id
 		var forward: float = column.area
 		if nose=="fairing": forward *= .45
-		elif nose in ["tank","wide","booster","passenger","cargo","ring","wide_ring","titan","titan_ring","lounge","horizon","shoulder"]: forward *= 1.25
+		elif nose in ["tank","wide","booster","passenger","cargo","ring","wide_ring","titan","titan_ring","lounge","horizon","shoulder","dock"]: forward *= 1.1 if nose=="dock" else 1.25
 		_add_face(stack.positions[top],forward,column.area)
 	if broadside>0: side_moment /= broadside
 

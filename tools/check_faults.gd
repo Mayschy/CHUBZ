@@ -9,6 +9,16 @@ func check(ok: bool, what: String):
 	print("PASS " if ok else "FAIL ",what)
 	failures += int(not ok)
 
+## One turn of bad luck, right now.
+func turn(x, phase := "coast"):
+	x.made = 0
+	x.peace = 0.
+	x.hop = 100.
+	x.coasted = 1.
+	x.list.clear()
+	x.plan = [{"phase":phase,"at":0.}]
+	x._roll(1.)
+
 func ticks(n: int):
 	for i in n: await physics_frame
 
@@ -37,9 +47,8 @@ func run():
 	b.bus.opened = true
 	b.bus.extension = 1.
 	b.linear_velocity = Vector3.RIGHT*sqrt(f.world.mu/(f.world.radius+110000.))
-	x.wait = 0.
-	x.luck = 1.
-	for i in 60: x._roll(60.)
+	f.airborne = true
+	for i in 60: turn(x)
 	check(x.list.is_empty(),"Creative: nothing breaks")
 	s.set_career(true)
 	check(Contracts.book()==Contracts.CAREER,"Career keeps its own book")
@@ -47,22 +56,59 @@ func run():
 	check(x._manned(8),"Horizon is manned")
 	check(x.calm(),"Coasting on an orbit is a quiet moment")
 	var kinds := {}
-	for i in 60:
-		x.made = 0
-		x.wait = 0.
-		x.list.clear()
-		x._roll(60.)
-		for row in x.list: kinds[row.kind] = true
-	check(kinds.has("engine") and kinds.has("lights") and kinds.has("solar"),"All three kinds turn up "+str(kinds.keys()))
+	var twice := false
+	for i in 250:
+		var before: String = x.last
+		turn(x)
+		for row in x.list:
+			kinds[row.kind] = true
+			twice = twice or row.kind==before
+	check(["engine","lights","solar","fire","leak","wiring"].all(func(k): return kinds.has(k)),"All kinds of the long coast turn up "+str(kinds.keys()))
+	check(not twice,"Never the same kind twice in a row")
 	b.throttle = 1.
 	var hit := false
-	for i in 60:
-		x.made = 0
-		x.wait = 0.
-		x.list.clear()
-		x._roll(60.)
+	var stuck := false
+	b.linear_velocity += Vector3.UP*200.
+	f.world.origin = Vector3i(0,20000,0)
+	for i in 80:
+		turn(x,"climb")
 		hit = hit or x.list.any(func(r): return r.kind=="engine")
-	check(not hit,"A burning engine never fails")
+		stuck = stuck or x.list.any(func(r): return r.kind=="valve")
+	check(not hit and stuck,"A burning engine never fails, but its valve may stick")
+	b.linear_velocity -= Vector3.UP*200.
+	f.world.origin = Vector3i(0,110000,0)
+	# How often: alone one or two turns on a hop, never before 45 s, never in a landing burn.
+	var few := 9
+	var many := 0
+	var sum := 0
+	for i in 400:
+		x._deal()
+		few = mini(few,x.plan.size())
+		many = maxi(many,x.plan.size())
+		sum += x.plan.size()
+	check(few==1 and many<=3 and sum>520 and sum<720,"Alone %.2f turns a flight (%d..%d)"%[sum/400.,few,many])
+	x.hop = 30.
+	check(x.phase()=="","Peace in the first 45 s")
+	x.hop = 100.
+	b.throttle = 0.
+	check(x.phase()=="coast","Coasting")
+	b.linear_velocity += Vector3.DOWN*300.
+	b.throttle = 1.
+	check(x.phase()=="","Peace in a landing burn")
+	b.throttle = 0.
+	f.pilot.mode = "Brake"
+	check(x.phase()=="","and while the autopilot brakes")
+	f.pilot.mode = ""
+	b.linear_velocity -= Vector3.DOWN*300.
+	# A hundredfold time warp does not jump over the turn in space.
+	x.list.clear()
+	x.made = 0
+	x.plan = [{"phase":"coast","at":.5}]
+	x.coasted = 0.
+	x.peace = 0.
+	for i in 600:
+		if x.list.is_empty(): x._roll(1.6667)
+	check(x.list.size()==1 and x.coasted>150.,"One comes in time warp too, after %.0f s"%x.coasted)
 	b.throttle = 0.
 	x.list.clear()
 	x._changed()
@@ -81,7 +127,7 @@ func run():
 	f.pilot.mode = ""
 	await ticks(2)
 	check(x.job.get("key")==KEY_K and x.job.time==x.REMOTE,"From the seat: the slow repair")
-	check(is_equal_approx(x.REMOTE,x.HAND*3.),"Three times slower than by hand")
+	check(is_equal_approx(x.REMOTE,x.HAND*3.),"Three times slower than by hand: %.0f and %.0f s" % [x.REMOTE,x.HAND])
 	for i in int(x.REMOTE*60)+20:
 		x._hold(1,uid.aurora,"engine",x.REMOTE)
 		await physics_frame
@@ -103,7 +149,7 @@ func run():
 	var some: float = x.list[0].fix
 	await ticks(90)
 	check(some>.05 and x.list[0].fix<some+.2,"Letting go loses the thread")
-	for i in 260:
+	for i in 330:
 		if x.list.is_empty(): break
 		x._hold(1,x.list[0].uid,"solar",x.HAND)
 		await physics_frame
@@ -127,8 +173,12 @@ func run():
 			free = true
 			break
 	check(free and (body.position+Vector3.UP*.45).distance_to(x.FUSE)<x.FUSE_REACH,"There is room in front of the fuse box")
-	check(x._find_job().get("key")==KEY_E,"E at the fuse box")
-	for i in 230:
+	var job: Dictionary = x._find_job()
+	check(job.get("key")==0 and job.text=="2   Take the wrench","Empty hands: "+job.get("text",""))
+	f.social.state.crew[1].slot = 1
+	job = x._find_job()
+	check(job.get("key")==x.BY_HAND and job.text=="Hold LMB   Replace the fuse","With the wrench: "+job.text)
+	for i in 330:
 		if x.list.is_empty(): break
 		x._hold(1,8,"lights",x.HAND)
 		await physics_frame

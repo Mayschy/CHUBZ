@@ -341,6 +341,18 @@ func _paint_globe(c: CanvasItem) -> void:
 		var radius_k := maxf(4,scale_px*.25)
 		c.draw_circle(spot_k,radius_k,Ink.ICE)
 		_label(c,spot_k+Vector2(radius_k+6,-4),"KRYOS  "+Ink.km(satellite.distance_to(r)),Ink.ICE,15)
+	var halfway = get_tree().current_scene.get("orbital")
+	if halfway:
+		var ring := PackedVector2Array()
+		for i in 97:
+			var a := TAU*i/96.
+			ring.append(project((halfway.u*cos(a)+halfway.w*sin(a))*(World.radius+halfway.ALTITUDE)))
+		c.draw_polyline(ring,Color("#ffb347",.34),1.2,true)
+		var there: Vector3 = halfway.radial()
+		if not hidden(there):
+			var spot_h := project(there)
+			c.draw_rect(Rect2(spot_h-Vector2(4,4),Vector2(8,8)),Color("#ffb347"))
+			_label(c,spot_h+Vector2(10,-4),"HALFWAY  "+Ink.km(there.distance_to(r)),Color("#ffb347"),15)
 	# Pad.
 	var pad := Vector3.UP*World.radius
 	_desert(c)

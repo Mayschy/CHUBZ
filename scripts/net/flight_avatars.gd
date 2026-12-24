@@ -141,6 +141,7 @@ func _physics_process(delta: float) -> void:
 		var a: Dictionary = avatars[peer]
 		if not a.has("rail") or not is_instance_valid(a.rail) or not a.outside: continue
 		a.cable.hull.refresh(flight.rocket,a.rail)
+		a.cable.drum = EVA.REACH if flight.orbital.state==flight.orbital.PULLED else maxf(EVA.Rope.DRUM,minf(a.cable.drum,a.cable.length))
 		if a.grip and a.cable.length>3.0: a.cable.lay(EVA.EXIT,a.belt)
 		a.cable.step(a.belt,delta,a.winding,a.grip)
 

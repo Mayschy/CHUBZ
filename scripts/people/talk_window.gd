@@ -11,7 +11,7 @@ const LEFT := 400.0
 const RIGHT := 980.0
 const SOFT := Color("#c3cfce")
 ## Camera height and distance of the portrait: the tall and the wide ones need more room.
-const FRAMING := {&"kettle":[1.13,3.5], &"dune":[1.38,3.7], &"ridge":[1.36,3.7], &"polar":[1.10,3.6], &"volcano":[1.32,3.9]}
+const FRAMING := {&"halfway":[1.36,3.7], &"kettle":[1.13,3.5], &"dune":[1.38,3.7], &"ridge":[1.36,3.7], &"polar":[1.10,3.6], &"volcano":[1.32,3.9]}
 
 var people: Node
 var client: StringName = &""       # &"" while closed
@@ -37,6 +37,7 @@ var said := 0.0                     # letters shown so far
 var _revision := -1
 var _panel: Control
 var _pace := 0
+var _mouse := Input.MOUSE_MODE_VISIBLE
 
 
 func _ready() -> void:
@@ -49,16 +50,17 @@ func open(who: StringName) -> void:
 	client = who
 	chosen = 0
 	offers = []
-	var player: CharacterBody3D = people.walker()
+	var player := _body()
 	if player:
 		player.active = false
 		player.velocity = Vector3.ZERO
+	_mouse = Input.mouse_mode
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_build()
 	refresh()
 	visible = true
 	var moment: String = people.greeting(who)
-	speak(Lines.pick(who,moment),Lines.mood(moment))
+	speak(Lines.pick(who,moment),Lines.mood(moment,who))
 
 
 func close() -> void:
@@ -71,10 +73,17 @@ func close() -> void:
 		node.queue_free()
 	view = null
 	figure = null
-	var player: CharacterBody3D = people.walker()
+	var player := _body()
 	if player:
 		player.active = true
 		if Navigation.page=="": Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif Navigation.page=="": Input.mouse_mode = _mouse       # in a seat, as it was
+
+
+## The local Chubz on its feet or on the cable, null in a seat.
+func _body() -> CharacterBody3D:
+	var b = people.flight.boarding
+	return b.player if b.outside and is_instance_valid(b.player) else null
 
 
 func speak(text: String, mood := "IDLE") -> void:
@@ -89,8 +98,7 @@ func speak(text: String, mood := "IDLE") -> void:
 
 func _process(dt: float) -> void:
 	if client==&"": return
-	var player: CharacterBody3D = people.walker()
-	if not player or not people.crew.has(client) or player.global_position.distance_to(people.crew[client].figure.global_position)>6.:
+	if not people.with_us(client):
 		close()
 		return
 	said += dt*48.
@@ -243,7 +251,7 @@ func refresh() -> void:
 	level_line.text = "Reputation   %d / %d" % [level,Career.LEVELS.size()-1]
 	points_line.text = "%d of %d points to level %d" % [span[0],span[1],level+1] if span[1] else "There is no level above this."
 	var next := Deals.upcoming(client)
-	next_line.text = "Next: %s at level %d" % [Deals.titles(next.parts),next.level] if next else "Everything on this list is open to you."
+	next_line.text = "Next: %s at level %d" % [Deals.titles(next.parts),next.level] if next else "Everything on this list is open to you." if Deals.gives(client) else "Parts: later."
 	bar.queue_redraw()
 	var won: Dictionary = people.fresh.get(client,{})
 	news.visible = not won.is_empty()
@@ -329,7 +337,7 @@ func accept() -> void:
 		note.text = refusal
 		return
 	refresh()
-	speak(Lines.pick(client,"accept"),"EXCITED")
+	speak(Lines.pick(client,"accept"),Lines.mood("accept",client))
 
 
 func _drop() -> void:

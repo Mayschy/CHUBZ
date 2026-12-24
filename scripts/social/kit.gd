@@ -1,6 +1,8 @@
 extends RefCounted
 
-const ITEMS := ["Hands","Wrench","Flag","Snowball","Spyglass","Honk"]
+const ITEMS := ["Hands","Wrench","Flag","Snowball","Spyglass","Honk","Extinguisher"]
+## What everybody carries; 0 behind the snowball is a free pocket for the bench.
+const BAG := [0,1,2,3,0,0,6]
 const MOVES := ["Laugh","Sad","Joy","Angry","Wave","Salute","Thumbs up","Thumbs down","Facepalm","Push","High five","Buddy Bop"]
 const FACE := [0,1,2,3,4,3,0,3,2,2,4,3]
 ## Gesture id of the dance. 12 and 13 are the tool swing and the throw.
@@ -48,7 +50,11 @@ static var _meshes := {}
 
 ## A mesh of fieldkit.glb: Bench, Wrench, Spyglass or Horn (tools/build_fieldkit.py).
 static func model(id: String) -> MeshInstance3D:
-	if _meshes.is_empty():
+	if id=="Extinguisher" and not _meshes.has(id):
+		var bottle: Node = load("res://assets/models/extinguisher.glb").instantiate()
+		_meshes[id] = bottle.find_children("*","MeshInstance3D",true,false)[0].mesh
+		bottle.free()
+	if not _meshes.has("Wrench"):
 		var scene: Node = load("res://assets/models/fieldkit.glb").instantiate()
 		for m in scene.get_children(): _meshes[String(m.name)] = m.mesh
 		scene.free()
@@ -77,6 +83,7 @@ static func prop(id: int, tint := GOLD) -> Node3D:
 				bit(p,Vector3.ONE*.094,Vector3(.112*cos(i*2),.12*sin(i*2),.06),WHITE,1)
 		4: p.add_child(model("Spyglass"))
 		5: p.add_child(model("Horn"))
+		6: p.add_child(model("Extinguisher"))
 	return p
 
 static func length(id: int) -> float:

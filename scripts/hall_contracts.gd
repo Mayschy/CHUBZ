@@ -148,6 +148,7 @@ func _paint_clients(c: Control) -> void:
 	var plain := ThemeDB.fallback_font
 	var bold := SetDressing.font("bold")
 	var y := 146.
+	var step := 396./Career.CLIENTS.size()
 	for client in Career.CLIENTS:
 		var who: Dictionary = Career.CLIENTS[client]
 		var ready: Array = Contracts.offers(client).filter(func(row): return Contracts.lock(row)=="")
@@ -156,8 +157,8 @@ func _paint_clients(c: Control) -> void:
 		c.draw_string(plain,Vector2(330,y+30),who.place,HORIZONTAL_ALIGNMENT_LEFT,380,32,Desk.MUTED if on else Color("#48616b"))
 		c.draw_string(plain,Vector2(690,y+30),"level %d" % Career.level(client),HORIZONTAL_ALIGNMENT_RIGHT,200,32,Desk.MUTED if on else Color("#48616b"))
 		c.draw_string(bold,Vector2(900,y+30),"%d open" % ready.size() if on else "no work yet",HORIZONTAL_ALIGNMENT_RIGHT,270,32,Desk.TEAL if on else Color("#48616b"))
-		c.draw_rect(Rect2(42,y+44,1128,1.5),Color("#1f3b47"))
-		y += 66.
+		c.draw_rect(Rect2(42,y+step-13.,1128,1.5),Color("#1f3b47"))
+		y += step
 
 
 static func _foot(now: Dictionary, done: bool) -> String:

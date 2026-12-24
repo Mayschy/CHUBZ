@@ -47,6 +47,11 @@ static func upcoming(client: StringName) -> Dictionary:
 	return {}
 
 
+## Some clients only have work.
+static func gives(client: StringName) -> bool:
+	return Career.CLIENTS[client].opens.any(func(row): return not row.is_empty())
+
+
 static func titles(parts: Array) -> String:
 	return ", ".join(parts.map(func(id): return Career.shop().CATALOG[id].title))
 

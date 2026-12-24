@@ -7,6 +7,7 @@ const World = preload("res://scripts/flight/world.gd")
 const Rope = preload("res://scripts/flight/eva_rope.gd")
 const Hatch = preload("res://scripts/flight/eva_hatch.gd")
 const LIMIT := 45.0           # m along the cable around the hull, stretch included
+const REACH := 200.0          # m of cable while the station pulls the ship in
 const WINCH_SPEED := 3.8
 const REST := Hatch.REST
 const EXIT := Hardware.GUIDE+Vector3.BACK*.023
@@ -35,9 +36,11 @@ var best := INF              # shortest cable of this pull, and the time without
 var stall := 0.0
 var rescues := 0
 var direct := false
+var test_thrust := Vector3.ZERO    # checks: a push along the hull's axes instead of the keys
 
 
 static func outward(h: Dictionary) -> Vector3:
+	if h.has("out"): return h.out             # a jump seat
 	var rows: Array = h.body.stack.entries
 	return Hatch.outward(rows[h.index],h.uid) if h.index<rows.size() else Vector3.BACK
 
@@ -53,6 +56,7 @@ static func hatch(b, uid: int) -> Dictionary:
 static func shut(b, uid: int) -> String:
 	var h := hatch(b,uid)
 	if h.is_empty(): return "no hatch here"
+	if h.kind=="chair": return "hood closed" if b.get_parent().chairs.of(uid).closed else ""
 	var stack: RocketStack = b.rocket.stack
 	var by := Hatch.blocker(stack.entries,stack.parts,stack.positions,h.index,uid)
 	return "" if by<0 else "hatch blocked by %s" % Hatch.noun(stack.parts[by].title)
@@ -104,7 +108,7 @@ static func unsafe(b, starting := true) -> String:
 		return "cut engines (X)"
 	var guest: bool = b.net!=null and not b.net.authority()
 	var spin: float = b.net.main.spin if guest else r.angular_velocity.length()
-	if spin>.05:
+	if spin>.05 and not f.orbital.busy():         # the station turns the ship gently on the way in
 		return "reduce spin"
 	var v: Vector3 = b.net.main.velocity if guest else r.linear_velocity
 	var orbit := Orbit.solve(r.world.radial(r.position),v)
@@ -214,11 +218,16 @@ func key(b, code: int) -> void:
 			if near(p):
 				if b.net: b.net.request_eva(false)
 				else: finish(b)
+			else: b.eva_board()
 		KEY_E:
-			if held:
+			var orbital = b.get_parent().orbital
+			var hook: int = orbital.hook_near(p.global_position)
+			if hook>=0: orbital.take_line(hook)
+			elif held:
 				held = false
 				p.holding_rail = false
 			elif near(p): grip(p)
+			else: b.eva_board()
 		KEY_R:
 			if not held: reel()
 
@@ -233,9 +242,9 @@ func move(p, dt: float, thrust: Vector3) -> void:
 		_wind(p,dt)
 	else:
 		if pack.burning:
-			drift = (drift+thrust.limit_length()*pack.choke*dt*3.5).limit_length(4.)
+			drift = (drift+thrust.limit_length()*pack.choke*dt*(3.5 if cable.drum<=Rope.DRUM else 9.)).limit_length(4. if cable.drum<=Rope.DRUM else 15.)
 		# Past the end of the drum the cable is a spring that tires the swing.
-		var over: float = cable.length-Rope.DRUM
+		var over: float = cable.length-cable.drum
 		if over>0:
 			var pull: Vector3 = cable.tug()
 			drift += pull*((3.*over+2.*over*over*over)*dt-drift.dot(pull)*minf(1.,1.6*dt))
@@ -281,13 +290,15 @@ func tick(b, dt: float) -> void:
 			reel()
 	var p = b.player
 	cable.hull.refresh(b.rocket,rail)
+	var orbital = b.get_parent().orbital
+	cable.drum = REACH if orbital.state==orbital.PULLED else maxf(Rope.DRUM,minf(cable.drum,cable.length))
 	var thrust := Vector3.ZERO
-	if not b.mission.open:
+	if not b.mission.open and not b.get_parent().people.talking():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		var d: Vector2 = p.direction()
 		thrust = (p.basis*p.head.basis).orthonormalized()*Vector3(d.x,0,d.y)
 		thrust.y += float(Input.is_physical_key_pressed(KEY_SPACE))-float(Input.is_physical_key_pressed(KEY_CTRL))
-	move(p,dt,thrust)
+	move(p,dt,thrust if test_thrust==Vector3.ZERO else test_thrust)
 	draw(b)
 
 
@@ -304,9 +315,13 @@ func draw(b) -> void:
 	var p = b.player
 	var action := "E   Release" if held else "E   Grab rail" if near(p) else "R   Winch"
 	if winding: action = "Winching..."
+	var to_hook: float = b.get_parent().orbital.to_hook(p.global_position)
+	if to_hook<b.get_parent().orbital.HOOK_REACH: action = "E   Hook the ship up"
+	elif to_hook<INF: action = "Line to an orange ring at the port: %d m     " % to_hook+action
 	if near(p): action += "     F   Board"
+	elif not winding and not b.eva_door().is_empty(): action = "F   Take the jump seat" if b.eva_door().kind=="chair" else "F   Board here"
 	b.label.visible = not b.mission.open
-	b.label.text = "EVA    %.1f / %d m      %s" % [minf(cable.length,LIMIT),LIMIT,action]
+	b.label.text = "EVA    %.1f / %d m      %s" % [cable.length,cable.drum+LIMIT-Rope.DRUM,action]
 	var left := reentry_time(b)
 	if left<INF:
 		b.label.text = "REENTRY IN %s%s\n" % [clock(left),"     WINCH PULLING YOU IN" if left<WINCH_AT else ""]+b.label.text

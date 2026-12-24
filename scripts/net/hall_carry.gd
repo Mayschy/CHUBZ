@@ -54,7 +54,7 @@ func step(dt: float) -> void:
 			var camera: Camera3D = puller[0]
 			var target: Vector3 = camera.global_position - camera.global_basis.z * puller[2] - camera.global_basis.y * .38
 			target -= body.global_basis * puller[1]
-			target.y = maxf(target.y, part.height * hall.K / 2 + .12)
+			target.y = maxf(target.y, (part.radius if RemoteGrip.tilt_of(body) % 2 else part.height * .5) * hall.K + .12)
 			wish += HallSession.pull_velocity(target - body.global_position, share)
 		wish /= pullers.size()
 		body.gravity_scale = 0.0
@@ -91,12 +91,10 @@ func _toss_step(peer: int, dt: float) -> void:
 	var t: float = hold.toss / hall.TOSS_TIME
 	if not hold.caught and t >= .76:
 		hold.caught = true
-		if hold.flip:
-			part.set_meta("flipped", not part.get_meta("flipped"))
-		else:
-			part.set_meta("turn", fposmod(part.get_meta("turn") + 1., 4.))
-			part.rotation.y += PI / 2
-			hold.yaw += PI / 2
+		var yaw := RemoteGrip.turn_part(part, hold.flip)
+		part.rotation.y += yaw
+		hold.yaw += yaw
+		RemoteGrip.settle(part)
 		# Regrip from this Chubz's side after the turn, so the arms never cross.
 		var aim := part.global_position
 		aim.y += hold.centre.y

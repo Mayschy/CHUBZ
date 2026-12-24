@@ -5,13 +5,17 @@ extends Node3D
 ## with a dropped stage (crew_watch.gd). Only the looks live in scripts/parts/crew_chair.gd.
 ##
 ## A chair is a seat of kind "chair" like any pod (seats.gd, flight_net.gd). Whoever sits in it
-## moves it and sends its place; the host passes that on and closes the hoods. In Solo the
-## chairs stand at the bottom of their rails: nobody is there to sit in them.
+## moves it and sends its place; the host passes that on and closes the hoods.
+##
+## v0.0.41: the pilot may ride too, alone or as the host: in flight a tap on E takes him out while
+## the engines rest, E takes him back, and heat or the ground do it for him. His cockpit stays his,
+## everything it does is locked meanwhile (launch.gd eva_busy), an autopilot waits for him.
 
 const Seats = preload("res://scripts/flight/seats.gd")
 const Chubz = preload("res://scripts/chubz/chubz.gd")
 const Hull = preload("res://scripts/flight/eva_hull.gd")
-const Kit = preload("res://scripts/fx/fx_kit.gd")
+const Wall = preload("res://scripts/flight/chair_wall.gd")
+const Spray = preload("res://scripts/social/spray.gd")
 const BODY_LAYER := 1 << 19        # the sitter's own body, hidden from his own eyes
 const CLIMB := 1.9                 # m/s along the rail
 const SWING := .95                 # rad/s around the hull
@@ -24,6 +28,8 @@ const EYE := .68
 const YAW := 1.9
 const PITCH := Vector2(-1.35,1.25)
 const SEND := 1./20.
+const TAP := 280                   # ms: a short E is the way out, a long one rolls the ship
+const HOME_AGL := 2000.0           # m: falling below this the pilot is back in his seat
 
 var flight
 var list: Array = []               # see _column()
@@ -39,6 +45,10 @@ var told := 0.0
 var clock := 0.0
 var ui := CanvasLayer.new()
 var hint: Label
+var home := -1                     # the cockpit that waits for the local pilot
+var kept := ""                     # and what its autopilot was doing
+var pressed_at := 0
+var offered := 0.0
 ## Test hook: Vector2(around, along) instead of the keys.
 var test_drive: Variant = null
 var test_heat := -1.0
@@ -48,7 +58,10 @@ func _ready() -> void:
 	name = "Chairs"
 	process_priority = -9             # with cockpit_view: before launch.gd reads the camera
 	Seats.riding.clear()
-	for row in RocketStack.chair_rows(flight.rocket.stack.entries): _column(row)
+	for row in RocketStack.chair_rows(flight.rocket.stack.entries):
+		_column(row)
+		for part in flight.rocket.stack.entries:
+			if int(part.uid) in row.sections: part.seat = int(part.uid)==row.uid
 	camera.near = .03
 	camera.far = 220000
 	camera.fov = 76
@@ -83,7 +96,7 @@ func _exit_tree() -> void:
 ## the middle of that section. angle: around the hull. closed: the hood is wanted down.
 func _column(row: Dictionary) -> void:
 	var c := {"uid": int(row.uid),"sections": row.sections,"section": int(row.sections[0]),"y": -.95+END,"angle": 0.0,"reach": 0.0,
-		"hood": 0.0,"closed": false,"work": 0,"goal": [],"body": null,"index": -1,"chair": CrewChair.new(),"person": null,"radius": .68,"spray": null}
+		"hood": 0.0,"closed": false,"work": 0,"goal": [],"body": null,"index": -1,"chair": CrewChair.new(),"person": null,"radius": .68,"spray": null,"wall": preload("res://scripts/flight/chair_wall.gd").new()}
 	var chair: CrewChair = c.chair
 	chair.top_level = true
 	chair.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -92,6 +105,7 @@ func _column(row: Dictionary) -> void:
 	c.reach = CrewChair.min_reach(c.radius)
 	chair.radius = c.radius
 	add_child(chair.build())
+	add_child(c.wall)
 	list.append(c)
 	_publish(c)
 
@@ -120,7 +134,7 @@ func _hull(c: Dictionary) -> float:
 	var best := .68
 	var gap := INF
 	for i in stack.parts.size():
-		if String(stack.parts[i].id) in RocketPart.RADIAL: continue
+		if String(stack.parts[i].id) in RocketPart.RADIAL or RocketPart.lying(stack.entries[i]): continue
 		var p: Vector3 = stack.positions[i]
 		if absf(foot.y-p.y)>stack.parts[i].height*.5+.95: continue
 		var off := absf(Vector2(foot.x-p.x,foot.z-p.z).length()-stack.parts[i].radius)
@@ -142,7 +156,8 @@ func mine() -> Dictionary:
 
 func sitter(c: Dictionary) -> int:
 	if not flight.net: return Session.me() if mine().get("uid",-2)==c.uid else 0
-	return flight.net.seats.get(c.uid,0)
+	var peer: int = flight.net.seats.get(c.uid,0)
+	return 0 if flight.net.eva_crew.has(peer) else peer      # out on the cable
 
 
 # ---------------------------------------------------------------- where it stands, in the body
@@ -165,7 +180,8 @@ func belt(c: Dictionary) -> Vector3:
 
 
 func _publish(c: Dictionary) -> void:
-	Seats.riding[c.uid] = {"section": c.section,"local": seat_local(c)*Vector3(0,.45,0) if c.index>=0 else Vector3.ZERO}
+	var at := seat_local(c) if c.index>=0 else Transform3D.IDENTITY
+	Seats.riding[c.uid] = {"section": c.section,"local": at*Vector3(0,.45,0),"out": at.basis.z.normalized()}
 
 
 ## Lowest and highest place of the carriage on the unbroken track, m up the body.
@@ -206,6 +222,9 @@ func _walls(c: Dictionary) -> Array:
 			edge = maxf(edge,d+open[0])
 			out.append([atan2(-p.z,p.x),asin(clampf((open[1]+.12)/d,0,1)),edge,p.y+open[2],p.y+open[3],part.title,false])
 			continue
+		if RocketPart.lying(stack.entries[i]):
+			out.append([atan2(-p.z,p.x),asin(clampf((part.radius+.12)/maxf(d-part.height*.5,.1),0,1)),d+part.height*.5,p.y-part.radius,p.y+part.radius,part.title,false])
+			continue
 		if d<.05: out.append([0.,PI,part.radius,p.y-half,p.y+half,part.title,true])
 		elif edge>c.radius+.30: out.append([atan2(-p.z,p.x),asin(clampf((wide+.12)/d,0,1)),edge,p.y-half,p.y+half,part.title,false])
 	return out
@@ -244,6 +263,10 @@ func drive(c: Dictionary, wish: Vector2, dt: float) -> void:
 	var h: float = stack.positions[c.index].y+c.y
 	var next := clampf(h+speed.y*dt,ends.x,ends.y)
 	if next!=h+speed.y*dt: speed.y = 0
+	if next<h and _underfoot(c,next):
+		next = h
+		speed.y = 0
+		stopped = "Somebody stands under the seat"
 	var here := _room(c,h,c.angle,walls)
 	var there := _room(c,next,c.angle,walls)
 	if next!=h and (c.angle<there[0] or c.angle>there[1]) and c.angle>=here[0] and c.angle<=here[1]:
@@ -259,6 +282,27 @@ func drive(c: Dictionary, wish: Vector2, dt: float) -> void:
 	c.angle = move_toward(c.angle,limited,SWING*2.*dt)
 	c.reach = lerpf(c.reach,there[2],1.-exp(-9.*dt))
 	_stand(c,next)
+
+
+## Somebody on foot where the seat would come down on him.
+func _underfoot(c: Dictionary, h: float) -> bool:
+	var frame: Transform3D = c.body.global_transform*seat_local(c)
+	for body in walkers():
+		var p: Vector3 = frame.affine_inverse()*body.global_position
+		p.y += c.body.stack.positions[c.index].y+c.y-h
+		if Vector2(p.x,p.z).length()<Wall.SEAT+.25 and p.y<.2 and p.y>-1.05: return true
+	return false
+
+
+## Everybody on foot this machine knows of.
+func walkers() -> Array:
+	var out := []
+	var b = flight.boarding
+	if b.outside and not b.eva.active and is_instance_valid(b.player): out.append(b.player)
+	if flight.net:
+		for a in flight.net.avatars.avatars.values():
+			if a.outside and not a.has("rail"): out.append(a.body)
+	return out
 
 
 func _stand(c: Dictionary, h: float) -> void:
@@ -281,12 +325,12 @@ func _pods(c: Dictionary) -> Array:
 	for hatch in flight.boarding.hatches():
 		if hatch.kind!=Seats.PASSENGER or hatch.body!=c.body: continue
 		var part: RocketPart = c.body.stack.parts[hatch.index]
-		if absf(hatch.local.y-h)<part.height*.5+LINK: out.append(int(hatch.uid))
+		if absf(hatch.local.y-h)<part.half(c.body.stack.entries[hatch.index])+LINK: out.append(int(hatch.uid))
 	return out
 
 
 func _open(uid: int) -> bool:
-	return not flight.net.seats.has(uid) and flight.jobs.seat_uid!=uid
+	return not (flight.net and flight.net.seats.has(uid)) and flight.jobs.seat_uid!=uid
 
 
 ## The module seat the local sitter may climb into from here, -1 without one.
@@ -313,7 +357,103 @@ func way_out() -> int:
 	return -1
 
 
+# ---------------------------------------------------------------- the pilot goes out himself
+
+
+## The local pilot sits in a chair (or hangs beside it) and his cockpit is empty.
+func pilot_out() -> bool:
+	if not flight or Session.is_client(): return false
+	return home>=0 or not flight.net and flight.boarding.seat==Seats.CHAIR
+
+
+## Host: the empty cockpit still belongs to somebody else than `peer`.
+func keeps(uid: int, peer: int) -> bool:
+	return home>=0 and uid==home and peer!=Session.me()
+
+
+func _cockpit() -> int:
+	for h in flight.boarding.hatches():
+		if h.kind==Seats.PILOT: return h.uid
+	return -1
+
+
+## Hot, or the ground comes closer: no time for a ride.
+func _late(c: Dictionary) -> bool:
+	var b: RocketBody = flight.rocket
+	if b.on_ground or not flight.launched: return false
+	return c.closed or b.broken or b.linear_velocity.dot(b.up())<-1. and flight.ground.agl(b.position)<HOME_AGL
+
+
+## The chair that would come up to the cockpit now, -1 without one.
+func pilot_way() -> int:
+	var b = flight.boarding
+	if b.outside or b.seat!=Seats.PILOT or Session.is_client() or not flight.launched or flight.rocket.on_ground or flight.rocket.broken: return -1
+	if flight.rocket.throttle>0. or flight.rocket.delivered_thrust>0. or flight.throttle_command>0. or flight.ignite_wait.running(): return -1
+	if ["Brake","descent","Descend","approach","Retro","Capture","Insert","Rendezvous","Deorbit","Clear"].any(func(word): return word in flight.pilot.mode): return -1
+	var h: float = flight.rocket.stack.positions[flight.rocket.stack.parts.find(RocketStack.CAPSULE)].y
+	var best := -1
+	var gap := INF
+	for c in list:
+		if not _open(c.uid) or not _find(c) or c.body!=flight.rocket or _late(c) or c.hood>.5: continue
+		var d := absf(flight.rocket.stack.positions[c.index].y+c.y-h)
+		if d<gap:
+			gap = d
+			best = c.uid
+	return best
+
+
+## He leaves `kind` for a seat of kind `to`: a chair keeps the cockpit for him.
+func leaves(uid: int, kind: String, to: String) -> void:
+	if kind!=Seats.PILOT or to!=Seats.CHAIR or Session.is_client(): return
+	home = uid
+	if flight.pilot.mode!="": kept = flight.pilot.mode
+
+
+func ride(uid: int) -> void:
+	leaves(flight.boarding.seat_uid,flight.boarding.seat,Seats.CHAIR)
+	if flight.net: flight.net.request_seat(uid)
+	else: flight.boarding.enter_seat(uid,Seats.CHAIR)
+
+
+## Back into the cockpit.
+func return_home(why := "") -> void:
+	var uid := home if home>=0 else _cockpit()
+	if uid<0: return
+	if flight.boarding.eva.active:
+		if flight.net: flight.net.request_eva(false)
+		else: flight.boarding.eva.finish(flight.boarding)
+	if flight.net: flight.net.request_seat(uid)
+	else: flight.boarding.enter_seat(uid,Seats.PILOT)
+	if why!="": flight.social.note(why)
+
+
+## After every change of seats: is the pilot home, or on foot?
+func _account() -> void:
+	var b = flight.boarding
+	if b.seat==Seats.PILOT:
+		if kept!="" and flight.launched and not flight.rocket.on_ground and flight.pilot.mode=="":
+			flight.pilot.mode = kept
+			if "last_v" in flight.pilot: flight.pilot.last_v = Vector3.ZERO      # it measures drag between two steps
+			flight.social.note("Autopilot continues")
+		home = -1
+		kept = ""
+	elif b.outside and not b.eva.active or b.seat==Seats.PASSENGER:
+		home = -1
+		kept = ""
+
+
+## Where somebody stands who gets off on the pad.
+func step_off(c: Dictionary) -> Vector3:
+	var at: Transform3D = c.body.global_transform*seat_local(c)
+	var spot := at*Vector3(0,.4,1.05)
+	var ray := PhysicsRayQueryParameters3D.create(spot,spot+Vector3.DOWN*60.,1|2|4|16)
+	ray.exclude = [c.body.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	return hit.position+Vector3.UP*.02 if hit else Vector3(spot.x,flight.ground.elevation_at(spot)+.05,spot.z)
+
+
 func _seated() -> void:
+	_account()
 	var c := mine()
 	speed = Vector2.ZERO
 	if c.is_empty():
@@ -345,8 +485,7 @@ func _clear_view(on: bool) -> void:
 			hidden = true
 	elif hidden:
 		hidden = false
-		if flight.boarding.outside: flight.layers.append(flight.hud)
-		else: flight.hud.show()
+		flight.hud.show()           # on foot its whole layer is away
 
 
 ## I from the chair: his own eyes, or the camera beside the rocket.
@@ -364,8 +503,20 @@ func _input(event: InputEvent) -> void:
 		view.x = clampf(view.x-event.relative.x*amount,-YAW,YAW)
 		view.y = clampf(view.y-event.relative.y*amount*(-1 if Navigation.options.invert else 1),PITCH.x,PITCH.y)
 		return
-	if not event is InputEventKey or not event.pressed or event.echo or event.physical_keycode!=KEY_E or busy() or flight.boarding.outside: return
-	if not flight.faults.job.is_empty() and flight.faults.job.key==KEY_E: return      # the hands are needed here
+	if not event is InputEventKey or event.echo or event.physical_keycode!=KEY_E or busy() or flight.boarding.outside: return
+	if flight.people.talking() or flight.people.latch.addressed(): return      # docked: E talks to Latch
+	if flight.boarding.seat==Seats.PILOT:
+		# The same key rolls the ship, so only a short tap is the way out.
+		if event.pressed: pressed_at = Time.get_ticks_msec()
+		elif Time.get_ticks_msec()-pressed_at<TAP and pilot_way()>=0: ride(pilot_way())
+		return
+	if not event.pressed: return
+	if pilot_out():
+		get_viewport().set_input_as_handled()
+		pressed_at = -TAP              # letting go of this key is no tap
+		return_home()
+		return
+	if not flight.net: return
 	var uid := way_in()
 	if uid<0: uid = way_out()
 	if uid<0: return
@@ -414,7 +565,7 @@ func _tell() -> void:
 func _physics_process(dt: float) -> void:
 	if list.is_empty(): return
 	var real := dt/maxf(1.,Engine.time_scale)
-	if flight.net and Session.is_host():
+	if not Session.is_client():
 		for c in list:
 			var heat: float = test_heat if test_heat>0. else c.body.recovery.heat if _find(c) else 20.
 			var was: bool = c.closed
@@ -422,7 +573,10 @@ func _physics_process(dt: float) -> void:
 			elif heat<OPEN_AT: c.closed = false
 			if was!=c.closed: told = 0.
 		told -= real
-		if told<=0.: _tell()
+		if flight.net and told<=0.: _tell()
+		if pilot_out() and home>=0 or not flight.net and flight.boarding.seat==Seats.CHAIR:
+			var under := mine() if flight.boarding.seat==Seats.CHAIR else of(flight.boarding.eva.home_uid)
+			if not under.is_empty() and _find(under) and _late(under): return_home("Back in the cockpit   •   "+("too hot outside" if under.closed else "the ground is close"))
 	var own := mine()
 	if not own.is_empty():
 		var wish := Vector2.ZERO
@@ -431,13 +585,16 @@ func _physics_process(dt: float) -> void:
 			wish = Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),
 				float(Input.is_physical_key_pressed(KEY_W))-float(Input.is_physical_key_pressed(KEY_S)))
 		drive(own,wish,real)
-		own.work = flight.faults.hands() if flight.faults.has_method("hands") else 0
+		own.work = flight.faults.hands()
 		sent -= real
 		if sent<=0.:
 			sent = SEND
 			if Session.is_client(): Session.to_host(self,"chair_pose",[own.uid,own.section,own.y,own.angle,own.work],24,false)
 			elif Session.is_host(): Session.to_peers(self,flight.net.ready_peers,"chair_at",[own.uid,own.section,own.y,own.angle,own.work],24)
+	var afoot: bool = flight.boarding.outside and not flight.boarding.eva.active
 	for c in list:
+		if sitter(c)==0: c.work = 0
+		if _find(c): c.wall.follow(c.body.global_transform*track(c),c.radius,c.angle,c.reach,afoot and not c.body.broken and (not flight.launched or c.body.on_ground))
 		if c.uid==own.get("uid",-2):
 			_publish(c)
 			continue
@@ -478,16 +635,24 @@ func _process(dt: float) -> void:
 		chair.pose(c.angle,c.reach)
 		c.hood = move_toward(c.hood,1. if c.closed else 0.,dt/HOOD_TIME)
 		if chair.hood!=c.hood: chair.hood = c.hood
-		if chair.working!=(c.work>0): chair.working = c.work>0
+		if chair.working!=(c.work in [1,2,3]): chair.working = c.work in [1,2,3]
 		_sit(c,sitter(c),dt)
 		_tools(c,dt)
 	var own := mine()
 	hint.visible = not own.is_empty() and not busy() and not flight.finished
 	if hint.visible: hint.text = _words(own)
-	elif way_out()>=0 and not busy() and flight.faults.job.get("key",0)!=KEY_E:
+	elif way_out()>=0 and not busy():
 		hint.visible = true
 		hint.text = "E   Out to the jump seat on the hull"
+	else:
+		# The pilot reads it for a while after the cut-off, and whenever something is broken.
+		offered = offered+dt if pilot_way()>=0 and not busy() else 0.
+		if offered>0. and (offered<9. or not flight.faults.list.is_empty()):
+			hint.visible = true
+			hint.offset_top = 326             # below the hotbar
+			hint.text = "Tap E   Out to the jump seat     (autopilot waits)" if flight.pilot.mode!="" else "Tap E   Out to the jump seat"
 	if not active: return
+	hint.offset_top = 222
 	if own.is_empty() or not own.chair.visible:
 		_first_person(false)
 		return
@@ -502,10 +667,12 @@ func _process(dt: float) -> void:
 
 func _words(c: Dictionary) -> String:
 	if c.closed: return "HOOD CLOSED    •    too hot outside     K   Repair from in here (slow)"
+	if flight.net==null and not flight.launched and stopped=="": return "JUMP SEAT    •    W / S   Along the rail     A / D   Around the hull     F   Get off     E   Cockpit"
 	if stopped: return "JUMP SEAT    •    "+stopped
 	var words := "JUMP SEAT    •    W / S   Along the rail     A / D   Around the hull"
-	if flight.faults.job.get("key",0)==KEY_E: return words
-	if way_in()>=0: words += "     E   Climb inside"
+	if pilot_out(): words += "     E   Back to the cockpit"
+	elif flight.net and way_in()>=0: words += "     E   Climb inside"
+	if flight.launched and flight.boarding.exit_state()[0]=="ok": words += "     F   "+("Get off" if c.body.on_ground else "Let go, on the cable")
 	return words+"     I   Outside view"
 
 
@@ -534,50 +701,20 @@ func _sit(c: Dictionary, peer: int, dt: float) -> void:
 	who.animate(dt)
 
 
-## Where the working hand is, in the frame of the sitter.
-func _grip(_c: Dictionary) -> Vector3:
-	return Vector3(-.34,.98+.07*sin(clock*9.),.86)
+## Where the working hand is, in the frame of the sitter. Codes of `work`: faults.hands().
+func _grip(c: Dictionary) -> Vector3:
+	return Vector3(-.34,.98+.07*sin(clock*9.)*float(c.work in [1,3]),.86)
 
 
-## The wrench or the bottle leaves its holder while he works.
+## The wrench or the bottle leaves its holder with the choice in the hotbar.
 func _tools(c: Dictionary, dt: float) -> void:
 	var chair: CrewChair = c.chair
 	var weight := 1.-exp(-10.*dt)
-	var front := Vector3(-.50,.50+.035*sin(clock*9.),-.17)
-	var wrench := Transform3D(Basis(Vector3.BACK,.6+.45*sin(clock*9.)),front) if c.work==1 else CrewChair.WRENCH_AT
-	var bottle := Transform3D(Basis(Vector3.UP,PI)*Basis(Vector3.BACK,-.25),front+Vector3(.06,-.08,0)) if c.work==2 else CrewChair.BOTTLE_AT
+	var busy_hand := float(c.work==1)
+	var front := Vector3(-.50,.50+.035*sin(clock*9.)*busy_hand,-.17)
+	var wrench := Transform3D(Basis(Vector3.BACK,.6+.45*sin(clock*9.)*busy_hand),front) if c.work in [1,4] else CrewChair.WRENCH_AT
+	var bottle := Transform3D(Basis(Vector3.UP,PI)*Basis(Vector3.BACK,-.25),front+Vector3(.06,-.08,0)) if c.work in [2,5] else CrewChair.BOTTLE_AT
 	chair.wrench.transform = chair.wrench.transform.interpolate_with(wrench,weight)
 	chair.bottle.transform = chair.bottle.transform.interpolate_with(bottle,weight)
-	if c.work==2 and not c.spray: c.spray = _foam(chair.seat,front)
+	if c.work==2 and not c.spray: c.spray = Spray.cloud(chair.seat,front+Vector3(-.12,.10,0),Vector3.LEFT,1.3)
 	if c.spray: c.spray.emitting = c.work==2
-
-
-## White powder out of the bottle, at the hull.
-static func _foam(parent: Node3D, at: Vector3) -> GPUParticles3D:
-	var cloud := ParticleProcessMaterial.new()
-	cloud.direction = Vector3.LEFT
-	cloud.spread = 13
-	cloud.initial_velocity_min = 3.
-	cloud.initial_velocity_max = 5.
-	cloud.damping_min = 3.
-	cloud.damping_max = 5.
-	cloud.gravity = Vector3.ZERO
-	cloud.scale_min = .35
-	cloud.scale_max = 1.
-	var growth := Curve.new()
-	growth.add_point(Vector2(0,.15))
-	growth.add_point(Vector2(1,1))
-	var grown := CurveTexture.new()
-	grown.curve = growth
-	cloud.scale_curve = grown
-	var fade := Gradient.new()
-	fade.set_color(0,Color(1,1,1,.75))
-	fade.set_color(1,Color(1,1,1,0))
-	var ramp := GradientTexture1D.new()
-	ramp.gradient = fade
-	cloud.color_ramp = ramp
-	var spray := Kit.emitter(46,.75,cloud,Kit.sprite(Kit.smoke(),false,true,false),Vector2(.5,.5))
-	spray.local_coords = true
-	parent.add_child(spray)
-	spray.position = at+Vector3(-.12,.10,0)
-	return spray

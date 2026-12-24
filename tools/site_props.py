@@ -54,10 +54,12 @@ def garage(s, at, w, h, yaw=0, color=TEAL, open_to=0.0, stripes=True):
             for x in (-.3, .05, .33): s.box((w*x, h*open_to*.22, .16), (w*.2, h*open_to*.38, .12), NAVY, .05)
 
 
-def railing(s, a, b, h=1.0, color=AMBER, gap=1.6):
+def railing(s, a, b, h=1.0, color=AMBER, gap=1.6, ends=True, first=True):
+    """ends, first: False where another railing already has its post there."""
     a, b = np.array(a, float), np.array(b, float)
     n = max(1, int(np.linalg.norm(b-a)/gap))
     for i in range(n+1):
+        if i in (0, n) and not ends or i == 0 and not first: continue
         p = a+(b-a)*i/n
         s.tube([p, p+(0, h, 0)], .035, STEEL, 6)
     for k in (.5, 1):
@@ -163,7 +165,7 @@ def crate(s, at, size=1.0, color=WOOD, yaw=0, hit=True):
             for y in (.12, .88):
                 s.box((0, k*y, z*k*.5), (k*1.04, k*.13, k*.06), NAVY if color != WOOD else "#7b5130", .02*k)
             for x in (-.44, .44):
-                s.box((k*x, k*.5, z*k*.5), (k*.13, k, k*.06), NAVY if color != WOOD else "#7b5130", .02*k)
+                s.box((k*x, k*.5, z*k*.5), (k*.13, k*.985, k*.05-.004), NAVY if color != WOOD else "#7b5130", .02*k)
         if hit: s.solid((0, k/2, 0), (k, k, k))
 
 
@@ -176,7 +178,7 @@ def barrel(s, at, color=TEAL, tipped=0):
 
 def _barrel(s, color):
     s.lathe((0, 0, 0), [(0, 0), (.31, 0), (.34, .04), (.34, .30), (.36, .33), (.34, .36), (.34, .62), (.36, .65), (.34, .68), (.34, .94), (.31, .98), (.28, .95), (0, .95)], color, 18)
-    s.cyl((0, .4, 0), .345, .18, CREAM, seg=18, b=.01)
+    s.cyl((0, .4, 0), .352, .18, CREAM, seg=18, b=.01)
 
 
 def cone(s, at):

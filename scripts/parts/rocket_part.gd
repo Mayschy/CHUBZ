@@ -4,7 +4,7 @@ extends Resource
 
 const RAIL_COUNT := 24
 ## Parts that hang on a side rail instead of joining the stack.
-const RADIAL := ["solar","sunbook","drogue","lamp","fin","wing","brace","ejector","ladder","crew_rail","leg","big_leg","rcs"]
+const RADIAL := ["solar","sunbook","drogue","side_chute","lamp","fin","wing","brace","ejector","ladder","crew_rail","leg","big_leg","rcs"]
 ## A crew rail section may bridge a joint: its middle can stand this far past the end of the tank.
 const RAIL_SLACK := .62
 ## Cabins are a centimetre wider than tanks. One straight track serves both.
@@ -55,9 +55,38 @@ func diameter(top: bool) -> String:
 	return "Small"
 
 
+## How a part lies, in quarter turns around its own X: 0 upright, 2 upside down ("flipped", as in
+## old saves), 1 and 3 on its side ("tilt"): the lower or the upper end on a hull, the axis outwards.
+static func tilt(entry: Dictionary) -> int:
+	return 2 if entry.get("flipped",false) else int(entry.get("tilt",0))
+
+
+static func lying(entry: Dictionary) -> bool:
+	return tilt(entry)%2==1
+
+
+## Hardware for side rails, couplers and the capsule on the hook only make sense on their feet.
+static func can_lie(kind: String) -> bool:
+	return kind!="capsule" and not kind in RADIAL and not kind in ["ring","wide_ring","titan_ring"]
+
+
 static func orientation(entry: Dictionary) -> Basis:
 	var yaw := Basis(Vector3.UP,entry.turn*PI/2)
-	return yaw * Basis(Vector3.RIGHT,PI) if entry.get("flipped",false) else yaw
+	var steps := tilt(entry)
+	if steps==0: return yaw
+	yaw *= Basis(Vector3.RIGHT,steps*PI/2)
+	return yaw*Basis(Vector3.UP,entry.get("roll",0)*PI/2) if steps!=2 else yaw
+
+
+## Half of what the part measures from bottom to top as it is mounted.
+func half(entry: Dictionary) -> float:
+	return radius if lying(entry) else height*.5
+
+
+## Distance from the part (a drum) to a point `off` from its middle, both in the rocket's frame.
+func clearance(entry: Dictionary, off: Vector3) -> float:
+	if lying(entry): off = orientation(entry).transposed()*off
+	return Vector2(maxf(0.,Vector2(off.x,off.z).length()-radius),maxf(0.,absf(off.y)-height*.5)).length()
 
 
 # A mount is a vertical rail. Use the same projection for snapping
@@ -77,6 +106,8 @@ static func rail_rests(mount: Dictionary, at: Vector3) -> bool:
 
 
 func sockets(entry: Dictionary) -> Array:
+	if lying(entry):                  # held by one end; nothing else finds a hold on it
+		return [port(entry,"end",Vector3.DOWN if tilt(entry)==1 else Vector3.UP,height/2,"end","Rail",["mount"])]
 	var result := []
 	var radial := id in RADIAL
 	if not radial:
@@ -86,12 +117,12 @@ func sockets(entry: Dictionary) -> Array:
 		var bottom := "bell" if thrust else "base"
 		result.append(port(entry,"bottom",-up,height/2,bottom,diameter(reversed),
 			["release"] if thrust else ["top","release"]))
-		if id not in ["chute","fairing"]:
+		if id not in ["chute","fairing","dock"]:
 			var kind := "release" if id in ["ring","wide_ring","titan_ring"] else "top"
 			result.append(port(entry,"top",up,height/2,kind,diameter(not reversed),
 				["base","bell"] if kind == "release" else ["base"]))
 	if solid or id in ["titan","wide","tank","capsule","passenger","lounge","horizon","shoulder","battery","cargo"]:
-		var fittings := ["rung","utility"] if id in ["capsule","passenger","lounge","horizon","shoulder","battery"] else ["foot","clamp","rung","utility"]
+		var fittings := ["rung","utility","end"] if id in ["capsule","passenger","lounge","horizon","shoulder","battery"] else ["foot","clamp","rung","utility","end"]
 		# The K-9 saddle needs a straight wall at least 2.1 m across.
 		if radius>1.0 and id!="shoulder": fittings.append("saddle")
 		for n in RAIL_COUNT:
@@ -100,7 +131,7 @@ func sockets(entry: Dictionary) -> Array:
 			result.back().span = height*.5-.045
 	if radial:
 		var fitting := "rung" if id in ["ladder","crew_rail"] else "foot"
-		if id in ["solar","sunbook","drogue","lamp","leg","rcs"]: fitting = "utility"
+		if id in ["solar","sunbook","drogue","side_chute","lamp","leg","rcs"]: fitting = "utility"
 		if id=="big_leg": fitting = "saddle"
 		result.append(port(entry,"inner",Vector3.LEFT,radius,fitting,"Rail",["mount"]))
 		if id=="crew_rail": result.back().slack = RAIL_SLACK

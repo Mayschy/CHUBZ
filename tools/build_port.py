@@ -16,14 +16,15 @@ def arch(w, h, n=14, base=0.0):
 
 def pad(s):
     s.part("Pad")
-    s.cyl((0, -.2, 0), 13.2, .204, CONCRETE, seg=72, b=.02)
-    s.cyl((0, -.1, 0), 9.1, .112, STONE, seg=64, b=.01)
+    # Rings, not discs one upon the other: a few millimetres between two floors flicker.
+    s.lathe((0, -.2, 0), [(13.2, 0), (13.2, .19), (13.18, .204), (9.0, .204), (9.0, .1)], CONCRETE, 72)
+    s.lathe((0, -.1, 0), [(9.1, 0), (9.1, .102), (9.09, .112), (7.8, .112), (7.8, 0)], STONE, 64)
     s.cyl((0, -.1, 0), 7.9, .118, TARMAC, seg=64, b=.01)
     for i in range(24):                                   # slabs of the apron
         a = i*15
         with s.push(yaw=a):
-            s.box((0, .006, 11.1), (.05, .008, 3.9), DARK, .003)
-            if i % 2 == 0: s.box((0, .009, 12.6), (2.5, .012, .34), AMBER if i % 4 == 0 else NAVY, .003)
+            s.box((0, .010, 10.75), (.05, .010, 3.2), DARK, .003)
+            if i % 2 == 0: s.box((0, .012, 12.6), (2.5, .014, .34), AMBER if i % 4 == 0 else NAVY, .003)
             if i % 2 == 0:
                 s.box((1.35, .02, 9.9), (.5, .05, .22), NAVY, .015)
                 s.box((1.35, .05, 9.9), (.36, .02, .11), "#8ff3ff", .006, glow="BeaconStrip")
@@ -32,8 +33,8 @@ def pad(s):
     s.lathe((0, .02, 0), [(7.16, 0), (7.16, .006), (7.0, .006), (7.0, 0)], CREAM, 64)
     for yaw in (45, 135, 225, 315):                        # flame grates
         with s.push(yaw=yaw):
-            s.box((0, .012, 4.1), (1.9, .02, 2.0), DARK, .006)
-            for k in range(9): s.box((-.8+.2*k, .026, 4.1), (.08, .02, 1.86), STEEL, .006)
+            s.box((0, .018, 4.1), (1.9, .02, 2.0), DARK, .006)
+            for k in range(9): s.box((-.8+.2*k, .032, 4.1), (.08, .02, 1.86), STEEL, .006)
     s.text("01", (0, .03, 6.35), 1.0, CREAM, pitch=-90, depth=.012)
     s.text("KEEP CLEAR OF EXHAUST", (0, .03, 8.5), .30, NAVY, pitch=-90, depth=.012)
     for x in (-1, 1):
@@ -76,7 +77,7 @@ def tower(s):
         for y, reach in ((6.5, 2.2), (13.2, 3.1), (20.2, 3.6)):
             s.box((0, y, 0), (4.4, .22, 4.4), NAVY, .07)
             for a, b in (((-2.1, y+.1, 2.1), (2.1, y+.1, 2.1)), ((-2.1, y+.1, -2.1), (2.1, y+.1, -2.1)), ((-2.1, y+.1, -2.1), (-2.1, y+.1, 2.1))):
-                railing(s, a, b, .95)
+                railing(s, a, b, .95, ends=a[0] != b[0])
             s.box((0, y-.2, 2.12), (3.6, .1, .12), "#fff1cd", .03, glow="BeaconStrip")
             # Service arm swung aside, hoses hanging from it.
             with s.push((2.0, y, -1.2), yaw=38):
@@ -154,17 +155,19 @@ def canteen(s):
     s.part("Canteen")
     shell(s, 12, 3.6, wall="#d8d2c2", band=RED)
     s.prism((0, 3.9, 0), arch(12.3, 3.1), 14.2, RED, sharp=40, rows=5)
-    for z in (-7.15, 7.15): s.prism((0, 3.9, z), arch(12.9, 3.5), .4, CREAM)
+    for z in (-7.27, 7.27): s.prism((0, 3.9, z), arch(12.9, 3.5), .4, CREAM)      # proud of the eaves
     for z in (-4.5, -1.5, 1.5, 4.5): s.prism((0, 3.9, z), arch(12.55, 3.25), .3, "#8f3c30", rows=1)
     s.box((0, 2.0, 7.05), (5.0, 1.7, .3), NAVY, .1)
     s.box((0, 2.0, 7.12), (4.6, 1.3, .2), "#ffd9a0", .03, glow="BeaconWindow")
     s.box((0, 1.15, 7.5), (5.2, .16, .9), WOOD, .05)
-    for i in range(10):
-        s.box((-2.7+.6*i, 3.15, 7.85), (.6, .08, 1.7), NAVY, .02, pitch=20)
-    for x in (-2.95, 2.95): s.tube([(x, .1, 8.6), (x, 2.85, 8.6)], .05, SILVER, 6)
+    with s.push((0, 3.13, 7.9), pitch=20):                # awning: one sheet with seams, not ten that touch
+        s.box((0, 0, 0), (6.1, .12, 1.75), NAVY, .04)
+        for i in range(6): s.box((-2.5+i, .07, 0), (.09, .06, 1.66), "#3c5468", .02)
+        s.box((0, -.05, .87), (6.16, .20, .08), CREAM, .03)
+    for x in (-2.8, 2.8): s.tube([(x, .1, 8.45), (x, 2.93, 8.45)], .05, SILVER, 6)
     for i in range(3):                                    # mugs on the counter
         s.cyl((-1.6+.9*i, 1.23, 7.65), .1, .2, [TEAL, ORANGE, SKY][i], seg=12, b=.02)
-    s.text("CANTEEN", (0, 4.95, 7.4), .95, NAVY, depth=.2)
+    s.text("CANTEEN", (0, 4.95, 7.52), .95, NAVY, depth=.2)
     door(s, (4.4, .55, 7.05), 0, 1.2, 1.9, TEAL)
     for x, z in ((-4.2, 11.4), (.4, 12.2)):               # tables under parasols
         s.cyl((x, 0, z), .09, 2.6, SILVER, seg=8)
@@ -423,20 +426,20 @@ def water_tower(s, at):
 def yard(s):
     """Roads, tracks, signs, fences and everything parked around the pad."""
     s.part("Roads")
-    s.box((0, -.09, -51), (8.4, .2, 78), TARMAC, .03, grid=6)
+    s.box((0, -.07, -51), (8.4, .2, 78), TARMAC, .03, grid=6)
     s.box((0, -.095, -42), (166, .2, 7.4), TARMAC, .03, grid=6)
     for x in (-1, 1):
-        s.box((x*3.85, .012, -51), (.16, .012, 76), CREAM, .003, grid=20)
+        s.box((x*3.85, .034, -51), (.16, .012, 76), CREAM, .003, grid=20)
         s.box((x*45, -.06, -35.2), (74, .2, 6.6), CONCRETE, .03, grid=6)
         for z in (-38.5, -45.5): s.box((x*43.6, .012, z), (79, .012, .14), CREAM, .003, grid=20)
         for i in range(16): s.box((x*(7+4.8*i), .012, -42), (2.2, .012, .14), AMBER, .003)
         for z in range(-86, -15, 9): lampost(s, (x*5.0, 0, z), -90*x)
         for z in range(-88, -14, 4):
             s.box((x*4.35, .1, z), (.24, .22, .8), CREAM if z % 8 else ORANGE, .05)
-    for i in range(13): s.box((0, .012, -17-5.6*i), (.16, .012, 2.6), CREAM, .003)
-    for i in range(7): s.box((-3.0+1.0*i, .014, -36.6), (.55, .012, 2.0), CREAM, .003)   # crossing
-    s.box((-48, -.08, -47.6), (24, .2, 6.5), CONCRETE, .03, grid=5)
-    for x in (-52.5, -43.5): s.box((x, .02, -46.5), (1.4, .06, 8.6), "#8d7c62", .02)      # crawler tracks
+    for i in range(13): s.box((0, .034, -17-5.6*i), (.16, .012, 2.6), CREAM, .003)
+    for i in range(7): s.box((-3.0+1.0*i, .036, -36.6), (.55, .012, 2.0), CREAM, .003)   # crossing
+    s.box((-48, -.065, -47.6), (24, .2, 6.5), CONCRETE, .03, grid=5)
+    for x in (-52.5, -43.5): s.box((x, .025, -46.5), (1.4, .06, 8.6), "#8d7c62", .02)      # crawler tracks
     s.part("Yard")
     # Countdown board by the road.
     with s.push((8.6, 0, -9.6), yaw=-38):
@@ -489,7 +492,8 @@ def yard(s):
         if 160 < a < 200 or 75 < a < 118: continue
         c, d = math.radians(a), math.radians(a+10)
         if 160 < a+10 < 200: continue
-        railing(s, (math.sin(c)*18.6, 0, math.cos(c)*18.6), (math.sin(d)*18.6, 0, math.cos(d)*18.6), .8, AMBER if a % 20 else CREAM, 3.3)
+        joined = a > 20 and not 160 < a-10 < 200 and not 75 < a-10 < 118 and not 160 < a < 200
+        railing(s, (math.sin(c)*18.6, 0, math.cos(c)*18.6), (math.sin(d)*18.6, 0, math.cos(d)*18.6), .8, AMBER if a % 20 else CREAM, 3.3, first=not joined)
 
 
 def port():

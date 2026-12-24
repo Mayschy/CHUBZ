@@ -63,6 +63,7 @@ var shaper := Terrain.main()
 var puppet: bool = false
 
 
+var tow := Callable()          # Halfway Station holds the ship (orbital.gd): sets both velocities
 var gear_stuck := false        # career: a jammed leg (faults.gd)
 
 
@@ -87,7 +88,7 @@ func configure(design: RocketStack) -> void:
 	stack = design
 	bus.configure(stack.entries)
 	rcs.configure(stack)
-	has_chute = stack.entries.any(func(row): return row.id in ["chute","drogue"])
+	has_chute = stack.entries.any(func(row): return row.id in ["chute","side_chute","drogue"])
 	aero = Aerodynamics.new(stack)
 	gear_down = stack.entries.any(func(row): return row.get("deployed",false))
 	priority = stack.entries.any(func(row): return row.get("bottom_first",false) or row.id=="booster")
@@ -160,7 +161,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var relative := incoming + swing - state.get_contact_collider_velocity_at_position(i)
 		# A K-9 foot swallows part of the blow, for the hull and for the landing report.
 		var share: float = stack.hardware.absorb(self,state.get_contact_local_shape(i)) if stack.hardware.cushioned else 1.0
-		if state.get_contact_collider_object(i) is StaticBody3D:
+		if state.get_contact_collider_object(i) is StaticBody3D and not state.get_contact_collider_object(i).has_meta("orbital"):
 			on_ground = true
 			touchdown = maxf(touchdown,relative.length()*share)
 		var spin_part := -swing.dot(normal)
@@ -197,21 +198,29 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		shattered.emit.call_deferred()
 		return
 	_burn(state.step)
-	var axial_thrust := 0.0
+	if tow.is_valid():
+		# Held by the station. No force may stay in the queue: over the long steps of x100 the
+		# damping alone threw the ship round its axis at every tick.
+		delivered_thrust = 0.0
+		specific_force = Vector3.ZERO
+		proper_g = 0.0
+		tow.call(state)
+		return
+	var push_sum := Vector3.ZERO
 	delivered_thrust = 0.0
 	for i in engines:
 		var row: Dictionary = stack.entries[i]
 		var force: float = stack.parts[i].thrust*row.power
 		delivered_thrust += force
-		if row.get("flipped",false): force = -force
-		axial_thrust += force
-		state.apply_force(state.transform.basis.y*force,state.transform.basis*stack.positions[i])
+		var kick := RocketPart.orientation(row).y*force          # a lying engine pushes sideways
+		push_sum += kick
+		state.apply_force(state.transform.basis*kick,state.transform.basis*stack.positions[i])
 	var axes := state.transform.basis
 	var drag := axes*aero.solve(axes.transposed()*state.linear_velocity,
 		axes.transposed()*state.angular_velocity,center_of_mass,RocketForces.air(height),mass)
 	state.apply_central_force(drag)
 	state.apply_torque(axes*aero.torque)
-	specific_force=(drag+axes.y*axial_thrust+recovery.braking)/mass
+	specific_force=(drag+axes*push_sum+recovery.braking)/mass
 	proper_g=specific_force.length()/RocketForces.STANDARD_GRAVITY
 	state.apply_torque(state.transform.basis * steering * mass * 2.5)
 	if controlled and stabilization:
@@ -361,7 +370,7 @@ func _burn(dt: float) -> void:
 			row.remaining -= used
 			reserved += row.remaining
 		else:
-			row.power = throttle*row.limit/100.0 if row.get("active",false) and not row.get("fault",false) else 0.0
+			row.power = maxf(throttle,row.get("valve",0.))*row.limit/100.0 if row.get("active",false) and not row.get("fault",false) else 0.0
 			if row.get("fire",false): row.power *= .6
 			if spec.id=="aurora":
 				row.power *= RocketForces.aurora_limit(altitude())

@@ -6,6 +6,7 @@ const CAPSULE = preload("res://data/parts/capsule.tres")
 const PASSENGER = preload("res://data/parts/passenger.tres")
 const TANK = preload("res://data/parts/tank.tres")
 const ENGINE = preload("res://data/parts/engine.tres")
+const CHAIR_KG := 57.0            # with its 3 kg of rail the first section weighs 60
 
 var hardware := preload("res://scripts/parts/hardware.gd").new()
 var parts: Array[RocketPart] = []
@@ -27,7 +28,7 @@ static func from_rows(rows: Array,catalog: Dictionary) -> RocketStack:
 	stack.origin = rows[0].pos
 	for row in rows:
 		var spec: RocketPart = catalog[row.id]
-		stack.origin.y = minf(stack.origin.y,row.pos.y-spec.height/2)
+		stack.origin.y = minf(stack.origin.y,row.pos.y-spec.half(row))
 		if row.id=="capsule":
 			stack.origin.x = row.pos.x
 			stack.origin.z = row.pos.z
@@ -38,7 +39,7 @@ static func from_rows(rows: Array,catalog: Dictionary) -> RocketStack:
 		var pos: Vector3 = row.pos-stack.origin
 		stack.positions.append(pos)
 		stack.centers.append(pos.y)
-		stack.height = maxf(stack.height,pos.y+spec.height/2)
+		stack.height = maxf(stack.height,pos.y+spec.half(row))
 		stack.dry_mass += spec.dry_mass
 		stack.fuel_capacity += spec.propellant
 	stack.refresh_cargo()
@@ -47,15 +48,22 @@ static func from_rows(rows: Array,catalog: Dictionary) -> RocketStack:
 
 ## v18 cargo: re-reads the crates of every row (after loading or unloading).
 func refresh_cargo() -> void:
+	var chairs := chair_loads(entries)
 	var before := 0.0
 	for amount in loads: before += amount
 	loads.clear()
 	var total := 0.0
 	for index in parts.size():
-		var amount := Cargo.row_mass(entries[index]) if index < entries.size() else 0.0
+		var amount: float = Cargo.row_mass(entries[index])+chairs.get(int(entries[index].uid),0.) if index < entries.size() else 0.0
 		loads.append(amount)
 		total += amount
 	dry_mass += total - before
+
+
+## Where the lid of part `index` opens: up, or sideways out of a part lying on its side.
+func top_way(index: int) -> Vector3:
+	if entries.is_empty() or not RocketPart.lying(entries[index]): return Vector3.UP
+	return RocketPart.orientation(entries[index]).y
 
 
 func load_of(index: int) -> float:
@@ -100,6 +108,18 @@ static func chair_rows(entries: Array) -> Array:
 			home.sections.append(int(row.uid))
 			home.top = row.pos
 	return columns
+
+
+## The chair itself hangs on the first section of its column: section uid -> kg on top of the rail.
+## A rocket that comes apart remembers which half has it (`seat` of the row).
+static func chair_loads(rows: Array) -> Dictionary:
+	var out := {}
+	for column in chair_rows(rows):
+		var known := rows.filter(func(row): return row.id=="crew_rail" and int(row.uid) in column.sections and row.has("seat"))
+		if known.is_empty(): out[column.uid] = CHAIR_KG
+		for row in known:
+			if row.seat: out[int(row.uid)] = CHAIR_KG
+	return out
 
 
 func _init(tanks: int) -> void:
@@ -150,4 +170,5 @@ func assemble(parent: Node3D, collidable: bool) -> void:
 			var collider := CollisionShape3D.new()
 			collider.shape = shape
 			collider.position = positions[index]
+			if not entries.is_empty() and RocketPart.lying(entries[index]): collider.basis = RocketPart.orientation(entries[index])
 			parent.add_child(collider)

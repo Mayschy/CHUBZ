@@ -106,7 +106,7 @@ func stack_low() -> float:
 	if cap.is_empty():
 		return low
 	for row in Workshop.layout:
-		low = minf(low,(row.pos.y - Workshop.part(row).height / 2 - cap.pos.y) * hall.K)
+		low = minf(low,(row.pos.y - Workshop.part(row).half(row) - cap.pos.y) * hall.K)
 	return low
 
 
@@ -126,7 +126,7 @@ func resting_below() -> bool:
 	for row in Workshop.layout:
 		var part := Workshop.part(row)
 		# Only the parts at the bottom of the stack can sit on something.
-		if (row.pos.y - part.height / 2 - cap.pos.y) * hall.K > low + .3:
+		if (row.pos.y - part.half(row) - cap.pos.y) * hall.K > low + .3:
 			continue
 		query.shape = hall.assembly.shape_for(row.id)
 		var local := Transform3D(RocketPart.orientation(row),hall.assembly.local_of(row))

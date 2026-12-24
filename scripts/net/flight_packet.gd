@@ -15,12 +15,15 @@ const B_INTS := 5
 # heat, heat_load, flux, shield_left, wake 3, hot_spot 3,
 # charge, generation, draw, solar extension, solar command, drogue inflation
 const B_FLOATS := 28
+const BESIDE := 32               # mission flag: the place of Halfway Station follows the bodies
 const ICY := 16                   # mission flag: the host flies in Kryos' frame
 
 
 ## Arguments of FlightNet.state(), from the host's simulation.
 static func encode(flight: FlightSession, clock: float, list: Array) -> Array:
 	var flags := int(flight.launched) | int(flight.finished) << 1 | int(flight.success) << 2 | int(flight.airborne) << 3 | int(flight.world.icy) << 4
+	var beside: bool = flight.orbital.beside()
+	flags |= int(beside) << 5
 	var ints := PackedInt32Array([flight.stage, flags, flight.landings, list.size()])
 	var floats := PackedFloat32Array([flight.throttle_command, flight.duration, flight.ceiling, flight.peak])
 	var coords := PackedFloat64Array([clock])
@@ -48,6 +51,7 @@ static func encode(flight: FlightSession, clock: float, list: Array) -> Array:
 			body.bus.charge,body.bus.generation,body.bus.draw,body.bus.extension,float(body.bus.opened),r.drogue])
 		floats.append_array(powers)
 		coords.append_array(flight.world.planet(body.global_position))
+	if beside: coords.append_array(flight.orbital.coords(flight.orbital.clock))
 	return [ints, floats, coords, texts]
 
 
@@ -152,7 +156,7 @@ static func apply_body(body: RocketBody, data: Dictionary) -> void:
 	if r.outlet == Vector3.ZERO:
 		for k in body.stack.parts.size():
 			if body.stack.parts[k].id == &"chute":
-				r.outlet = body.stack.positions[k] + Vector3.UP * body.stack.parts[k].height * .5
+				r.outlet = body.stack.positions[k] + body.stack.top_way(k) * body.stack.parts[k].height * .5
 	var keys: Array = body.engines.keys()
 	var powers: PackedFloat32Array = data.powers
 	for k in mini(keys.size(), powers.size()):

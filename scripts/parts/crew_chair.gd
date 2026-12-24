@@ -201,13 +201,17 @@ static func _arc(r: float, k: int) -> ArrayMesh:
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var w := (.130-.018*k)*.5
 	var h := (.200-.026*k)*.5
-	var half := SPREAD*.5
+	var half := SPREAD*.5-.014*k/r                         # no two stages end in one plane
 	var rim := .028/r                                     # collar length as an angle
 	var painted := k%2==0
-	_bent(tool,r,w,h,-half,half,CREAM if painted else METAL,.4 if painted else .22,0. if painted else .8,.80-.03*k)
+	# The shell ends just inside its collars, and an inner collar keeps clear of the next shell:
+	# surfaces that lie in each other flicker.
+	var lip := .0055 if k==0 else .003
+	var shell := half-2.*rim+.004/r
+	_bent(tool,r,w,h,-shell,shell,CREAM if painted else METAL,.4 if painted else .22,0. if painted else .8,.80-.03*k)
 	for side in [-1,1]:
 		var at: float = side*(half-rim)
-		_bent(tool,r,w+.0055,h+.0055,at-rim,at+rim,ORANGE if k==0 else Color("#3a464e"),.45,.1,.95)
+		_bent(tool,r,w+lip,h+lip,at-rim,at+rim,ORANGE if k==0 else Color("#3a464e"),.45,.1,.95)
 	return tool.commit()
 
 
@@ -229,8 +233,13 @@ static func _bent(tool: SurfaceTool, r: float, w: float, h: float, a: float, b: 
 			for corner in [[p,u],[q,u],[q,v],[p,u],[q,v],[p,v]]:
 				tool.set_normal(Vector3(flat.x,flat.y,0).rotated(Vector3.UP,corner[1]))
 				tool.add_vertex(Vector3(r+corner[0].x,corner[0].y,0).rotated(Vector3.UP,corner[1]))
+	# Low points instead of flat lids, steeper on the thin stages: while the arm swings they
+	# pass through each other and must not share a plane.
 	for end in [a,b]:
+		var out := .0012/w*(1. if end==b else -1.)/r
 		tool.set_normal(Vector3(0,0,1 if end==a else -1).rotated(Vector3.UP,end))
-		for i in range(1,7):
-			for corner in [ring[0],ring[i],ring[i+1]] if end==b else [ring[0],ring[i+1],ring[i]]:
-				tool.add_vertex(Vector3(r+corner.x,corner.y,0).rotated(Vector3.UP,end))
+		for i in 8:
+			var p: Vector2 = ring[i]
+			var q: Vector2 = ring[(i+1)%8]
+			for corner in [Vector2.ZERO,p,q] if end==b else [Vector2.ZERO,q,p]:
+				tool.add_vertex(Vector3(r+corner.x,corner.y,0).rotated(Vector3.UP,end+(out if corner==Vector2.ZERO else 0.)))

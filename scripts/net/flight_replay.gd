@@ -14,10 +14,13 @@ const SYNC_AFTER := 1.0           # unknown bodies this long -> ask for a sync
 var flight: FlightSession
 var net: Node                     # FlightNet: bodies by net id
 var history: Dictionary = {}      # net id -> [[t, planet, quat, velocity, data], ...]
+var beside: Array = []            # [[t, planet], ...] Halfway Station while the ship is near it
 var globals: Array = []           # [[t, data], ...] mission values
 var events: Array = []            # [[t, kind, args], ...] waiting for their time
 var offset: float = INF           # local clock minus host clock
 var shown: float = -INF           # host time on screen this tick
+var late: float = INF             # least delay beyond `offset` of the last packets
+var heard: int = 0
 var states_received: int = 0
 var applied: Array = []           # client: event kinds applied, for tests
 var unknown_time: float = 0.0
@@ -34,6 +37,8 @@ var game_clock: float = 0.0
 ## (for the short time one machine warps and the other not they drift apart).
 func resync_clock() -> void:
 	offset = INF
+	late = INF
+	heard = 0
 
 
 func receive_state(ints: PackedInt32Array, floats: PackedFloat32Array, coords: PackedFloat64Array, texts: PackedStringArray) -> void:
@@ -45,7 +50,18 @@ func receive_state(ints: PackedInt32Array, floats: PackedFloat32Array, coords: P
 	var t := coords[0]
 	var local := game_clock
 	offset = minf(offset, local - t) if offset != INF else local - t
+	# A host that stuttered (somebody climbing out is enough) has lost that time for good. The
+	# slow creep needed half a minute to notice and the ship stood still between packets until
+	# then. So: the least delay of a whole second of packets is the delay.
+	late = minf(late, local - t - offset)
+	heard += 1
+	if heard >= int(Packet.HZ):
+		if late > .05 * maxf(1.0, Engine.time_scale): offset += late      # less is only jitter
+		heard = 0
+		late = INF
 	Snapshots.push(globals, [t, Packet.mission(ints, floats, texts)], HISTORY)
+	if ints[1] & Packet.BESIDE: Snapshots.push(beside, [t, coords.slice(coords.size() - 3)], HISTORY)
+	else: beside.clear()
 	var samples := Packet.samples(ints, floats, coords)
 	for id in samples:
 		if not history.has(id):
@@ -156,6 +172,9 @@ func tick(delta: float) -> void:
 		_apply_event(item[1], item[2], item[0])
 	if not globals.is_empty():
 		Packet.apply_mission(flight, Snapshots.around(globals, shown)[0][1])
+	# Whatever comes late holds everybody at the last news: the station must wait with the ship.
+	var ship: Array = history.get(flight.rocket.get_meta("net_id", -1), [])
+	flight.orbital.follow(_beside(), minf(shown, ship.back()[0] + 2.0 / Packet.HZ) if ship else shown)
 	var unknown := false
 	for id in history.keys():
 		var list: Array = history[id]
@@ -177,7 +196,14 @@ func tick(delta: float) -> void:
 		# jump the whole missing distance. Coast only a couple of packets,
 		# never through touchdown, a wreck or a new body's initial sync.
 		if shown > b[0] and not b[4].is_empty() and (b[4].flags & 6) == 0:
-			pos += b[3] * minf(shown - b[0], 2.0 / Packet.HZ)
+			var gone := minf(shown - b[0], 2.0 / Packet.HZ)
+			# Beside the station both go on along their last chord: the velocity is that of the
+			# centre of mass, and a ship that leans over moves its foot by another one.
+			var step: Vector3 = b[3] * gone
+			if body == flight.rocket and beside.size() > 1 and list.size() > 1 and list[-2][0] == beside[-2][0]:
+				var chord := flight.world.local(Snapshots.mix(list[-2][1], b[1], 1.0 + gone / maxf(.0001, b[0] - list[-2][0]))) - pos
+				if chord.distance_to(step) < (5.0 + 2.0 * (b[0] - list[-2][0])) * gone: step = chord
+			pos += step
 		body.global_transform = Transform3D(Basis(a[2].slerp(b[2], w)), pos)
 		var data: Dictionary = (a if w < .5 else b)[4]
 		if data.is_empty():
@@ -195,6 +221,20 @@ func tick(delta: float) -> void:
 		sync_asked = true
 		Session.to_host(net, "need_sync", [], 8)
 	_watch_legs()
+
+
+## The station at the moment the ship is shown, carried on over a gap just like the ship.
+func _beside() -> PackedFloat64Array:
+	# Before its first sample the place follows from the orbit itself.
+	if beside.size() < 2 or shown < beside[0][0]: return PackedFloat64Array()
+	var pair := Snapshots.around(beside, shown)
+	var place := Snapshots.mix(pair[0][1], pair[1][1], pair[2])
+	var late: float = clampf(shown - pair[1][0], 0.0, 2.0 / Packet.HZ) if pair[0] == pair[1] else 0.0
+	if late > 0.0:
+		var before: Array = beside[beside.size() - 2]
+		var step: float = late / maxf(.0001, pair[1][0] - before[0])
+		place = Snapshots.mix(before[1], pair[1][1], 1.0 + step)
+	return place
 
 
 func _apply_body(id: int, body: RocketBody, data: Dictionary) -> void:

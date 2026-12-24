@@ -15,6 +15,9 @@ extends RefCounted
 const World = preload("res://scripts/flight/world.gd")
 const LIFT := 300.0           # m AGL straight up before pitching over
 const PITCH_END := 35000.0    # m AGL where the pitch program reaches PITCH
+## The big rockets go up steeper: at 48 km they were fast enough to heat the hull to its limit.
+static var STEEP := 40000.0
+var pitch_end := PITCH_END
 const PITCH := deg_to_rad(58.0)
 const RESERVE := 420.0        # kg left after the climb, for corrections and the landing
 const LANDING_FUEL := 170.0   # kg never spent on corrections
@@ -47,6 +50,9 @@ var soft_accel := INF          # m/s^2 of thrust, INF without such a limit
 var cushion := 1.5             # m above the ground where the brake burn is done
 const ENTRY_ASL := 70000.0
 const ENTRY_SPEED := 620.0
+## Propellant to spare goes into a slower, cooler entry: the first of these the tanks allow.
+const ENTRY_SPEEDS := [420.0, 470.0, 520.0, 570.0, ENTRY_SPEED]
+var entry_speed := ENTRY_SPEED
 
 
 ## An active job takes priority outbound. From a station, aim for home.
@@ -129,7 +135,7 @@ func toggle(f) -> void:
 	# Coast turned the hull about, Descend began in thick air and the armed chute
 	# opened at ~9 km: minutes under the canopy, then down far short.
 	# Full tanks always go: nothing more to pump, and the estimate is only that.
-	var need := minf(fuel_needed(f), f.rocket.liquid_capacity()*.995)
+	var need := minf(plan(f), f.rocket.liquid_capacity()*.995)
 	if f.rocket.fuel < need:
 		status = "Refuel first: %.0f of %.0f kg for %s" % [f.rocket.fuel, need, target_name]
 		return
@@ -148,6 +154,18 @@ func toggle(f) -> void:
 	on_target = false
 	since_predict = 1e9
 	status = "Hop to %s" % target_name
+
+
+## Fuel for the hop with the slowest entry the tanks have propellant for (the big rockets).
+func plan(f) -> float:
+	var need := INF
+	for speed in ENTRY_SPEEDS:
+		entry_speed = speed
+		need = fuel_needed(f)*(1.0 if speed == ENTRY_SPEED else 1.06)
+		if entry_thrust <= 0.0 or need <= f.rocket.fuel: break
+	if entry_thrust <= 0.0: entry_speed = ENTRY_SPEED
+	elif f.jobs == null or f.jobs.limit("soft") <= 0.0: cushion = maxf(cushion, 5.0)
+	return need
 
 
 ## v22: fuel this hop needs: the Climb of step() flown by a point mass (full
@@ -171,6 +189,7 @@ func fuel_needed(f) -> float:
 	# XL reaches higher speeds on the longer arcs. Plan a powered entry
 	# in both the targeting simulation and the actual flight.
 	entry_thrust = thrust if b.stack.parts[0].id == &"quad" else 0.0
+	pitch_end = STEEP if entry_thrust > 0.0 else PITCH_END
 	entry_flow = flow
 	var mu: float = g0*Terrain.RADIUS*Terrain.RADIUS
 	var r: Vector3 = b.world.radial(b.position+b.basis*b.center_of_mass)
@@ -184,7 +203,7 @@ func fuel_needed(f) -> float:
 		var up := r.normalized()
 		var agl: float = r.length()-ground_r
 		var toward := (target-up*target.dot(up)).normalized()
-		var k := clampf((agl-LIFT)/(PITCH_END-LIFT), 0.0, 1.0)
+		var k := clampf((agl-LIFT)/(pitch_end-LIFT), 0.0, 1.0)
 		var angle := PITCH*smoothstep(0.0, 1.0, k)
 		var aim := up*cos(angle)+toward*sin(angle)
 		var push := minf(thrust, soft_accel*mass)
@@ -197,6 +216,8 @@ func fuel_needed(f) -> float:
 		mass -= flow*dt*push/thrust
 		burned += flow*dt*push/thrust
 		t += dt
+		# Nothing carries more than that; looking further cost 22 s of standing still.
+		if burned > f.rocket.liquid_capacity(): return INF
 		if agl > 2000.0 and fmod(t, 2.0) < dt*.5:
 			var hit: Array = impact(r, v, mass)
 			if hit[0] != Vector3.ZERO:
@@ -236,7 +257,7 @@ func impact(r: Vector3, v: Vector3, mass: float) -> Array:
 			dt = minf(dt,maxf(.01,(h-ENTRY_ASL)/maxf(1,-q.dot(p.normalized()))))
 		elif entry_thrust > 0 and h < ENTRY_ASL and q.dot(p) < 0:
 			dt = .25
-			var burn := clampf((q.length()-ENTRY_SPEED)*mass/entry_thrust,0,minf(1.0,soft_accel*mass/entry_thrust))
+			var burn := clampf((q.length()-entry_speed)*mass/entry_thrust,0,minf(1.0,soft_accel*mass/entry_thrust))
 			a -= q.normalized()*burn*entry_thrust/mass
 			mass -= burn*entry_flow*dt
 		if rho > 0:
@@ -281,10 +302,11 @@ func step(f) -> void:
 	var push := minf(thrust, soft_accel*b.mass)
 	match mode:
 		"Climb":
-			var t := clampf((agl-LIFT)/(PITCH_END-LIFT), 0.0, 1.0)
+			var t := clampf((agl-LIFT)/(pitch_end-LIFT), 0.0, 1.0)
 			var angle := PITCH*smoothstep(0.0, 1.0, t)
 			aim_dir = up*cos(angle)+toward*sin(angle)
-			power = 1.0
+			# A tank that leaks makes the rocket light and fast: ease off before the hull gives in.
+			power = clampf((1.0-b.recovery.heat_load)/.18, .2, 1.0)
 			# Cut once the predicted impact reaches the target (or beyond).
 			if agl > 2000 and predicted != Vector3.ZERO and miss.dot(toward) <= 0:
 				mode = "Coast"
@@ -304,7 +326,7 @@ func step(f) -> void:
 			# range to drag than the burn fixes (measured: 5 km miss).
 			aim_dir = -v.normalized() if v.length() > 3 else up
 			if entry_thrust > 0 and r.length()-Terrain.RADIUS < ENTRY_ASL and b.fuel > LANDING_FUEL:
-				power = clampf((v.length()-ENTRY_SPEED)*b.mass/thrust,0,1)
+				power = clampf((v.length()-entry_speed)*b.mass/thrust,0,1)
 				# Trim the entry burn without turning broadside. The slower
 				# sustaining burn needs a larger angle for the same impulse.
 				if agl > 28000 and power > .01:

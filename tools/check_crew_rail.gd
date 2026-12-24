@@ -27,7 +27,7 @@ func run():
 
 func part():
 	var p: RocketPart = w.CATALOG.crew_rail
-	check(p.title=="J-1 Crew Rail" and p.height==1.9 and p.radius==.085 and p.dry_mass==0. and p.propellant==0.,"The part of the interface")
+	check(p.title=="J-1 Crew Rail" and p.height==1.9 and p.radius==.085 and p.dry_mass==3. and p.propellant==0.,"The part of the interface")
 	check(p.id in RocketPart.RADIAL and "crew_rail" in w.SHOP_ORDER and PartsGuide.shelf("crew_rail")=="Landing","Hangs on a side, on the shelf")
 	check(Career.price("crew_rail")==0 and Career.opener("crew_rail").client==&"office" and Career.opener("crew_rail").level==0,"Free and open from the start")
 	var model: Node3D = p.model.instantiate()
@@ -68,7 +68,7 @@ func joins():
 		check(w.decode(saved) and w.groups(w.layout).size()==1 and w.layout.filter(func(r): return r.id=="crew_rail").size()==rails.size(),"Saved and loaded")
 		var stack: RocketStack = w.flight_stack()
 		var bare := RocketStack.from_rows(w.layout.filter(func(r): return r.id!="crew_rail"),w.CATALOG)
-		check(stack.dry_mass==bare.dry_mass and is_equal_approx(stack.center_y(stack.fuel_capacity),bare.center_y(bare.fuel_capacity)),"No mass, no shift of balance")
+		check(absf(stack.dry_mass-bare.dry_mass-57.-3.*(stack.parts.size()-bare.parts.size()))<.01,"60 kg for the chair, 3 for every further section: %.0f kg" % (stack.dry_mass-bare.dry_mass))
 		check(is_equal_approx(preload("res://scripts/flight/aerodynamics.gd").new(stack).broadside,preload("res://scripts/flight/aerodynamics.gd").new(bare).broadside),"No drag")
 		var holder := Node3D.new()
 		root.add_child(holder)

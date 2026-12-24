@@ -1,5 +1,6 @@
 extends Node3D
-## The five people of the ground stations (launch.gd adds this node as "People").
+## The people of the stations (launch.gd adds this node as "People"): five on the ground, and
+## Latch behind the window of Halfway Station (latch.gd).
 ## Each stands near the pad of the own station, walks a few steps, looks at whoever comes
 ## by and talks (talk_window.gd). Figures exist only around the local camera's Chubz and
 ## nothing here is sent over the network: contracts and reputation come from Contracts,
@@ -25,7 +26,8 @@ const ROAM := 2.2
 ## Where each one stands, station frame, and which way (degrees, 180 looks at the pad).
 const SPOTS := {&"kettle": [Vector3(-11.5,0,42.6),190.], &"dune": [Vector3(4.6,0,42.6),170.], &"ridge": [Vector3(-9.6,0,43.2),200.],
 	&"polar": [Vector3(-13.6,0,43.4),185.], &"volcano": [Vector3(2.2,0,43.0),190.]}
-const ORDER := [&"kettle",&"dune",&"ridge",&"polar",&"volcano"]
+const ORDER := [&"kettle",&"dune",&"ridge",&"polar",&"volcano"]      # on the ground
+const EVERYBODY := ORDER+[&"halfway"]
 
 var flight: FlightSession
 var crew := {}               # client -> {figure, body, at, yaw, goal, wait, act, act_time, station, seen}
@@ -33,6 +35,7 @@ var moved := {}              # client -> station id of a finished passenger cont
 var fresh := {}              # client -> {"opened": part ids, "pay", "rep"}: not talked about yet
 var greeted := {}            # clients met on this flight
 var talk: TalkWindow
+var latch := preload("res://scripts/people/latch.gd").new()
 var clock := 0.0
 var sleeping := true         # nobody of ours is near: only a distance test runs
 var passenger: Person        # the client in the Vista cabin, a child of the cockpit interior
@@ -62,6 +65,9 @@ func _ready() -> void:
 	talk = TalkWindow.new()
 	talk.people = self
 	add_child(talk)
+	latch.people = self
+	latch.flight = flight
+	add_child(latch)
 
 
 func jobs() -> Node:
@@ -115,6 +121,7 @@ func _survey() -> void:
 			crew[client].away = away
 			crew[client].figure.visible = away<LIVE*1.5
 			if away<LIVE: sleeping = false
+	if latch.survey(): sleeping = false
 
 
 func _make(client: StringName, place: StringName, node: Node3D) -> void:
@@ -176,7 +183,7 @@ func _process(dt: float) -> void:
 		hint.hide()
 		return
 	for client in crew:
-		if crew[client].away<LIVE: _live(client,crew[client],dt)
+		if crew[client].away<LIVE and not crew[client].has("cabin"): _live(client,crew[client],dt)
 	var who := addressed()
 	hint.visible = who!=&""
 	if who!=&"": hint_text.text = "[ E ]   TALK TO %s" % String(Career.CLIENTS[who].name).to_upper()
@@ -312,7 +319,7 @@ func say(client: StringName, moment: String) -> void:
 	c.figure.mood = Lines.mood(moment)
 	c.mood = 3.
 	if talk.client==client: talk.speak(line)
-	elif c.away<HEAR+60. and c.figure.global_position.distance_to(eye())<HEAR:
+	elif (c.away<HEAR+60. or c.has("cabin")) and (c.has("cabin") or c.figure.global_position.distance_to(eye())<HEAR):
 		caption_name.text = String(Career.CLIENTS[client].name).to_upper()
 		caption_text.text = line
 		caption_left = Lines.length(line)+1.6
@@ -326,14 +333,14 @@ func _notice() -> void:
 	var now := Contracts.current()
 	var state := "%s %s" % [now.get("id",""),Contracts.status()]
 	var before := _levels.duplicate()
-	for client in ORDER: _levels[client] = Career.level(client)
+	for client in EVERYBODY: _levels[client] = Career.level(client)
 	var done := Contracts.status()==Contracts.COMPLETE and _was=="%s %s" % [now.id,Contracts.ACTIVE]
 	_was = state
 	if not done: return
 	var rider := StringName(now.get("passenger",&""))
 	if rider!=&"" and rider in ORDER: moved[rider] = StringName(now.get("station",&""))
 	var client := Deals.client_of(now)
-	if not client in ORDER: return
+	if not client in EVERYBODY: return
 	var opened := []
 	if Session.career:
 		for n in range(int(before.get(client,0))+1,int(_levels[client])+1): opened.append_array(Career.CLIENTS[client].opens[n])
@@ -348,7 +355,7 @@ func targets() -> Dictionary:
 	var out := {}
 	if not sleeping:
 		for client in crew:
-			if crew[client].away<LIVE: out[-1-ORDER.find(client)] = crew[client].figure
+			if crew[client].away<LIVE and client in ORDER: out[-1-ORDER.find(client)] = crew[client].figure
 	return out
 
 
@@ -365,6 +372,7 @@ func snowed(number: int, push: Vector3) -> void:
 ## Whoever the local player could talk to right now. E belongs to a crate, the pump and
 ## a repair first.
 func addressed() -> StringName:
+	if latch.addressed(): return latch.ID
 	var player := walker()
 	if not player or talk.client!=&"" or sleeping or Navigation.page!="" or flight.chart.visible or player.swimming: return &""
 	if not player.active or flight.social.wheel: return &""
@@ -374,12 +382,20 @@ func addressed() -> StringName:
 	var best := &""
 	var gap := REACH
 	for client in crew:
+		if crew[client].has("cabin"): continue
 		var to: Vector3 = crew[client].figure.global_position-player.global_position
 		var d := to.length()
 		if d<gap and (d<.7 or -player.global_basis.z.normalized().dot(to/d)>.45):
 			gap = d
 			best = client
 	return best
+
+
+## The one in the window is still within earshot.
+func with_us(client: StringName) -> bool:
+	if client==latch.ID: return latch.within()
+	var player := walker()
+	return player!=null and crew.has(client) and player.global_position.distance_to(crew[client].figure.global_position)<=6.
 
 
 func talking() -> bool:
@@ -403,6 +419,9 @@ func _input(event: InputEvent) -> void:
 
 ## Which greeting fits: never met, night, storm, or by how well you know each other.
 func greeting(client: StringName) -> String:
+	if client==latch.ID:
+		var special: String = latch.moment()
+		if special!="": return special
 	if Contracts.active() and Deals.client_of(Contracts.current())==client and Session.career: return "waiting"
 	if fresh.has(client): return "opened" if fresh[client].opened else "done"
 	if not greeted.has(client):

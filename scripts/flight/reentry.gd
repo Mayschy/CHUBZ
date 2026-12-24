@@ -22,11 +22,59 @@ const DROGUE_SPEED:=450.0
 var drogue:=0.0
 var packs:Array[int]=[]
 var drogue_failed:=false
+var jammed := false            # career: the lid stays shut (faults.gd)
 var pilots:Array[Node3D]=[]
+
+## Main parachutes: the P-7 on the nose and the P-9 on a side open together.
+const MAINS:=[&"chute",&"side_chute"]
+## A rocket under side parachutes hangs this much out of plumb (tangent), the pack up.
+const HANG:=.12
+var mains:Array[int]=[]
+var sails:Array[Node3D]=[]                 # one canopy per main parachute, sails[0] is `canopy`
+var outlets:Array[Vector3]=[]              # where its lines leave the pack
+var spread:Array[Vector3]=[]               # which way it stands, in the rocket's frame
+var hang:=Vector3.UP                       # the direction in the rocket that points at the sky
 
 func configure(stack:RocketStack):
 	for i in stack.parts.size():
 		if stack.parts[i].id=="drogue": packs.append(i)
+	_survey(stack)
+
+
+func _survey(stack:RocketStack)->void:
+	mains.clear()
+	outlets.clear()
+	spread.clear()
+	var sides:Array[Vector3]=[]
+	for i in stack.parts.size():
+		if stack.parts[i].id not in MAINS: continue
+		mains.append(i)
+		outlets.append(stack.positions[i]+stack.top_way(i)*stack.parts[i].height*.5)
+		sides.append(RocketPart.orientation(stack.entries[i]).x if stack.parts[i].id==&"side_chute" and i<stack.entries.size() else Vector3.ZERO)
+	canopies=mains.size()
+	hang=Vector3.UP
+	if mains.is_empty(): return
+	outlet=outlets[0]
+	var pull:=Vector3.ZERO
+	for side in sides: pull+=side
+	hang=(Vector3.UP+pull/mains.size()*HANG).normalized()
+	var ring:=range(mains.size()).filter(func(k): return sides[k]!=Vector3.ZERO)
+	# Packs close together would fill the same air: then the canopies share the circle evenly.
+	var angles:={}
+	for k in ring: angles[k]=atan2(sides[k].x,sides[k].z)
+	ring.sort_custom(func(a,b): return angles[a]<angles[b] or (angles[a]==angles[b] and a<b))
+	var tight:=false
+	for n in ring.size(): tight=tight or (ring.size()>1 and absf(angle_difference(angles[ring[n]],angles[ring[(n+1)%ring.size()]]))<TAU/ring.size()*.8)
+	if tight:
+		var first:float=angles[ring[0]]
+		for n in ring.size(): angles[ring[n]]=first+TAU*n/ring.size()
+	for k in mains.size():
+		if not angles.has(k):
+			# The nose canopy makes room for a single one at the side and stands above several.
+			spread.append((Vector3.UP-(pull*.42 if ring.size()==1 else Vector3.ZERO)).normalized())
+			continue
+		var out:=Vector3(sin(angles[k]),0,cos(angles[k]))
+		spread.append((Vector3.UP+out*(HANG if mains.size()==1 else .62)).normalized())
 
 var inflation: float = 0.0
 var heat: float = 20.0
@@ -51,7 +99,7 @@ var cut_side: Vector3 = Vector3.RIGHT
 
 var vertical: Vector3 = Vector3.UP
 var braking: Vector3 = Vector3.ZERO
-var canopies: int = 1
+var canopies: int = 0
 
 
 func arm() -> void:
@@ -107,15 +155,7 @@ func step(body: RocketBody, state: PhysicsDirectBodyState3D) -> void:
 	var altitude := maxf(body.altitude(),0)
 	var density := RocketForces.air(altitude)
 	var q := .5 * density * velocity.length_squared()
-	var chute := -1
-	canopies = 0
-	for i in stack.parts.size():
-		match stack.parts[i].id:
-			&"chute":
-				chute = i
-				canopies += 1
-	if chute >= 0 or packs:
-		if chute >= 0: outlet = stack.positions[chute] + Vector3.UP * stack.parts[chute].height * .5
+	if mains or packs:
 		_recover(state, density, q, body.on_ground)
 	else:
 		status = ""
@@ -127,6 +167,9 @@ func step(body: RocketBody, state: PhysicsDirectBodyState3D) -> void:
 
 func _recover(state: PhysicsDirectBodyState3D, density: float, q: float, grounded: bool) -> void:
 	var velocity := state.linear_velocity
+	if jammed and chute_state in ["Packed","Armed"]:
+		status = "PARACHUTE JAMMED"
+		return
 	var safe := density > .05 and q <= LIMIT_PA and velocity.length() <= 110
 	if chute_state=="Drogue" and packs.is_empty():
 		chute_state="Armed"
@@ -151,6 +194,9 @@ func _recover(state: PhysicsDirectBodyState3D, density: float, q: float, grounde
 			braking=-velocity.normalized()*minf(drag,cap/state.inverse_mass)
 			state.apply_central_force(braking)
 			state.apply_torque((state.transform.basis.y.cross(vertical)*5.-state.angular_velocity*3.)*drogue/state.inverse_mass)
+	if chute_state in ["Deploying", "Deployed"] and canopies==0:
+		chute_state = "Packed"          # the open canopy left with another stage
+		inflation = 0
 	if chute_state in ["Deploying", "Deployed"]:
 		if q > LIMIT_PA * 1.5 or heat > 600:
 			chute_state = "Damaged"
@@ -159,14 +205,14 @@ func _recover(state: PhysicsDirectBodyState3D, density: float, q: float, grounde
 			inflation = minf(1, inflation + state.step / OPEN_SECONDS)
 			if inflation >= 1:
 				chute_state = "Deployed"
-			var area := AREA * maxi(canopies, 1) * smoothstep(.08, 1, inflation)
+			var area := AREA * canopies * smoothstep(.08, 1, inflation)
 			# Cap one tick's braking impulse to prevent a reversal at low tick rates,
 			# and the opening shock to MAX_BRAKING_G.
 			var force := minf(q * area, .65 * velocity.length() / (state.inverse_mass * state.step))
 			force = minf(force, MAX_BRAKING_G * RocketForces.STANDARD_GRAVITY / state.inverse_mass)
 			braking = -velocity.normalized()*force
 			state.apply_central_force(braking)
-			var axis := state.transform.basis.y
+			var axis := state.transform.basis*hang
 			var tilt := axis.cross(vertical)
 			if axis.dot(vertical) < -.999:
 				tilt = state.transform.basis.x
@@ -203,9 +249,11 @@ func _material(id: StringName) -> Dictionary:
 		&"heavy", &"engine":
 			properties.heating = .68
 			properties.limit = 930.0
-		&"chute":
+		&"chute", &"side_chute":
 			properties.heating = .5
 			properties.limit = 450.0
+		&"dock":
+			properties.heating = .5
 	return properties
 
 
@@ -221,7 +269,7 @@ func _heat_step(stack: RocketStack, speed: float, density: float, dt: float) -> 
 	var cover := PackedFloat32Array()
 	cover.resize(stack.parts.size())
 	for i in stack.parts.size():
-		if not stack.parts[i].ablative(): continue
+		if not stack.parts[i].ablative() or RocketPart.lying(stack.entries[i]): continue
 		var entry: Dictionary = stack.entries[i]
 		if not entry.has("thermal"):
 			entry.thermal = _material(entry.id)
@@ -241,7 +289,7 @@ func _heat_step(stack: RocketStack, speed: float, density: float, dt: float) -> 
 			area *= 1 - cover[i] * .55
 		elif cover[i] > 0:
 			area *= 1 - cover[i] * .94
-		elif stack.parts[i].id == &"chute":
+		elif stack.parts[i].id in [&"chute", &"side_chute", &"dock"]:
 			area *= 1 - .75 * maxf(wake.y, 0)
 		var loss: float = material.cooling * (material.temperature - 20)
 		material.temperature = maxf(20, material.temperature + (flux * area * material.heating - loss) * dt)
@@ -266,7 +314,7 @@ func _shelter(stack: RocketStack, k: int, incidence: float, cover: PackedFloat32
 	var big := stack.parts[k].radius > 1.0
 	for i in stack.parts.size():
 		var gap: Vector3 = stack.positions[i] - stack.positions[k]
-		var spacing := (stack.parts[i].height + stack.parts[k].height) * .5
+		var spacing := stack.parts[i].half(stack.entries[i]) + stack.parts[k].height * .5
 		var behind := gap.distance_to(Vector3.UP * spacing) < .01 and stack.parts[i].id == &"capsule"
 		if big:
 			behind = i != k and gap.y > spacing - .01 and Vector2(gap.x, gap.z).length() + stack.parts[i].radius <= stack.parts[k].radius + .02
@@ -286,16 +334,29 @@ func _process(delta: float) -> void:
 	if cut_time >= 0:
 		_drop_canopy(delta)
 	else:
-		if inflation > 0 and not canopy:
+		if inflation > 0 and not canopy and mains:
 			_build_canopy()
-		if canopy:
-			canopy.visible = inflation > 0
-			canopy.position = outlet
+		for k in sails.size():
+			var sail := sails[k]
+			sail.visible = inflation > 0
+			sail.position = outlets[k]
 			var radius := .015 + smoothstep(.09, 1, inflation)
-			canopy.scale = Vector3(radius, .01 + smoothstep(0,.68,inflation), radius)
-			canopy.rotation.z = .047 * sin(2.1 * elapsed)
+			sail.basis = _stand(k)*Basis.from_euler(Vector3(0,0,.047*sin(2.1*elapsed+k*1.7)))*Basis.from_scale(Vector3(radius,.01+smoothstep(0,.68,inflation),radius)*_size(k))
 	if heat > 160 or not effects.is_empty() or (has_shield and shield_left < 1):
 		_update_heat(body)
+
+
+## Out of the pack towards its place in the cluster.
+func _stand(k: int) -> Basis:
+	return Basis(Quaternion(Vector3.UP,Vector3.UP.slerp(spread[k],smoothstep(.1,.9,inflation)) if spread[k]!=Vector3.UP else Vector3.UP))
+
+
+## Several canopies are drawn smaller, so that they stand side by side.
+func _size(k: int) -> Vector3:
+	if mains.size()==1: return Vector3.ONE
+	var above := spread[k]==Vector3.UP and mains.size()>2
+	var wide := .8 if mains.size()<4 else .68
+	return Vector3(wide,1.45 if above else 1.,wide)
 
 
 ## The released canopy slides off to one side, sags and fades, then is freed.
@@ -305,31 +366,33 @@ func _drop_canopy(delta: float) -> void:
 		if not canopy.visible:
 			cut_time = 1e9
 		cut_side = Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU)
-		for instance in canopy.get_children():
-			var mesh := (instance as MeshInstance3D).mesh
-			for i in mesh.get_surface_count():
-				var fabric := mesh.surface_get_material(i) as StandardMaterial3D
-				fabric.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		for sail in sails:
+			for fabric in _cloth(sail): fabric.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	cut_time += delta
 	var t := clampf(cut_time / CUT_SECONDS, 0, 1)
 	if t >= 1 or not canopy:
-		if canopy:
-			canopy.queue_free()
+		for sail in sails: sail.queue_free()
+		sails.clear()
 		canopy = null
 		cut_time = -1
 		return
 	var fall := t * t
-	canopy.position = outlet + cut_side * (9.0 * t) + Vector3.DOWN * (7.0 * fall)
-	canopy.rotation = Vector3(0, 0, 0)
-	canopy.rotate(cut_side.cross(Vector3.UP).normalized(), -1.3 * t)
-	var radius := 1.0 + .35 * t
-	canopy.scale = Vector3(radius, maxf(.05, 1.0 - .9 * t), radius)
 	var alpha := 1.0 - smoothstep(.45, 1.0, t)
-	for instance in canopy.get_children():
-		var mesh := (instance as MeshInstance3D).mesh
-		for i in mesh.get_surface_count():
-			var fabric := mesh.surface_get_material(i) as StandardMaterial3D
-			fabric.albedo_color.a = alpha
+	for k in sails.size():
+		var sail := sails[k]
+		# In a cluster everyone falls to its own side.
+		var way := cut_side if sails.size()==1 else cut_side.rotated(Vector3.UP,TAU*k/sails.size())
+		sail.position = outlets[k] + way * (9.0 * t) + Vector3.DOWN * (7.0 * fall)
+		var radius := 1.0 + .35 * t
+		sail.basis = Basis(way.cross(Vector3.UP).normalized(),-1.3*t)*Basis(Quaternion(Vector3.UP,spread[k]))*Basis.from_scale(Vector3(radius,maxf(.05,1.0-.9*t),radius)*_size(k))
+		for fabric in _cloth(sail): fabric.albedo_color.a = alpha
+
+
+func _cloth(sail: Node3D) -> Array[StandardMaterial3D]:
+	var out: Array[StandardMaterial3D] = []
+	for instance: MeshInstance3D in sail.get_children():
+		for i in instance.mesh.get_surface_count(): out.append(instance.mesh.surface_get_material(i))
+	return out
 
 
 func _update_heat(body: RocketBody) -> void:
@@ -433,7 +496,8 @@ func _dome(angle: float, t: float) -> Vector3:
 
 
 func _build_canopy() -> void:
-	canopy = _fabric_mesh()
+	for k in mains.size(): sails.append(_fabric_mesh())
+	canopy = sails[0]
 
 func _fabric_mesh() -> Node3D:
 	var root:=Node3D.new()

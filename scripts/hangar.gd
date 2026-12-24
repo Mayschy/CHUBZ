@@ -54,7 +54,7 @@ func _ready() -> void:
 	var side := SetDressing.console(self,Vector2(1465,32))
 	side.add_child(staging)
 	staging.setup(self)
-	var catalog := {"Flight":["capsule","passenger","chute","shield","lamp","rcs"],"Power":["engine","heavy"],
+	var catalog := {"Flight":["capsule","passenger","dock","chute","side_chute","shield","lamp","rcs"],"Power":["engine","heavy"],
 		"Tanks":["tank","wide","adapter"],"Joints":["ring","wide_ring","brace","ejector"],"Fins":["fin","wing"],"Access":["ladder","crew_rail","leg","big_leg"]}
 	var picker := OptionButton.new()
 	picker.add_theme_font_size_override("font_size",24)
@@ -139,7 +139,7 @@ func refresh() -> void:
 		fuel += part.propellant
 		thrust += part.thrust * entry.limit / 100.0
 		if entry.stage==0:
-			liftoff += part.thrust*entry.limit/100.0*(-1 if entry.get("flipped",false) else 1)
+			liftoff += part.thrust*entry.limit/100.0*RocketPart.orientation(entry).y.y
 	var center := moment / mass if mass > 0 else Vector3.ZERO
 	var twr := liftoff / (mass * RocketForces.STANDARD_GRAVITY) if fuel else 0.0
 	info.text = "%s\nMass   %.0f kg    Fuel   %.0f kg\nCoM   %.2f / %.2f / %.2f m\nTotal   %.1f kN    Pad TWR   %.2f" % [

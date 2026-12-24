@@ -370,7 +370,7 @@ func _process(delta: float) -> void:
 		elif not hanging:
 			text = "%s   %s" % [what,"bring it under the crane hook" if carried.get_meta("id") == "capsule" else "hook a capsule first"]
 		else:
-			text = "%s   bring it close to a free socket   R turn / T flip / wheel distance" % what
+			text = "%s   bring it close to a free socket   R turn / T lay over / wheel distance" % what
 	target_label.text = text
 	cross.visible = not console_open and not (social and social.wheel)
 	help_box.visible = not console_open and not (social and social.wheel)
@@ -426,7 +426,7 @@ func build_hud() -> void:
 	help_box = VBoxContainer.new()
 	help_box.position = Vector2(24,1040)
 	root.add_child(help_box)
-	var help := SetDressing.label(help_box,"WASD move   Shift run   Space jump   LMB hold: grab / pull lift   R turn  T flip  Wheel: distance   RMB hold: detach   Q/E: crane or lift   E: terminals   N legs  1-6 kit  B gestures  Esc menu",20)
+	var help := SetDressing.label(help_box,"WASD move   Shift run   Space jump   LMB hold: grab / pull lift   R turn  T lay over (90°)  Wheel: distance   RMB hold: detach   Q/E: crane or lift   E: terminals   N legs  1-7 kit  B gestures  Esc menu",20)
 	help.add_theme_color_override("font_outline_color",Color.BLACK)
 	help.add_theme_constant_override("outline_size",5)
 

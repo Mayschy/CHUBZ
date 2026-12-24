@@ -46,6 +46,7 @@ var mood := "IDLE"
 var action := 0               # gesture id (Kit.MOVES, 12-13 tools, Kit.DANCE)
 var played := 99.0
 var equipped := false         # an item in the right claw
+var aiming := false           # and it is held out in front (extinguisher)
 var seated := false
 var phase := 0.0
 var stride := 0.0             # 0 standing .. 1 walking
@@ -370,6 +371,7 @@ func _arm_pose(i: int, dt: float, w: float, dance: Dictionary, blend: float) -> 
 	pose.origin.y += torso.position.y
 	if i==1 and equipped:
 		pose = _rest(i,-1.32,.05)
+		if aiming: pose.origin += Vector3(-.12,.30,.30)
 		grip = [.95,0.,.1]
 	if action:
 		var move: Dictionary = dance.arms[i] if not dance.is_empty() else Moves.gesture(action,played,side)

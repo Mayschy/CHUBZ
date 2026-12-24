@@ -12,6 +12,7 @@ extends RefCounted
 
 const SHARE := 1./3.
 const HOME := &"home"
+const HALFWAY_ID := &"halfway"   # in orbit, not one of Stations: scripts/flight/orbital.gd
 const DEFAULTS := {"kind": "delivery", "station": &"", "from": &"", "need": {}, "limits": {}, "passenger": &"", "fault": "",
 	"once": false, "design": "hopper_xl"}
 const CRATES := {"L": 1, "S": 1}
@@ -48,6 +49,34 @@ const OFFICE := [
 	{"id": &"office_orbit", "title": "Full circle", "pay": 3000, "rep": 13, "level": 3,
 		"goal": "Fly once around Chubterra above the air",
 		"brief": "Go up, turn right and keep missing the ground until you are back where you started. The Orbiter in Saved Rockets was drawn for exactly this. The office will not have moved."},
+	{"id": &"office_dock", "title": "Knock first", "pay": 4800, "rep": 14, "level": 3,
+		"goal": "Dock at Halfway Station and land alive",
+		"brief": "There is a station up there at 160 km. It has a door, and the door has an officer. Bring something with an N-3 port on its nose: the Courier in Saved Rockets was drawn for it. Get within 150 metres and they will do the rest. Somebody has to say hello before we can send them bills."},
+]
+
+## Halfway Station. Deliveries go through the port, the crew unloads: nobody carries a crate.
+const HALFWAY := [
+	{"id": &"halfway_first", "title": "First handshake", "station": &"halfway", "pay": 5600, "rep": 12, "level": 0, "design": "courier",
+		"goal": "Dock at Halfway with 1 L + 1 S",
+		"brief": "One large, one small. Approach from below, nose first, slower than you would like. I have been looking at this port for two years and would prefer it to stay round."},
+	{"id": &"halfway_laundry", "title": "Down with the laundry", "kind": "return", "from": &"halfway", "station": HOME, "pay": 6100, "rep": 12, "need": {"L": 1, "S": 1}, "level": 1, "design": "courier",
+		"goal": "Collect the laundry at Halfway and bring it to the spaceport",
+		"brief": "Everything that comes up has to go down again, some of it washed. Large crate is laundry. Small crate is a list of complaints. Dock with an empty bay, we load."},
+	{"id": &"halfway_soup", "title": "Something warm", "station": &"halfway", "pay": 6900, "rep": 12, "need": {"soup": 1, "S": 1}, "limits": {"minutes": 26}, "level": 1, "design": "courier",
+		"goal": "Bring the soup to Halfway while it is warm",
+		"brief": "All food here comes out of a tube and tastes of the tube. I would like soup. It has twenty-six minutes, and for the second half of those it is only technically soup."},
+	{"id": &"halfway_line", "title": "Take a line across", "kind": "flight", "once": true, "pay": 5200, "rep": 14, "level": 1,
+		"goal": "Dock with a line of the crew and land alive",
+		"brief": "The winch of the station is older than I am. If one of you floats over with a line and hooks it to an orange ring, we both get to lunch four times sooner. Regulations want to see it done once before they allow it."},
+	{"id": &"halfway_film", "title": "Holiday pictures", "kind": "return", "from": &"halfway", "station": HOME, "pay": 7900, "rep": 14, "need": {"film": 1, "glass": 1}, "level": 2, "design": "courier",
+		"goal": "Collect film and a lens at Halfway and bring them home",
+		"brief": "Lens from Ash Ridge asked for pictures of the sky without the air in front of it. I took forty. In thirty-one of them there is a glove. Do not mention the glove. Leave them at the spaceport and keep them out of the sun, the film is still open."},
+	{"id": &"halfway_glass", "title": "A clear view", "station": &"halfway", "pay": 7600, "rep": 12, "need": {"glass": 1, "L": 1}, "level": 3, "design": "courier",
+		"goal": "Bring a new window to Halfway in one piece",
+		"brief": "The window I sit behind has a scratch. It moves when I move, so by now I salute it. New glass in one crate, new air for the time in between in the other. Fly as if you had to look through it afterwards."},
+	{"id": &"halfway_debris", "title": "Traffic control", "station": &"halfway", "pay": 9000, "rep": 16, "need": {"dynamite": 1, "anvil": 1}, "level": 4, "design": "courier",
+		"goal": "Bring dynamite and an anvil to Halfway",
+		"brief": "A dead satellite passes the port every four days, closer each time. The anvil is to hold it still. The dynamite is the actual plan. I would take it kindly if the plan arrived calm."},
 ]
 
 const KETTLE := [
@@ -158,7 +187,7 @@ const VOLCANO := [
 		"brief": "Two pots, straight from the source. Under 4.5 g, or it leaves the pot. Under 5 m/s at the pad, for the same reason. Seven seconds in the hands. If you travel alone, bring thick gloves and no plans for the evening."},
 ]
 
-const BOOK := {&"office": OFFICE, &"kettle": KETTLE, &"dune": DUNE, &"ridge": RIDGE, &"polar": POLAR, &"volcano": VOLCANO}
+const BOOK := {&"office": OFFICE, &"kettle": KETTLE, &"dune": DUNE, &"ridge": RIDGE, &"polar": POLAR, &"volcano": VOLCANO, &"halfway": HALFWAY}
 
 static var _all := {}           # client -> [complete rows]
 static var _ids := {}           # id -> row
@@ -172,7 +201,7 @@ static func _fill() -> void:
 			row.merge(source,true)
 			row.client_id = client
 			row.client = "%s, %s" % [Career.CLIENTS[client].name,Career.CLIENTS[client].place]
-			if client==&"office":
+			if client==&"office" or row.kind=="flight":
 				row.kind = "flight"
 				row.design = ""
 			elif row.kind!="passenger" and row.need.is_empty(): row.need = CRATES
@@ -206,6 +235,7 @@ static func today(row: Dictionary) -> Dictionary:
 
 static func place(station: StringName) -> String:
 	if station==HOME: return "the spaceport"
+	if station==HALFWAY_ID: return "Halfway"
 	if station==&"kryos": return "the flag on Kryos"
 	var s := Stations.by_id(station)
 	return String(s.title).trim_suffix(" Station") if not s.is_empty() else ""

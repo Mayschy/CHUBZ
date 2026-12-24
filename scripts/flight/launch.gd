@@ -86,6 +86,8 @@ var warp: Node = null
 var ignite_wait := preload("res://scripts/flight/ignition.gd").new()
 var watch := preload("res://scripts/flight/crew_watch.gd").new()
 var chairs := preload("res://scripts/flight/crew_chairs.gd").new()
+## Halfway Station: its orbit, the pull and docking (v0.0.41).
+var orbital := preload("res://scripts/flight/orbital.gd").new()
 ## Career breakdowns and repairs (scripts/flight/faults.gd).
 var faults: Node = null
 var angles: Vector2 = Vector2(.51,.21)
@@ -133,6 +135,10 @@ func _ready() -> void:
 	polar = express == &"polar"
 	if not guided_design and (express != &"" or Workshop.matches_file("res://data/hopper.json",true) or Workshop.matches_file("res://data/hopper_xl.json",true)):
 		pilot = preload("res://scripts/flight/hop_pilot.gd").new()
+		guided_design = true
+		hopper = true
+	if not guided_design and Workshop.matches_file("res://data/courier.json",true):
+		pilot = preload("res://scripts/flight/dock_pilot.gd").new()
 		guided_design = true
 		hopper = true
 	if Workshop.matches_file("res://data/kryos_express.json",true):
@@ -186,7 +192,7 @@ func _ready() -> void:
 		net = preload("res://scripts/net/flight_net.gd").new()
 		net.flight = self
 		add_child(net)
-	for part in [ignite_wait,watch]:
+	for part in [ignite_wait,watch,orbital]:
 		part.flight = self
 		add_child(part)
 	warp = preload("res://scripts/flight/warp.gd").new()   # v22 warp, after net (outside check)
@@ -433,6 +439,7 @@ func _sample_mission() -> void:
 
 
 func _axis(positive: Key, negative: Key) -> float:
+	if people and people.talking(): return 0.0
 	return float(Input.is_physical_key_pressed(positive)) - float(Input.is_physical_key_pressed(negative))
 
 
@@ -452,7 +459,7 @@ func remaining() -> String:
 
 
 func eva_busy() -> bool:
-	return boarding.eva.active or (net!=null and not net.eva_crew.is_empty())
+	return boarding.eva.active or chairs.pilot_out() or (net!=null and not net.eva_crew.is_empty())
 
 
 func _manual_stage() -> void:

@@ -6,7 +6,7 @@ signal lighting(enabled: bool)
 ## Shop cards and atlas slots share this order. Append new parts and rerun tools/build_order_sheet.gd.
 const SHOP_ORDER := ["capsule","chute","shield","lamp","adapter",
 	"tank","wide","engine","heavy","ring","wide_ring","brace","ejector","fin","wing","ladder","leg","big_leg","rcs","passenger","cargo","booster","fairing",
-	"collar","lounge","taper","titan","quad","titan_ring","aurora","horizon","shoulder","battery","solar","drogue","sunbook","titan_shield","crew_rail"]
+	"collar","lounge","taper","titan","quad","titan_ring","aurora","horizon","shoulder","battery","solar","drogue","sunbook","titan_shield","crew_rail","dock","side_chute"]
 const CATALOG = {
 	"battery":preload("res://data/parts/battery.tres"),
 	"sunbook":preload("res://data/parts/sunbook.tres"),
@@ -26,6 +26,8 @@ const CATALOG = {
 	"fairing":preload("res://data/parts/fairing.tres"),
 	"ladder":preload("res://data/parts/ladder.tres"),
 	"crew_rail":preload("res://data/parts/crew_rail.tres"),
+	"dock":preload("res://data/parts/dock.tres"),
+	"side_chute":preload("res://data/parts/side_chute.tres"),
 	"leg":preload("res://data/parts/leg.tres"),
 	"big_leg":preload("res://data/parts/big_leg.tres"),
 	"rcs":preload("res://data/parts/rcs.tres"),
@@ -203,9 +205,39 @@ func valid() -> bool:
 
 
 func overlap(a: Dictionary,b: Dictionary) -> bool:
+	if RocketPart.lying(a) or RocketPart.lying(b): return _overlap_lying(a,b)
 	var d: Vector3 = a.pos-b.pos
 	var play := RocketPart.RAIL_PLAY if (a.id=="crew_rail")!=(b.id=="crew_rail") else .001
 	return absf(d.y)<(part(a).height+part(b).height)/2-.001 and Vector2(d.x,d.z).length()<part(a).radius+part(b).radius-play
+
+
+## The same for a part on its side: at every height it is a rectangle, an upright one a disc.
+func _overlap_lying(a: Dictionary,b: Dictionary) -> bool:
+	if not RocketPart.lying(a): return _overlap_lying(b,a)
+	var one := part(a)
+	var other := part(b)
+	var d: Vector3 = b.pos-a.pos
+	var low := maxf(-one.radius,d.y-other.half(b))
+	var high := minf(one.radius,d.y+other.half(b))
+	if high-low<.001: return false
+	var along := RocketPart.orientation(a).y
+	var across := along.cross(Vector3.UP)
+	if not RocketPart.lying(b):
+		var h := clampf(0.,low,high)
+		var w := sqrt(maxf(0.,one.radius*one.radius-h*h))
+		return Vector2(maxf(0.,absf(d.dot(along))-one.height*.5),maxf(0.,absf(d.dot(across))-w)).length()<other.radius-.001
+	var along_b := RocketPart.orientation(b).y
+	var across_b := along_b.cross(Vector3.UP)
+	for k in 9:
+		var h := lerpf(low,high,k/8.)
+		var w := sqrt(maxf(0.,one.radius*one.radius-h*h))
+		var v := sqrt(maxf(0.,other.radius*other.radius-(h-d.y)*(h-d.y)))
+		var apart := false
+		for axis: Vector3 in [along,across,along_b,across_b]:
+			var reach := one.height*.5*absf(axis.dot(along))+w*absf(axis.dot(across))+other.height*.5*absf(axis.dot(along_b))+v*absf(axis.dot(across_b))
+			apart = apart or absf(d.dot(axis))>=reach-.001
+		if not apart: return true
+	return false
 
 
 func flight_stack(for_launch := false) -> RocketStack:
@@ -229,6 +261,10 @@ func encode() -> String:
 	for entry in layout:
 		if entry.get("flipped",false): flips.append(entry.uid)
 	if flips: result.flipped = flips
+	var sides := []
+	for entry in layout:
+		if RocketPart.lying(entry): sides.append([entry.uid,RocketPart.tilt(entry),int(entry.get("roll",0))])
+	if sides: result.lying = sides
 	if layout.any(func(row): return row.get("bottom_first",false)):
 		result.bottom_first = true
 	var cargo := Cargo.encode_rows(layout)
@@ -236,19 +272,22 @@ func encode() -> String:
 	return JSON.stringify(result,"",true,true)
 
 
-## Crew rails weigh nothing and make no drag, so a design with them is still that design.
+## Crew rails weigh little and make no drag, so a design with them is still that design.
 ## v0.0.20: the current layout is the design stored in `path` (same parts,
 ## positions, stages and stops; loaded cargo does not matter). `refit` also accepts
 ## R-4 blocks bolted on: the autopilots fly such a rocket just the same.
 func matches_file(path: String, refit := false) -> bool:
 	var rows := layout.filter(func(row): return row.id!="crew_rail" and not (refit and row.id=="rcs"))
 	var data = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
-	if not data is Dictionary or not data.get("parts") is Array or data.parts.size() != rows.size():
+	if not data is Dictionary or not data.get("parts") is Array:
+		return false
+	data.parts = data.parts.filter(func(source): return source[0]!="crew_rail")
+	if data.parts.size() != rows.size():
 		return false
 	for i in rows.size():
 		var row: Dictionary = rows[i]
 		var source: Array = data.parts[i]
-		if row.id != source[0] or row.pos.distance_to(Vector3(source[1],source[2],source[3])) > .02 \
+		if RocketPart.lying(row) or row.id != source[0] or row.pos.distance_to(Vector3(source[1],source[2],source[3])) > .02 \
 				or row.limit != source[6] or (row.id!="chute" and row.stage!=source[7]) or row.stop != source[8]:
 			return false
 	return true
@@ -315,6 +354,15 @@ func decode(raw: String) -> bool:
 			if not integer(uid,1,2147483647) or not ids.has(uid): return false
 		for entry in parsed:
 			if float(entry.uid) in data.flipped: entry.flipped = true
+	if not legacy and data.has("lying"):
+		if not data.lying is Array: return false
+		for side in data.lying:
+			if not side is Array or side.size()!=3 or not ids.has(side[0]) or not integer(side[1],1,3) or side[1]==2 or not integer(side[2],0,3): return false
+			for entry in parsed:
+				if float(entry.uid)!=side[0]: continue
+				if not RocketPart.can_lie(entry.id) or entry.get("flipped",false): return false
+				entry.tilt = int(side[1])
+				if side[2]>0: entry.roll = int(side[2])
 	if not legacy and data.get("bottom_first")==true:
 		for row in parsed: row.bottom_first = true
 	if not legacy and data.has("cargo") and not Cargo.decode_rows(data.cargo,parsed):

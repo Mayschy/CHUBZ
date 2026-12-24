@@ -45,6 +45,7 @@ func shatter(body: RocketBody) -> void:
 		shape.height = part.height
 		var collision := CollisionShape3D.new()
 		collision.shape = shape
+		collision.basis = model.basis
 		piece.add_child(collision)
 		var arm := body.basis * (stack.positions[i]-body.center_of_mass)
 		piece.transform = body.transform.translated_local(stack.positions[i])

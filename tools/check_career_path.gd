@@ -16,6 +16,7 @@ const FLIGHTS := {
 	&"office_space": SPACE,
 	&"office_wave": {"heavy":1,"wide":2,"adapter":1,"passenger":1,"capsule":1,"chute":1},
 	&"office_orbit": "orbiter",
+	&"office_dock": "courier", &"halfway_line": "courier",
 }
 const KINDS := ["flight","delivery","return","parcel","passenger"]
 var failures := 0
@@ -61,8 +62,8 @@ func book_checks():
 			sound = sound and not seen.has(c.id) and Contracts.by_id(c.id).id==c.id and c.kind in KINDS and c.level>=last and c.level<=4
 			sound = sound and c.pay>=400 and c.pay<=15000 and c.rep>=7 and c.rep<=23 and c.brief.length()>60 and c.brief.length()<330 and c.goal.length()<80
 			if c.kind!="flight":
-				sound = sound and (c.station in [&"home",&"kryos"] or not Stations.by_id(c.station).is_empty())
-				sound = sound and (c.from==&"home" or not Stations.by_id(c.from).is_empty()) and c.from!=c.station
+				sound = sound and (c.station in [&"home",&"kryos",&"halfway"] or not Stations.by_id(c.station).is_empty())
+				sound = sound and (c.from in [&"home",&"halfway"] or not Stations.by_id(c.from).is_empty()) and c.from!=c.station
 				var far: float = load("res://scripts/ui/route_picture.gd").distance(c)
 				if c.station!=&"kryos" and far>475000: check(false,"%s: %d km is out of reach" % [c.id,far/1000])
 			if c.kind=="passenger": sound = sound and c.passenger==client and c.from==client and "lounge" in CareerJobs.parts_of(c.design)

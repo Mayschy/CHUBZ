@@ -153,7 +153,8 @@ func _group(client: StringName) -> void:
 	role.position = Vector2(18,36)
 	if not on:
 		# The first job says what is missing.
-		var why := Desk.text(head,Contracts.lock(offers(client)[0]),17,DIM)
+		var list_of := offers(client)
+		var why := Desk.text(head,Contracts.lock(list_of[0]) if list_of else "No work yet",17,DIM)
 		why.position = Vector2(LEFT-16-318,20)
 		why.size.x = 300
 		why.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -248,6 +249,7 @@ static func next_level(client: StringName) -> String:
 	for n in range(Career.level(client)+1,opens.size()):
 		if opens[n].is_empty(): continue
 		return "Level %d with %s opens  %s" % [n,who,",  ".join(opens[n].map(func(id): return Workshop.CATALOG[id].title))]
+	if opens.all(func(row): return row.is_empty()): return "Parts from %s: later. For now it is only the money." % who
 	return "%s has nothing left to open for you. The money is still good." % who
 
 

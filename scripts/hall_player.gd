@@ -100,7 +100,7 @@ func equip(id: int) -> void:
 		prop=Kit.prop(id)
 		gloves[1].add_child(prop)
 		prop.position=Vector3(0,-.135,-.03)
-		prop.scale=Vector3.ONE*(.61 if id==1 else .76)
+		prop.scale=Vector3.ONE*(.61 if id==1 else .66 if id==6 else .76)
 
 func perform(id: int, from := 0.0) -> void:
 	action=id
@@ -136,6 +136,7 @@ func _process(dt: float) -> void:
 	suit.action = action
 	suit.played = played
 	suit.equipped = equipped!=0 and is_instance_valid(prop) and prop.visible
+	suit.aiming = equipped==6
 	suit.gaze = Vector2(0,look_x*.5)
 	var into := (transform*suit.transform).affine_inverse()
 	for i in 2:

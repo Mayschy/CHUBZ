@@ -58,7 +58,7 @@ func run() -> void:
 	var c: Dictionary = s.list[0]
 	check(absf(c.radius-f.rocket.stack.parts[c.index].radius)>.1,"Hull radius %.2f" % c.radius)
 	check(not f.boarding.hatches().filter(func(h): return h.kind=="chair").is_empty(),"It is a seat")
-	check(f.boarding.boardable().filter(func(h): return h.kind=="chair").is_empty(),"nobody boards it in Solo")
+	check(f.boarding.boardable().any(func(h): return h.kind=="chair"),"also for whoever flies alone")
 	# Sit down anyway, as the net would.
 	f.boarding.enter_seat(c.uid,"chair")
 	await process_frame
@@ -105,12 +105,188 @@ func run() -> void:
 	f.airborne = true
 	f.rocket.freeze = false
 	var stay = f.rocket
-	for k in 3:
-		f.staging.ignite()
-		for i in 20: await physics_frame
-		if f.detached.any(func(d): return is_instance_valid(d) and d==f.boarding.seat_body()): break
+	for row in f.rocket.stack.entries:         # alone nobody stages from a chair, so cut it directly
+		if row.id=="wide_ring" or row.id=="ring":
+			f.staging.separate([row.uid])
+			break
+	for i in 20: await physics_frame
 	check(f.boarding.seat_body()!=f.rocket and f.chairs._find(c) and c.body==f.boarding.seat_body(),"The dropped stage takes the chair along")
 	for i in 5: await process_frame
 	check(c.chair.visible and c.chair.global_position.distance_to(c.body.global_position)<30. and f.chairs.active,"and he sits in it, looking on")
+	await alone()
 	print("Failures: ",bad)
 	quit(bad)
+
+
+func tap(code: Key) -> void:
+	for down in [true,false]:
+		var e := InputEventKey.new()
+		e.physical_keycode = code
+		e.keycode = code
+		e.pressed = down
+		root.push_input(e)
+	for i in 3: await physics_frame
+
+
+## Flying alone: on the pad, collision, out of the cockpit and back, the cable.
+func alone() -> void:
+	var f = await fly(1./3.,3.2,3)
+	var s = f.chairs
+	var b = f.boarding
+	var c: Dictionary = s.list[0]
+	var bare: Dictionary = {}
+	for row in f.rocket.stack.entries:
+		if row.id=="crew_rail": bare[int(row.uid)] = f.rocket.stack.load_of(f.rocket.stack.entries.find(row))
+	check(bare[c.uid]==57. and bare.values().count(0.)==2,"The chair weighs on its first section only")
+	check(root.get_node("Workshop").matches_file("res://data/hopper.json"),"With rails it is still the Hopper")
+	check(f.hopper,"and the autopilot takes it")
+	b.disembark()
+	for i in 10: await physics_frame
+	var p = b.player
+	p.position = s.step_off(c)
+	for i in 30: await physics_frame
+	check(p.is_on_floor() and p.global_position.y<1.2,"On the ground beside the chair, %.2f m" % p.global_position.y)
+	check(c.wall.collision_layer==32 and f.rocket.collision_mask&32==0 and p.collision_mask&32,"The arm is there for him, not for the rocket")
+	# He walks into the seat.
+	var seat: Transform3D = c.wall.seat.global_transform
+	var foot: float = p.global_position.y
+	c.y = 0.
+	for i in 3: await physics_frame
+	s._stand(c,f.rocket.stack.positions[c.index].y+c.y)
+	seat = c.wall.seat.global_transform
+	var level: float = seat.origin.y-.45
+	var query := PhysicsShapeQueryParameters3D.new()
+	var body := CapsuleShape3D.new()
+	body.radius = .21
+	body.height = .87
+	query.shape = body
+	query.collision_mask = 32
+	query.transform = Transform3D(Basis(),seat.origin)
+	check(not f.get_world_3d().direct_space_state.intersect_shape(query).is_empty(),"The seat is solid")
+	# The arm swings into him: he is pushed along, slowly, on the ground.
+	c.section = c.sections[0]
+	c.index = -1
+	s._find(c)
+	c.y = -.95+s.END
+	for i in 3: await physics_frame
+	seat = c.wall.seat.global_transform
+	var under: float = seat.origin.y-c.wall.TALL*.5
+	# A floor at the height of the seat, as on a slope or a station deck.
+	var deck := StaticBody3D.new()
+	deck.collision_layer = 16
+	var plate := CollisionShape3D.new()
+	plate.shape = BoxShape3D.new()
+	plate.shape.size = Vector3(30,.2,30)
+	deck.add_child(plate)
+	f.add_child(deck)
+	deck.global_position = Vector3(0,under-.15,0)
+	foot = under-.05
+	var fast := 0.
+	var high := 0.
+	var from: Vector3 = p.global_position
+	if true:
+		var side := Basis(Vector3.UP,.75)
+		var axis: Vector3 = f.rocket.global_position
+		p.global_position = Vector3(axis.x,foot,axis.z)+side*Vector3(seat.origin.x-axis.x,0,seat.origin.z-axis.z)
+		from = p.global_position
+		for i in 5: await physics_frame
+		for i in 90:
+			var was: Vector3 = p.global_position
+			c.angle = minf(1.3,c.angle+s.SWING/60.)
+			await physics_frame
+			fast = maxf(fast,(p.global_position-was).length()*60.)
+			high = maxf(high,absf(p.global_position.y-foot))
+		check(p.global_position.distance_to(from)>.4 and fast<4. and high<.35,"The arm shoves him aside: %.2f m, at most %.1f m/s, %.2f m up" % [p.global_position.distance_to(from),fast,high])
+	print("push ",p.global_position.distance_to(from)," ",fast," ",high)
+	c.angle = 0.
+	for i in 3: await physics_frame
+	# Under the seat nothing comes down.
+	seat = c.wall.seat.global_transform
+	c.y = .5
+	for i in 3: await physics_frame
+	p.global_position = Vector3(c.wall.seat.global_position.x,foot,c.wall.seat.global_position.z)
+	p.velocity = Vector3.ZERO
+	var before: float = c.y
+	s.test_drive = Vector2(0,-1)
+	for i in 120: s.drive(c,Vector2(0,-1),1./60)
+	check(c.y>before-1. and s.stopped!="" and p.global_position.y>foot-.05,"The seat stops above his head: %s, %.2f of %.2f m" % [s.stopped,c.y,before])
+	s.test_drive = null
+	deck.free()
+	# F at the rail, E into the cockpit.
+	c.y = -.95+s.END
+	p.position = s.step_off(c)
+	for i in 5: await physics_frame
+	check(b.near_seat().get("kind","")=="chair","In reach of the jump seat")
+	b.board()
+	for i in 3: await physics_frame
+	check(b.seat=="chair" and s.active and s.pilot_out(),"F: the lone pilot sits in it")
+	f.launch_or_stage()
+	check(not f.ignite_wait.running(),"Nobody starts the engines from there")
+	await tap(KEY_E)
+	check(b.seat=="pilot" and not s.pilot_out(),"E: into the cockpit")
+	# In flight.
+	f.launched = true
+	f.airborne = true
+	f.faults.wait = 1e12
+	f.world.origin = Vector3i(0,90000,0)
+	f.rocket.freeze = false
+	f.rocket.linear_velocity = Vector3.UP*600.
+	f.throttle_command = .5
+	for i in 5: await physics_frame
+	check(s.pilot_way()<0,"Engines on: he stays inside")
+	f.throttle_command = 0.
+	for i in 40: await physics_frame
+	f.pilot.mode = "Coast"
+	check(s.pilot_way()==c.uid,"Engines off: the way is open")
+	await tap(KEY_E)
+	check(b.seat=="chair" and s.pilot_out() and f.eva_busy(),"A tap on E: out in the chair")
+	f.throttle_command = 1.
+	f.guide()
+	var stage: int = f.stage
+	f.launch_or_stage()
+	for i in 3: await physics_frame
+	check(f.rocket.throttle==0. and f.pilot.mode=="" and f.stage==stage,"Engines, staging, autopilot are locked")
+	await tap(KEY_E)
+	check(b.seat=="pilot" and f.pilot.mode!="","E: back, the autopilot goes on (%s)" % f.pilot.mode)
+	f.pilot.mode = ""
+	await tap(KEY_E)
+	s.test_heat = 150.
+	for i in 5: await physics_frame
+	check(b.seat=="pilot","Heat brings him in")
+	s.test_heat = -1.
+	c.closed = false
+	c.hood = 0.
+	for i in 3: await physics_frame
+	# The cable.
+	await tap(KEY_E)
+	f.rocket.angular_velocity = Vector3.ZERO
+	for i in 3: await physics_frame
+	check(b.exit_state()[0]=="ok","F lets go of the chair: %s" % [b.exit_state()])
+	b.disembark()
+	for i in 5: await physics_frame
+	check(b.eva.active and b.eva.home_kind=="chair" and s.sitter(c)==0 and s.pilot_out() or b.eva.active and f.eva_busy(),"On the cable, the seat is empty")
+	b.eva.grip(b.player)
+	b.eva.key(b,KEY_E)
+	b.player.position += Vector3(0,0,2.)
+	for i in 5: await physics_frame
+	check(b.eva.cable.length>1. and not b.eva.near(b.player),"Floating off: %.1f m of cable" % b.eva.cable.length)
+	b.player.position = b.eva.REST
+	b.eva.key(b,KEY_F)
+	for i in 3: await physics_frame
+	check(b.seat=="chair" and s.active,"F: in the chair again")
+	# Out of the hatch, in by the chair.
+	await tap(KEY_E)
+	b.disembark()
+	for i in 5: await physics_frame
+	if b.eva.active:
+		b.eva.key(b,KEY_E)
+		b.player.global_position = s.belt(c)+b.eva.outward(b.eva.hatch(b,c.uid))*.7-b.player.global_basis*b.eva.BELT*2.
+		check(b.eva_door().get("kind","")=="chair","Near the chair F takes it")
+		b.eva.key(b,KEY_F)
+		for i in 3: await physics_frame
+		check(b.seat=="chair","From the cable into the chair")
+	else: check(false,"EVA from the cockpit")
+	f.world.origin = Vector3i(0,1000,0)
+	f.rocket.linear_velocity = Vector3.DOWN*50.
+	for i in 4: await physics_frame
+	check(b.seat=="pilot","Low and falling: back in the cockpit by itself")

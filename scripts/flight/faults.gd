@@ -8,33 +8,52 @@ extends Node3D
 ## - leak:   a tank loses fuel, slower and slower.
 ## - fire:   an engine burns outside: weaker, and after a minute it is out (engine).
 ## - leg:    the legs stay as they are.
+## - door:   a cargo bay stands open and flaps; its goods are shaken twice as hard.
+## - valve:  an engine can not be throttled down any more.
+## - chute_jam: the parachute stays in its box.
+## - wiring: cables burn: first the lights are out, after a minute the instruments.
 ##
 ## Things break because of what the crew does: a hard pull tears a tank, a hot hull sets an
-## engine on fire, wings opened in the wind lose their mount, a hard landing jams the legs.
-## Besides that there is bad luck, CHANCE a minute. Alone it is half of both.
+## engine on fire, wings opened in the wind lose their mount, a hard landing jams the legs, a
+## leak nobody closes finds the engine beside it. Besides that there is bad luck. It is dealt out
+## at lift-off by phases of the flight (climb, coast, descent) and never by minutes on the clock,
+## so time warp skips none of it: 2-3 a flight with friends, 1-2 alone.
 ##
-## Repair: hold E beside the broken part (from the jump seat, on foot, on the EVA cable, or
-## floating in the cabin), or from any seat with K, three times slower. Dynamite that lost its
-## nerve is calmed the same way. The host rolls and judges; guests mirror `list` and send
+## Repair: the right tool in the hand and the left mouse button held beside the broken part (from
+## the jump seat, on foot, on the EVA cable, or floating in the cabin): the extinguisher for what
+## burns, the wrench for the rest, bare hands for dynamite that lost its nerve. Or from any seat
+## with K, three times slower. The host rolls and judges; guests mirror `list` and send
 ## "I am holding".
 
 const Props = preload("res://scripts/props.gd")
 const Kit = preload("res://scripts/fx/fx_kit.gd")
 const EVA = preload("res://scripts/flight/eva.gd")
 const NAMES := {"engine": "ENGINE OFFLINE", "lights": "CABIN LIGHTS OUT", "solar": "SOLAR MOUNT BROKEN",
-	"leak": "TANK LEAK", "fire": "ENGINE FIRE", "leg": "LEGS JAMMED", "dynamite": "NERVOUS DYNAMITE"}
+	"leak": "TANK LEAK", "fire": "ENGINE FIRE", "leg": "LEGS JAMMED", "dynamite": "NERVOUS DYNAMITE",
+	"door": "CARGO DOOR OPEN", "valve": "ENGINE VALVE STUCK", "chute_jam": "PARACHUTE JAMMED", "wiring": "CABLE FIRE"}
+const BURNS := ["fire","wiring"]          # the extinguisher's business
+const WRENCH := 1                         # items of the kit
+const BOTTLE := 6
+const BY_HAND := -1                       # in place of a key: the item in the hand, left button
 const FUSE := Vector3(-1.05, -.02, .84)   # fuse box in the Horizon, module metres
 const FUSE_REACH := .85
 const REACH := 1.7                        # from the hull of the broken part
-const HAND := 3.5                         # seconds of holding: with the wrench, or outside on the cable
-const BARE := 7.0                         # on foot without the wrench
+const HAND := 5.0                         # seconds of holding, with the right tool beside it
 const REMOTE := HAND*3.0                    # K from any seat: three times slower
-const FIRST := Vector2(45, 80)            # real seconds from launch to the first roll
-const GAP := Vector2(80, 150)             # and of peace after something broke
-const CHANCE := .05                       # of plain bad luck, per real minute
-const ALONE := .5
+const EARLY := 45.0                       # s after lift-off in which nothing breaks
+const CLIMB := Vector2(50, 105)           # s after lift-off: when the climb has its turn
+const COAST := Vector2(.12, .6)           # share of the way through space
+const ROUND := 420.0                      # s of it that count on an orbit without an end
+const FALL := Vector2(.6, .92)            # of the height of the air, on the way down
+const PEACE := 40.0                       # s after something broke or was repaired
+const ALONE := .5                         # of the chance that a mistake breaks something
 const LEAK := .004                        # of what is left in the tank, per second
+const SPARE := 60.0                       # kg the leak takes at most while an autopilot counts on the rest
 const BURN := 60.0                        # s until a fire eats the engine
+const SPREAD := 60.0                      # s until a leak beside an engine catches fire
+const SHORT := 60.0                       # s until a cable fire reaches the instruments
+const STUCK := .35                        # least throttle of a stuck valve
+const SHUT := Vector2(20, 3)              # s after the cut-off until the safety valve closes: by hand, autopilot
 const PULL := 7.0                         # g, without the jolts, for HOLD_G seconds
 const HOLD_G := .6
 const HOT := .9                           # of what the hull stands, flown by hand: the autopilot cuts it finer and knows why
@@ -57,7 +76,12 @@ var clock := 0.0
 var sent := 0.0
 var asked := 0.0
 var random := RandomNumberGenerator.new()
-var luck := CHANCE            # tests
+var sure := false             # tests: every mistake and every turn breaks something
+var plan: Array = []          # turns of bad luck still to come on this hop: {phase, at}
+var hop := 0.0                # s since lift-off
+var coasted := 0.0
+var peace := 0.0
+var place := Vector3.INF      # where the last thing broke, in the rocket
 var mended := 0               # host: repairs since the last lift-off
 var drilled := false          # the training contract had its fault on this hop
 var strain := {}              # cause -> how long it lasts already; INF once it broke something
@@ -74,7 +98,6 @@ var signs := {}               # "kind uid" -> Node3D with label and sparks
 func _ready() -> void:
 	name = "Faults"
 	random.randomize()
-	wait = random.randf_range(FIRST.x, FIRST.y)
 	_build_ui()
 
 
@@ -89,7 +112,12 @@ func engine_out() -> bool:
 
 
 func lights_out(module_uid: int) -> bool:
-	return list.any(func(f): return f.kind=="lights" and f.uid==(module_uid & ~RocketStack.OPPOSITE))
+	return list.any(func(f): return f.kind=="wiring" or f.kind=="lights" and f.uid==(module_uid & ~RocketStack.OPPOSITE))
+
+
+## The pilot's instruments are dark.
+func blind() -> bool:
+	return list.any(func(f): return f.kind=="wiring" and f.get("age",0.)>SHORT)
 
 
 func _index(uid: int) -> int:
@@ -115,26 +143,44 @@ func calm() -> bool:
 
 # ---------------------------------------------------------------- host: rolling
 
-func _candidates() -> Array:
+## What may break now, [kind, uid].
+func _candidates(phase := "coast") -> Array:
 	var b: RocketBody = flight.rocket
 	var found := []
 	var stable := calm()
+	var burning := b.throttle>0. or b.delivered_thrust>0.
+	var spare: bool = b.recovery.chute_state in ["Packed","Armed"]
 	for i in b.stack.entries.size():
 		var row: Dictionary = b.stack.entries[i]
 		var part: RocketPart = b.stack.parts[i]
-		if stable and part.thrust>0 and not part.solid and row.get("active",false) and b.liquid_fuel()>0 and not engine_out():
-			found.append(["engine",int(row.uid)])
-		if row.id=="horizon" and _manned(int(row.uid)) and (b.on_ground or b.altitude()>20000):
-			found.append(["lights",int(row.uid)])
+		var uid := int(row.uid)
+		var motor: bool = part.thrust>0 and not part.solid and row.get("active",false) and b.liquid_fuel()>0
+		if stable and motor and not engine_out(): found.append(["engine",uid])
+		if row.id=="horizon" and _manned(uid) and (b.on_ground or b.altitude()>20000): found.append(["lights",uid])
 		if b.on_ground: continue
-		if _tank(i): found.append(["leak",int(row.uid)])
+		if _tank(i): found.append(["leak",uid])
 		# Only while it coasts: there is a minute to put it out before it is needed.
-		if part.thrust>0 and not part.solid and row.get("active",false) and b.throttle<=0. and b.delivered_thrust<=0. and b.altitude()>20000. and b.liquid_fuel()>0: found.append(["fire",int(row.uid)])
+		if motor and not burning and phase!="descent" and b.altitude()>20000.: found.append(["fire",uid])
+		if motor and burning and phase=="climb" and b.throttle>.3 and _throttled(): found.append(["valve",uid])
+		if row.id=="cargo": found.append(["door",uid])
+		if String(row.id) in ["chute","side_chute"] and spare and (phase!="climb" or not burning): found.append(["chute_jam",uid])
+		if String(row.id) in ["capsule","passenger","lounge","horizon","battery"]: found.append(["wiring",uid])
 	var wings: Array = b.bus.panels
 	if b.bus.extension>=1 and (wings.size()>1 or stable) and not list.any(func(f): return f.kind=="solar"):
-		var row: Dictionary = wings[random.randi()%wings.size()]
-		found.append(["solar",int(row.uid)])
-	return found.filter(func(c): return not list.any(func(f): return f.kind==c[0] and f.uid==c[1]))
+		found.append(["solar",int(wings[random.randi()%wings.size()].uid)])
+	return found.filter(func(c): return not list.any(func(f): return f.kind==c[0] and (f.uid==c[1] or c[0] in ["wiring","chute_jam"])))
+
+
+## Somebody or something may still need less thrust than now, and it is no landing.
+func _throttled() -> bool:
+	return not braking() and (flight.pilot.mode=="" or flight.rocket.altitude()<flight.world.top*.4)
+
+
+## The engines are about to set the rocket down, or the ground is close.
+func braking() -> bool:
+	var b: RocketBody = flight.rocket
+	if ["Brake","descent","Descend","approach","Retro","Capture","Insert","Rendezvous","Deorbit","Clear"].any(func(word): return word in flight.pilot.mode): return true
+	return b.linear_velocity.dot(b.up())<0. and (b.throttle>0. or b.altitude()<flight.world.top*.4)
 
 
 func _manned(uid: int) -> bool:
@@ -144,25 +190,89 @@ func _manned(uid: int) -> bool:
 		return seat>=0 and (seat & ~RocketStack.OPPOSITE)==uid)
 
 
-func _roll(real: float) -> void:
-	if not flight.launched or flight.rocket.broken or not Session.career: return
-	wait -= real
-	if wait>0: return
-	if random.randf()>1.-pow(1.-luck*_alone(),real/60.): return
-	if made>=MOST or list.size()>=2: return
-	var options := _candidates()
-	var fresh := options.filter(func(c): return c[0]!=last)
-	if fresh: options = fresh
-	if options.is_empty(): return
-	var pick: Array = options[random.randi()%options.size()]
-	# The engine waits for quiet moments, so take one when it comes.
-	for c in options:
-		if c[0]=="engine" and random.randf()<.6: pick = c
-	strike(pick[0],pick[1])
+func _crowd() -> bool:
+	return Session.online() and Session.players.size()>1
+
+
+## Bad luck of one hop, dealt at lift-off.
+func _deal() -> void:
+	plan.clear()
+	hop = 0.
+	coasted = 0.
+	peace = 0.
+	var turns := []
+	if _crowd(): turns = [["climb",1.],["coast",1.],["descent",.45]]
+	else:
+		turns = [["climb",1.],["coast",.45]] if random.randf()<.5 else [["coast",1.],["climb",.45]]
+		turns.append(["descent",.1])
+	for t in turns:
+		if not sure and random.randf()>t[1]: continue
+		var span: Vector2 = {"climb": CLIMB,"coast": COAST,"descent": FALL}[t[0]]
+		plan.append({"phase":t[0],"at":random.randf_range(span.x,span.y)})
+
+
+## climb, coast, descent, or "" when nothing may break.
+func phase() -> String:
+	var b: RocketBody = flight.rocket
+	if b.on_ground or hop<EARLY or braking(): return ""
+	var up := b.linear_velocity.dot(b.up())
+	if b.throttle<=0. and b.delivered_thrust<=0. and (b.altitude()>flight.world.top or up>-30. and b.altitude()>flight.world.top*.4): return "coast"
+	return "climb" if up>0. else "descent"
+
+
+## `dt` of the flight, also in time warp.
+func _roll(dt: float) -> void:
+	if not flight.launched or flight.rocket.broken or not Session.career or not flight.airborne: return
+	hop += dt
+	peace -= dt
+	var now := phase()
+	if now=="coast":
+		if coasted==0.:
+			# The turn in space comes after a share of this very coast.
+			var b: RocketBody = flight.rocket
+			var left: float = EVA.reentry_time(flight.boarding)
+			if left<=0.: left = 2.*b.linear_velocity.dot(b.up())/b.world.gravity(b.position).length()
+			for turn in plan:
+				if turn.phase=="coast": turn.at *= minf(left,ROUND) if left<INF else ROUND
+		coasted += dt
+	if now=="" or wait>0. or peace>0. or made>=MOST or not list.is_empty(): return
+	for turn in plan:
+		var due := false
+		match turn.phase:
+			"climb": due = hop>=turn.at and now!="descent"
+			"coast": due = now=="coast" and coasted>=turn.at
+			"descent": due = now=="descent" and flight.rocket.altitude()<turn.at*flight.world.top
+		if not due: continue
+		var pick := _choose(_candidates(now))
+		if pick.is_empty(): return
+		plan.erase(turn)
+		strike(pick[0],pick[1])
+		return
+
+
+## Another kind than last time, and rather far from there: somebody has to drive.
+func _choose(options: Array) -> Array:
+	options = options.filter(func(c): return c[0]!=last)
+	if options.is_empty(): return []
+	# Every kind has the same chance, however many tanks there are.
+	var kinds := {}
+	for c in options: kinds[c[0]] = kinds.get(c[0],[])+[c]
+	var kind: String = kinds.keys()[random.randi()%kinds.size()]
+	if kinds.has("engine") and random.randf()<.35: kind = "engine"      # it waits for quiet moments
+	var spots: Array = kinds[kind]
+	if place==Vector3.INF: return spots[random.randi()%spots.size()]
+	var best: Array = spots[0]
+	var far := -1.
+	for c in spots:
+		var d: float = flight.rocket.stack.positions[_index(c[1])].distance_to(place)*random.randf_range(.6,1.)
+		if d>far:
+			far = d
+			best = c
+	return best
 
 
 func _alone() -> float:
-	return 1. if Session.online() and Session.players.size()>1 else ALONE
+	return 1. if _crowd() else ALONE
 
 
 ## A liquid tank with something in it to lose.
@@ -195,7 +305,7 @@ func _cause(key: String, now: bool, dt: float, need: float) -> bool:
 	strain[key] = strain.get(key,0.)+dt if now else 0.
 	if not now or strain[key]<need: return false
 	strain[key] = INF
-	return random.randf()<=(_alone() if luck==CHANCE else 1.)
+	return sure or random.randf()<=_alone()
 
 
 func _causes(dt: float) -> void:
@@ -203,6 +313,7 @@ func _causes(dt: float) -> void:
 	if not flight.launched or b.broken or not Session.career: return
 	if flight.airborne and not hopping:
 		strain.clear()
+		_deal()
 		mended = 0
 		drilled = false
 	hopping = flight.airborne
@@ -246,17 +357,48 @@ func _suffer(dt: float) -> void:
 	for f in list.duplicate():
 		var i := _index(f.uid)
 		if i<0 or b.broken: continue
+		f.age = f.get("age",0.)+dt
 		if f.kind=="leak":
 			var row: Dictionary = b.stack.entries[i]
 			var share: float = float(row.remaining) if b.priority else b.fuel*b.stack.parts[i].propellant/maxf(1.,b.stack.fuel_capacity)
 			var lost: float = share*(1.-exp(-LEAK*dt))
+			if guided>0.: lost = minf(lost,maxf(0.,SPARE-f.get("lost",0.)))
+			f.lost = f.get("lost",0.)+lost
 			if b.priority: row.remaining -= lost
 			b.fuel = maxf(0.,b.fuel-lost)
+			if f.age>SPREAD and not f.get("spread",false):
+				f.spread = true
+				var motor := _neighbour(i)
+				if motor>=0: strike("fire",motor)
 		elif f.kind=="fire":
-			f.age = f.get("age",0.)+dt
 			if f.age>BURN:
 				list.erase(f)
 				strike("engine",f.uid)
+		elif f.kind=="valve": _valve(f,b,dt)
+
+
+## The engine that sits right at tank `i`, -1 without one.
+func _neighbour(i: int) -> int:
+	var stack: RocketStack = flight.rocket.stack
+	for k in stack.parts.size():
+		if stack.parts[k].thrust<=0 or stack.parts[k].solid or has("engine",int(stack.entries[k].uid)) or has("fire",int(stack.entries[k].uid)): continue
+		var gap: Vector3 = stack.positions[k]-stack.positions[i]
+		var beside := gap.slide(Vector3.UP).length()<stack.parts[i].radius+stack.parts[k].radius+.3
+		if beside and absf(gap.y)<stack.parts[i].half(stack.entries[i])+stack.parts[k].half(stack.entries[k])+.3: return int(stack.entries[k].uid)
+	return -1
+
+
+## A stuck valve holds the thrust it had. Some seconds after the cut-off the safety valve closes
+## behind it; it opens again with the next burn, and an autopilot that lands works around it.
+func _valve(f: Dictionary, b: RocketBody, dt: float) -> void:
+	var row: Dictionary = b.stack.entries[_index(f.uid)]
+	if not f.has("floor"): f.floor = maxf(STUCK,b.throttle)
+	if b.throttle>.01: f.shut = 0.
+	elif f.has("shut"): f.shut += dt
+	else: f.shut = SHUT.x                # it was not burning at all
+	var least: float = f.floor
+	if flight.pilot.mode!="" and braking() or f.shut>=(SHUT.y if guided>0. else SHUT.x): least = 0.
+	row.valve = least
 
 
 ## Dynamite aboard that is losing its nerve: [{kind, uid, fix}], fix is what is left of it.
@@ -277,8 +419,10 @@ func nervous() -> Array:
 func strike(kind: String, uid: int) -> void:
 	last = kind
 	made += 1
-	wait = random.randf_range(GAP.x,GAP.y)
-	list.append({"kind":kind,"uid":uid,"fix":0.0})
+	peace = PEACE
+	var at := _index(uid)
+	if at>=0: place = flight.rocket.stack.positions[at]
+	list.append({"kind":kind,"uid":uid,"fix":0.0,"age":0.0})
 	if flight.warp and flight.warp.factor>1: flight.warp.ask("stop")
 	_changed()
 
@@ -290,13 +434,13 @@ func _changed() -> void:
 
 
 func packed() -> Array:
-	return list.map(func(f): return [f.kind,f.uid,snappedf(f.fix,.01)])
+	return list.map(func(f): return [f.kind,f.uid,snappedf(f.fix,.01),snappedf(f.get("age",0.),.1)])
 
 
 ## Guest: the host's list.
 func receive_state(data: Array) -> void:
 	var fresh := []
-	for row in data: fresh.append({"kind":String(row[0]),"uid":int(row[1]),"fix":float(row[2])})
+	for row in data: fresh.append({"kind":String(row[0]),"uid":int(row[1]),"fix":float(row[2]),"age":float(row[3]) if row.size()>3 else 0.})
 	list = fresh
 	_apply()
 
@@ -308,7 +452,9 @@ func _apply() -> void:
 	for row in flight.rocket.stack.entries:
 		row.fault = keys.has("engine %d" % row.uid) or keys.has("solar %d" % row.uid)
 		row.fire = keys.has("fire %d" % row.uid)
-	flight.rocket.gear_stuck = list.any(func(f): return f.kind=="leg")
+		row.door = keys.has("door %d" % row.uid)
+		if not keys.has("valve %d" % row.uid): row.erase("valve")
+	_hold_state()
 	for key in keys:
 		if not signs.has(key):
 			signs[key] = _sign(keys[key])
@@ -323,6 +469,13 @@ func _apply() -> void:
 		flight.flight_hud.lines_book.tell("repaired")
 
 
+## What a fault keeps the rocket from doing. Again every tick: a stage may have made a new body.
+func _hold_state() -> void:
+	flight.rocket.gear_stuck = list.any(func(f): return f.kind=="leg")
+	flight.rocket.recovery.jammed = list.any(func(f): return f.kind=="chute_jam")
+	if Workshop.lights and list.any(func(f): return f.kind=="wiring"): Workshop.toggle_lights()
+
+
 # ---------------------------------------------------------------- repairing
 
 ## Where the broken part is, in the scene.
@@ -332,7 +485,9 @@ func spot(f: Dictionary) -> Vector3:
 	var b: RocketBody = flight.rocket
 	var at: Vector3 = b.stack.positions[i]
 	if f.kind in ["engine","fire"]: at += RocketPart.orientation(b.stack.entries[i]).y*-.15*b.stack.parts[i].height
-	if f.kind=="leak": at += _hole(f.uid)*b.stack.parts[i].radius
+	if f.kind=="valve": at += RocketPart.orientation(b.stack.entries[i]).y*.2*b.stack.parts[i].height
+	if f.kind in ["leak","wiring","valve"]: at += _hole(f.uid)*b.stack.parts[i].radius
+	if f.kind=="door": at += RocketPart.orientation(b.stack.entries[i]).z*b.stack.parts[i].radius
 	return b.global_transform*at
 
 
@@ -345,9 +500,24 @@ func _gap(f: Dictionary, p: Vector3) -> float:
 	var i := _index(f.uid)
 	if i<0: return INF
 	var b: RocketBody = flight.rocket
-	var part: RocketPart = b.stack.parts[i]
-	var d: Vector3 = b.global_transform.affine_inverse()*p-b.stack.positions[i]
-	return Vector2(maxf(0,Vector2(d.x,d.z).length()-part.radius),maxf(0,absf(d.y)-part.height*.5)).length()
+	return b.stack.parts[i].clearance(b.stack.entries[i],b.global_transform.affine_inverse()*p-b.stack.positions[i])
+
+
+## The kit item a fault asks for; dynamite wants empty hands.
+static func tool_for(kind: String) -> int:
+	return BOTTLE if kind in BURNS else 0 if kind=="dynamite" else WRENCH
+
+
+## Work within reach of the hands: with the wrong thing in them only the advice to change it.
+func _by_hand(f: Dictionary, index: int) -> Dictionary:
+	var need := tool_for(f.kind)
+	var bag: Array = flight.social.state.crew.get(Session.me(),{}).get("bag",[])
+	var out := {"index":index,"uid":f.uid,"kind":f.kind,"time":HAND,"key":BY_HAND}
+	if flight.social.held(Session.me())!=need:
+		out.key = 0
+		out.text = "%d   %s" % [bag.find(need)+1,{0:"Hands free, please",WRENCH:"Take the wrench",BOTTLE:"Take the extinguisher"}[need]]
+	else: out.text = "Hold LMB   "+{"dynamite":"Calm the dynamite","lights":"Replace the fuse","fire":"Put it out","wiring":"Put it out"}.get(f.kind,"Repair")
+	return out
 
 
 func _find_job() -> Dictionary:
@@ -355,67 +525,71 @@ func _find_job() -> Dictionary:
 	var shaky := nervous()
 	if list.is_empty() and shaky.is_empty(): return {}
 	var boarding = flight.boarding
+	var here := {}
 	if boarding.seat=="chair":
 		var c: Dictionary = flight.chairs.mine()
 		if c.is_empty() or not flight.chairs._find(c): return {}
-		var hands_free: bool = not c.closed and c.hood<.5 and c.body==flight.rocket
-		if hands_free:
-			var at: Vector3 = flight.chairs.belt(c)
-			for i in list.size():
-				if list[i].kind!="lights" and _gap(list[i],at)<ARM: return _task(i,HAND,KEY_E)
-			for f in shaky:
-				if _gap(f,at)<ARM: return {"index":-1,"uid":f.uid,"kind":"dynamite","time":HAND,"key":KEY_E,"text":"Hold E   Calm the dynamite"}
+		if not c.closed and c.hood<.5 and c.body==flight.rocket: here = _reach(flight.chairs.belt(c),ARM,shaky)
+		# Without the tool he may still ask for help over the radio.
+		if not here.is_empty() and (here.key==BY_HAND or not Input.is_physical_key_pressed(KEY_K)): return here
 	if boarding.outside:
 		var p = boarding.player
 		if not is_instance_valid(p): return {}
-		var eva: bool = boarding.eva.active
-		if eva and (boarding.eva.held or boarding.eva.winding): return {}
-		if not eva and flight.cargo and not flight.cargo.focus.is_empty(): return {}
-		for i in list.size():
-			if list[i].kind=="lights": continue
-			if _gap(list[i],p.global_position+p.global_basis.y.normalized()*.4)<REACH:
-				var tool: bool = eva or flight.social.held(Session.me())==1
-				if tool or list[i].kind=="fire": return _task(i,HAND,KEY_E)
-				return {"index":i,"time":BARE,"key":KEY_E,"text":"Hold E   Repair     2   Wrench is faster"}
-		if eva:
-			for f in shaky:
-				if _gap(f,p.global_position+p.global_basis.y.normalized()*.4)<REACH: return {"index":-1,"uid":f.uid,"kind":"dynamite","time":HAND,"key":KEY_E,"text":"Hold E   Calm the dynamite"}
-		return {}
+		if boarding.eva.active and (boarding.eva.held or boarding.eva.winding): return {}
+		if not boarding.eva.active and flight.cargo and not flight.cargo.focus.is_empty(): shaky = []
+		return _reach(p.global_position+p.global_basis.y.normalized()*.4,REACH,shaky)
 	var cabin = flight.cabin
 	if cabin.walking():
 		var pose: Array = cabin.poses[Session.me()]
 		for i in list.size():
-			if list[i].kind=="lights" and list[i].uid==(int(pose[2]) & ~RocketStack.OPPOSITE) and (pose[0] as Vector3+Vector3.UP*.45).distance_to(FUSE)<FUSE_REACH:
-				return {"index":i,"time":HAND,"key":KEY_E,"text":"Hold E   Replace the fuse"}
+			if list[i].kind=="lights" and list[i].uid==(int(pose[2]) & ~RocketStack.OPPOSITE) and (pose[0] as Vector3+Vector3.UP*.45).distance_to(FUSE)<FUSE_REACH: return _by_hand(list[i],i)
 		return {}
 	# From the seat: what burns first, dynamite before it is too late, then the rest.
 	for i in list.size():
-		if list[i].kind=="fire": return _task(i,REMOTE,KEY_K)
+		if list[i].kind in BURNS: return _remote(i)
 	if shaky and (list.is_empty() or shaky[0].fix<.45):
 		return {"index":-1,"uid":shaky[0].uid,"kind":"dynamite","time":REMOTE,"key":KEY_K,"text":"Hold K   Calm the dynamite over the radio (slow)"}
-	return _task(0,REMOTE,KEY_K)
+	return _remote(0)
 
 
-func _task(i: int, time: float, key: int) -> Dictionary:
-	var fire: bool = list[i].kind=="fire"
-	var words := ("Hold E   Extinguisher" if fire else "Hold E   Repair") if key==KEY_E else "Hold K   Extinguish from the seat (slow)" if fire else "Hold K   Repair from the seat (slow)"
-	return {"index":i,"uid":list[i].uid,"kind":list[i].kind,"time":time,"key":key,"text":words}
+## The first broken thing within `reach` of `p`; one the hands are ready for goes first.
+func _reach(p: Vector3, reach: float, shaky: Array) -> Dictionary:
+	var found := {}
+	for i in list.size():
+		if list[i].kind=="lights" or _gap(list[i],p)>=reach: continue
+		var work := _by_hand(list[i],i)
+		if work.key==BY_HAND: return work
+		if found.is_empty(): found = work
+	for f in shaky:
+		if found.is_empty() and _gap(f,p)<reach: found = _by_hand(f,-1)
+	return found
 
 
-## What the hands of the local Chubz hold for it: 0 nothing, 1 the wrench, 2 the extinguisher, 3 dynamite.
+func _remote(i: int) -> Dictionary:
+	return {"index":i,"uid":list[i].uid,"kind":list[i].kind,"time":REMOTE,"key":KEY_K,
+		"text":"Hold K   Extinguish from the seat (slow)" if list[i].kind in BURNS else "Hold K   Repair from the seat (slow)"}
+
+
+## What the hands of the local Chubz do in the jump seat: 0 nothing, 1 the wrench turns, 2 powder,
+## 3 dynamite, 4 the wrench and 5 the extinguisher only held ready.
 func hands() -> int:
-	if not holding() or job.key!=KEY_E: return 0
-	return 2 if job.get("kind","")=="fire" else 3 if job.get("kind","")=="dynamite" else 1
+	var item: int = flight.social.held(Session.me())
+	if flight.social.spraying(Session.me()): return 2
+	if holding() and job.key==BY_HAND: return 3 if job.kind=="dynamite" else 1
+	return 4 if item==WRENCH else 5 if item==BOTTLE else 0
 
 
 func holding() -> bool:
-	return not job.is_empty() and Input.is_physical_key_pressed(job.key)
+	if job.is_empty() or job.key==0: return false
+	return flight.social.using() if job.key==BY_HAND else Input.is_physical_key_pressed(job.key)
 
 
 ## Host: a guest is holding (Session.scene_call).
 func fault_hold(uid: int, kind: String, seconds: float) -> void:
 	var peer := Session.caller(self)
-	if peer: _hold(peer,uid,kind,maxf(HAND,seconds))
+	if not peer: return
+	if seconds<REMOTE and flight.social.held(peer)!=tool_for(kind): return
+	_hold(peer,uid,kind,maxf(HAND,seconds))
 
 
 func _hold(peer: int, uid: int, kind: String, seconds: float) -> void:
@@ -427,6 +601,7 @@ func _hold(peer: int, uid: int, kind: String, seconds: float) -> void:
 func _physics_process(dt: float) -> void:
 	var real := dt/maxf(1.,Engine.time_scale)
 	clock += real
+	_hold_state()
 	job = _find_job()
 	if holding():
 		var f: Dictionary = list[job.index] if job.index>=0 else job
@@ -436,7 +611,7 @@ func _physics_process(dt: float) -> void:
 			Session.to_host(self,"fault_hold",[f.uid,f.kind,job.time],16)
 	if not authority(): return
 	_causes(real)
-	_roll(real)
+	_roll(dt)
 	_suffer(dt)
 	for peer in holders:
 		var h: Array = holders[peer]
@@ -461,6 +636,7 @@ func _physics_process(dt: float) -> void:
 		else: f.fix = maxf(0.,f.fix-.1*real)
 		if f.fix>=1.:
 			list.erase(f)
+			peace = maxf(peace,PEACE)
 			mended += 1
 			Contracts.repaired()
 			_changed()
@@ -477,7 +653,7 @@ func _sign(f: Dictionary) -> Node3D:
 	var node := Node3D.new()
 	add_child(node)
 	if f.kind=="lights": return node
-	if f.kind in ["fire","leak"]: node.add_child(_plume(f))
+	if f.kind in ["fire","leak","wiring"]: node.add_child(_plume(f))
 	var mark := Props.tag(node,"!",Vector3.UP*.1,120,.0011,26,BaseMaterial3D.BILLBOARD_ENABLED)
 	mark.name = "Mark"
 	mark.fixed_size = true
@@ -506,8 +682,10 @@ func _sign(f: Dictionary) -> Node3D:
 	return node
 
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
 	position = Vector3.ZERO
+	var dark: float = move_toward(flight.hud.modulate.a,.05 if blind() else 1.,dt*1.5)
+	if dark!=flight.hud.modulate.a: flight.hud.modulate.a = dark
 	var show_marks: bool = flight.boarding.outside or flight.boarding.seat=="chair"
 	for f in list:
 		var node = signs.get("%s %d" % [f.kind,f.uid])
@@ -536,7 +714,7 @@ func _process(_dt: float) -> void:
 
 ## Fire behind the bell, or a white jet out of the tank.
 func _plume(f: Dictionary) -> GPUParticles3D:
-	var fire: bool = f.kind=="fire"
+	var fire: bool = f.kind in BURNS
 	var i := _index(f.uid)
 	var size: float = flight.rocket.stack.parts[i].radius if i>=0 else .6
 	var motion := ParticleProcessMaterial.new()
@@ -578,14 +756,21 @@ func _plume(f: Dictionary) -> GPUParticles3D:
 		glow.light_energy = 2.2
 		glow.omni_range = size*4.
 		cloud.add_child(glow)
+	if f.kind=="wiring":                 # a small one, out of a hatch in the wall
+		motion.direction = _hole(f.uid)
+		motion.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+		motion.emission_sphere_radius = .09
+		motion.scale_max = .6
+		motion.scale_min = .25
 	return cloud
 
 
 func _advice(f: Dictionary) -> String:
 	if f.kind=="dynamite": return "Fly gently"
+	if f.kind=="wiring" and blind() and not flight.boarding.outside: return "Instruments out. Red things burn: extinguisher"
 	if f.kind=="lights": return "Float to the fuse box   (U   Unstrap)" if not flight.cabin.walking() else "Red lamp on the wall: the fuse box"
 	if flight.boarding.outside: return "Follow the  !  mark"
-	if flight.boarding.seat=="chair": return "Drive to the  !  mark"
+	if flight.boarding.seat=="chair": return "Drive to the  !  mark     K   From here (slow)"
 	if flight.rocket.on_ground: return "Go outside   (hold F)"
 	if flight.chairs.way_out()>=0: return "E   Take the jump seat"
 	return "Go outside: pilot  X,  crew  hold F"
@@ -609,7 +794,7 @@ func _build_ui() -> void:
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation",10)
 	panel.add_child(stack)
-	for i in 2:
+	for i in 3:
 		var box := VBoxContainer.new()
 		box.add_theme_constant_override("separation",1)
 		stack.add_child(box)

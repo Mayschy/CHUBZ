@@ -5,7 +5,7 @@ extends RefCounted
 const RADIAL := {
 	"leg": [.23,.19,.48],"big_leg": [.3,.52,1.3],"rcs": [.17,.29,.29],"ladder": [.09,.19,.47],"crew_rail": [.085,.1,.95],"fin": [.32,.09,.43],"wing": [.52,.09,.73],
 	"brace": [.14,.13,.48],"ejector": [.14,.13,.48],"solar": [.15,.22,.39],"sunbook": [.24,.62,.87],
-	"lamp": [.15,.11,.12],"drogue": [.17,.2,.27]}   # reach past the centre, half width, half height
+	"lamp": [.15,.11,.12],"drogue": [.17,.2,.27],"side_chute": [.24,.28,.48]}   # reach past the centre, half width, half height
 const OPEN_LEGS := {"leg": [.95,.19,-1.95,.35],"big_leg": [2.35,.24,-3.75,1.05]}   # reach, half width, sole, hip
 const GIRTH := .3            # the suit with its pack around the belt
 const STATURE := .2          # and its straight part above and below
@@ -46,6 +46,9 @@ func refresh(body: RocketBody, rail: Node3D) -> void:
 		var size: Array = RADIAL.get(String(part.id),[])
 		if size.is_empty():
 			var off := Vector2(p.x,p.z)-heart
+			if RocketPart.lying(row):
+				_add(off+off.normalized()*(part.height*.5-part.radius),part.radius,p.y-part.radius,p.y+part.radius)
+				continue
 			var far := off.length()>.05
 			_add(off if far else Vector2.ZERO,part.radius,p.y-part.height*.5,p.y+part.height*.5)
 			continue

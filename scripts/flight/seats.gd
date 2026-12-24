@@ -8,7 +8,8 @@ const PASSENGER := "passenger"
 const CHAIR := "chair"             # jump seat on a crew rail, crew_chairs.gd
 const SEAT_PARTS := ["capsule","passenger","lounge","horizon"]
 
-## Jump seats of this flight: seat uid -> {section (uid of the rail part under it now), local (belt, in the body)}.
+## Jump seats of this flight: seat uid -> {section (uid of the rail part under it now), local (belt, in the body),
+## out (away from the hull)}.
 static var riding := {}
 
 
@@ -65,6 +66,7 @@ static func hatches(bodies: Array) -> Array:
 		hatch.local = chair.local
 		hatch.position = hatch.body.to_global(chair.local)
 		hatch.radius = .55
+		hatch.out = chair.out
 		result.append(hatch)
 	return result
 

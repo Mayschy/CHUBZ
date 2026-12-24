@@ -30,7 +30,7 @@ func run():
 	var path: String = panel.designs()[title]
 	for key in panel.BUILT_INS:
 		panel.load_design(panel.BUILT_INS[key])
-		check(w.valid() and Cargo.loaded(w.layout)==0 and w.stages==(3 if key=="Chubz Orbiter Mk.I" else 2 if key=="Kryos Express" else 1),key)
+		check(w.valid() and Cargo.loaded(w.layout)==0 and w.stages==(3 if key in ["Chubz Orbiter Mk.I","Courier"] else 2 if key=="Kryos Express" else 1),key)
 	panel.load_design("res://data/polar.json")
 	var polar: String = w.encode()
 	panel.save_named(title)

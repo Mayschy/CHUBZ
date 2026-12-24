@@ -3,6 +3,7 @@ extends CanvasLayer
 const Props = preload("res://scripts/props.gd")
 const Kit = preload("res://scripts/social/kit.gd")
 const Chubz = preload("res://scripts/chubz/chubz.gd")
+const Spray = preload("res://scripts/social/spray.gd")
 const TABLE := Vector3(4.4,0,21)
 var scene
 var hall := false
@@ -27,6 +28,10 @@ var flash := 0.
 var busy := false
 var last_change:=0.
 var honks:=0
+var sprays := {}                      # peer -> powder is coming out
+var asked_spray := false
+var swing_at := 0.
+var test_use := false                 # tests: the mouse button is down
 var me := 1
 var clock := 0.
 var arcade := false                   # Buddy Beat plays the same tune itself
@@ -69,7 +74,7 @@ func struck(peer: int, push: Vector3):
 	elif not Session.is_client(): publish(["hit",peer,push*2.2,true])
 
 func enroll(peer):
-	if not state.crew.has(peer): state.crew[peer]={"slot":0,"bag":[0,1,2,3,0,0],"packed":false}
+	if not state.crew.has(peer): state.crew[peer]={"slot":0,"bag":Kit.BAG.duplicate(),"packed":false}
 
 func roster():
 	if Session.online():
@@ -112,13 +117,31 @@ func body(peer):
 			if a.outside and not a.has("rail"): return a.body
 	return null
 
+## The Chubz with hands to see, on foot or on the cable.
+func hands(peer):
+	var p=body(peer)
+	if p or not floating(peer): return p
+	return scene.boarding.player if peer==me else scene.net.avatars.avatars.get(peer,{}).get("body")
+
+## The local Chubz has its hands free: the left mouse button uses what they hold.
+func handy() -> bool:
+	if hall: return not (scene.carried or scene.net and scene.net.holding>=0)
+	return body(me)!=null or floating(me) or scene.chairs.active or scene.cabin.walking()
+
+## The item in the hand is being used, for as long as this is true.
+func using() -> bool:
+	return test_use or not wheel and allowed() and handy() and (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_physical_key_pressed(KEY_Z))
+
+func spraying(peer) -> bool:
+	return sprays.get(peer,false) and held(peer)==6
+
 func held(peer) -> int:
 	if not state.crew.has(peer): return 0
 	var row=state.crew[peer]
 	var id:int=row.bag[row.slot]
 	return 0 if id==3 and not row.packed else id
 
-## On the EVA cable only gestures work: the hands hold the rail or the jetpack.
+## On the EVA cable: gestures, the wrench, the horn and the extinguisher.
 func floating(peer) -> bool:
 	if hall: return false
 	return scene.net.eva_crew.has(peer) if scene.net else scene.boarding.eva.active
@@ -197,6 +220,7 @@ func receive(event:Array):
 			if peer==me and event[3]: flash=.78
 		"ball":
 			snow.throw(event[2],event[3],peer)
+		"spray": sprays[peer]=event[2]
 		"sound":
 			honks+=int(event[2]==5)
 			if peer==me or (is_instance_valid(body(me)) and is_instance_valid(body(peer)) and body(me).global_position.distance_to(body(peer).global_position)<22) or (not hall and not body(me)):
@@ -215,7 +239,7 @@ func decide(peer:int,kind:String,n:int):
 	if kind=="sync":
 		publish(["state",peer,state],peer)
 		return
-	if kind=="slot" and n>=0 and n<6:
+	if kind=="slot" and n>=0 and n<row.bag.size():
 		row.slot=n
 	elif kind=="take":
 		var id:=near_table(p)
@@ -228,10 +252,20 @@ func decide(peer:int,kind:String,n:int):
 			if slot<0: return
 			row.bag[slot]=id
 			row.slot=slot
+	elif kind=="spray":
+		if n and (held(peer)!=6 or not hall and inside and scene.boarding.seat_kind(peer)!="chair"):
+			publish(["note",peer,"Not in here. We have to breathe that."],peer)
+			return
+		publish(["spray",peer,n>0])
+		return
 	elif kind in ["move","use"]:
 		var cable:=floating(peer)
 		if cooldown.get(peer,0.)>clock or (not inside and not cable and not is_instance_valid(p)): return
-		if cable and (kind!="move" or n<1 or n>9): return
+		if cable:
+			if kind=="move" and (n<1 or n>9) or kind=="use" and held(peer) not in [1,5]: return
+			if kind=="use":
+				p=hands(peer)
+				if not is_instance_valid(p): return
 		cooldown[peer]=clock+.32
 		if kind=="move":
 			if (n<1 or n>11) and n!=Kit.DANCE or (inside and n==10): return
@@ -260,8 +294,7 @@ func decide(peer:int,kind:String,n:int):
 			publish(["move",peer,12 if item==1 else 1])
 			publish(["sound",peer,item])
 			return
-		if item==4: return
-		if item==0: return
+		if item in [0,4,6]: return
 		if hall:
 			publish(["note",peer,"Use outside on the planet"],peer)
 			return
@@ -323,6 +356,7 @@ func partner(peer,p,inside:bool) -> int:
 	return best
 
 func _physics_process(dt):
+	recoil(dt)
 	if not hall:
 		var home:bool=not scene.world.icy and Vector3(scene.world.origin).length_squared()<16000000
 		if desk.visible!=home:
@@ -359,9 +393,8 @@ func _input(e):
 			elif wheel:
 				wheel=false
 				if hover>=0: request("move",Kit.move_id(hover))
-		elif floating(me): return
 		elif not e.pressed: return
-		elif code>=KEY_1 and code<=KEY_6:
+		elif code>=KEY_1 and code<=KEY_7:
 			zoom=false
 			request("slot",code-KEY_1)
 		elif code==KEY_Y and near_table(body(me)): request("take",0)
@@ -372,17 +405,52 @@ func _input(e):
 		cursor=(cursor+e.relative).limit_length(195)
 		hover=posmod(roundi((cursor.angle()+PI/2)*Kit.MOVES.size()/TAU),Kit.MOVES.size()) if cursor.length()>36 else -1
 		if hover!=previous: dial.growth=0.
-	elif e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT and body(me) and state.crew[me].slot!=0 and not wheel:
-		if hall and (scene.carried or scene.net and scene.net.holding>=0): return
+	elif e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT and handy() and state.crew[me].slot!=0 and not wheel:
 		use()
+	elif e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN] and not hall and handy() and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
+		zoom=false
+		request("slot",posmod(state.crew[me].slot+(1 if e.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1),state.crew[me].bag.size()))
 	else: return
 	get_viewport().set_input_as_handled()
 
 func use():
+	swing_at=clock+1.2
 	if held(me)==4:
-		if body(me) or (not hall and scene.cockpit.active): zoom=not zoom
+		if sees(): zoom=not zoom
 		else: note("I   Switch to cabin view")
 	else: request("use",0)
+
+## Through its own eyes, so a spyglass helps.
+func sees() -> bool:
+	return handy() or not hall and scene.cockpit.active
+
+## Holding the button down keeps the powder coming and the wrench turning.
+func work():
+	var want:=using() and held(me)==6
+	if want!=asked_spray:
+		asked_spray=want
+		request("spray",int(want))
+	if not hall and held(me)==1 and clock>swing_at and scene.faults.holding() and scene.faults.job.key==scene.faults.BY_HAND: use()
+	for peer in sprays:
+		var p=hands(peer)
+		if not is_instance_valid(p) or not is_instance_valid(p.prop) or p.equipped!=6: continue
+		var cloud:Node3D=p.prop.get_node_or_null("Spray")
+		if not cloud:
+			if not spraying(peer): continue
+			cloud=Spray.cloud(p.prop,Spray.NOZZLE,Vector3.BACK,1.3)
+		cloud.emitting=spraying(peer)
+		cloud.basis=Basis(Vector3.RIGHT,-p.look_x)
+
+## The powder pushes whoever has nothing to stand on.
+func recoil(dt):
+	if not spraying(me): return
+	var p=hands(me)
+	if not is_instance_valid(p): return
+	var way:Vector3=-(p.basis*p.head.basis).z.normalized()
+	if floating(me):
+		var eva=scene.boarding.eva
+		if not eva.held and not eva.winding: eva.drift=(eva.drift-way*Spray.KICK*dt).limit_length(4.)
+	elif not hall and not p.is_on_floor(): p.velocity-=p.get_parent_node_3d().global_basis.orthonormalized()*way*Spray.KICK*dt if p.get_parent_node_3d() else way*Spray.KICK*dt
 
 var zoom_cam: Camera3D
 var normal_fov:=78.
@@ -394,7 +462,7 @@ func _process(dt):
 	if not overlay.visible: wheel=false
 	sign_label.visible=not wheel and (hall or body(me)!=null)
 	var cam=get_viewport().get_camera_3d()
-	if not allowed() or held(me)!=4 or (not body(me) and (hall or not scene.cockpit.active)): zoom=false
+	if not allowed() or held(me)!=4 or not sees(): zoom=false
 	if is_instance_valid(zoom_cam) and (not zoom or cam!=zoom_cam):
 		zoom_cam.fov=normal_fov
 		zoom_cam=null
@@ -403,8 +471,9 @@ func _process(dt):
 			normal_fov=cam.fov
 			zoom_cam=cam
 		cam.fov=17
+	work()
 	for peer in state.crew:
-		var p=body(peer)
+		var p=hands(peer)
 		var id:=held(peer)
 		# Suit lights carry the colour of the name tag, so friends tell apart.
 		var glow:Color=Session.player_color(peer) if Session.online() else Chubz.SUIT_LIGHT
@@ -415,7 +484,7 @@ func _process(dt):
 		if not hall:
 			var view=scene.flight_hud.crew_panel.portrait(peer)
 			if view: view.suit.accent=glow
-			if view: view.gear=id if seated(peer) and id in [1,4,5] else 0
+			if view: view.gear=id if seated(peer) and id in [1,4,5,6] else 0
 	if not hall and markers.size():
 		refresh()
 		for flag in markers:
@@ -477,13 +546,11 @@ func show_plate():
 		var side:=Vector2.ONE*600
 		plate.put(Rect2(mid-side*.5,side),["wheel",hover,sat,dial.growth],func(): dial.radial(side*.5,hover,sat))
 		return
-	if sat and clock-last_change>4 and remaining<=0:
+	var free:=handy()
+	if sat and not free and clock-last_change>4 and remaining<=0:
 		plate.hide()
 		return
-	if floating(me):
-		plate.hide()
-		return
-	var base:=Vector2(mid.x,overlay.size.y-115 if hall else (281 if sat else overlay.size.y-245))
+	var base:=Vector2(mid.x,overlay.size.y-115 if hall else ((372 if scene.boarding.seat=="chair" else 281) if sat and not free else overlay.size.y-245))
 	var tip:=hint if remaining>0 else usage(row,sat)
 	var area:=Vector2(800,150)
 	plate.put(Rect2(base-Vector2(area.x*.5,94),area),["bag",row.slot,row.bag.duplicate(),tip],func(): dial.hotbar(Vector2(area.x*.5,94),row,tip))
@@ -491,8 +558,9 @@ func show_plate():
 
 func usage(row:Dictionary,sat:bool) -> String:
 	var near:=near_table(body(me))
+	if not hall and not scene.faults.job.is_empty() and scene.faults.job.key!=KEY_K: return scene.faults.job.text
 	if near: return "Y   "+("Return " if row.bag.has(near) else "Take ")+Kit.ITEMS[near]
 	var id:int=row.bag[row.slot]
-	if not row.slot or not id: return "B  Gestures     •     1–6  Kit"
+	if not row.slot or not id: return "B  Gestures     •     1–7  Kit"
 	if sat and id in [2,3]: return "On foot only    •    B  Gestures"
-	return "Z   "+["","Swing","Plant flag","Throw" if row.packed else "Pack snow","Zoom","Honk"][id]+"    •    B  Gestures"
+	return ("LMB   " if handy() else "Z   ")+["","Swing","Plant flag","Throw" if row.packed else "Pack snow","Zoom","Honk","Spray"][id]+"    •    B  Gestures"

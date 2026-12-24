@@ -119,12 +119,12 @@ func hatches() -> Array:
 	return Seats.hatches(all_bodies())
 
 
-## Solo may board Horizon directly from outside. Other pods remain multiplayer seats.
+## Solo may board Horizon and the jump seat directly from outside. Other pods remain multiplayer seats.
 func boardable() -> Array:
 	var list := hatches()
 	if net:
 		return list
-	return list.filter(func(h): return h.kind==Seats.PILOT or h.body.stack.parts[h.index].id=="horizon")
+	return list.filter(func(h): return h.kind in [Seats.PILOT,Seats.CHAIR] or h.body.stack.parts[h.index].id=="horizon")
 
 
 ## The body that carries the local seat (or the last exit hatch), else rocket.
@@ -145,7 +145,7 @@ func exit_state() -> Array:
 		return ["locked",""]
 	if not launched:
 		return ["ok","EXIT   hold F"]
-	if seat==Seats.CHAIR and not body.on_ground: return ["locked","STRAPPED IN"]
+	if seat==Seats.CHAIR and not body.on_ground and (body!=rocket or body.altitude()<(11000 if rocket.world.icy else 60000)): return ["locked","STRAPPED IN"]
 	if not body.on_ground and body==rocket and body.altitude()>=(11000 if rocket.world.icy else 60000) and not outside:
 		return eva.status(self)
 	if body.delivered_thrust>0:
@@ -170,6 +170,8 @@ func _input(event: InputEvent) -> void:
 	if code==KEY_F and not event.pressed:
 		wait_release = false
 	if eva.active:
+		var people: Node = get_parent().people
+		if people and (people.talking() or code==KEY_E and people.latch.addressed()): return     # E talks at the window of the station
 		if event.pressed and code==KEY_F: wait_release = true
 		if event.pressed: eva.key(self,code)
 		if code in [KEY_F,KEY_E,KEY_R,KEY_SPACE]: get_viewport().set_input_as_handled()
@@ -235,7 +237,8 @@ func _reaches(hatch: Dictionary) -> bool:
 ## The hatch the marker points at: the one in reach (`near`), else the nearest of
 ## the boardable `list`, else the exit hatch. Also refreshes `capsule`.
 func _target(list: Array, near: Dictionary) -> Dictionary:
-	var best := near if not near.is_empty() else _nearest(list)
+	var doors := list.filter(func(h): return h.kind!=Seats.CHAIR)      # the way home is a hatch
+	var best := near if not near.is_empty() else _nearest(doors if doors else list)
 	if best.is_empty():
 		for hatch in hatches():
 			if hatch.uid==exit_uid:
@@ -255,6 +258,33 @@ func _board_prompt(hatch: Dictionary) -> String:
 	return "F   Board %s" % _noun(hatch)
 
 
+## On the cable: another free way in within reach, a hatch or a jump seat, or {}.
+func eva_door() -> Dictionary:
+	if not eva.active or eva.held: return {}
+	var at := player.global_position+player.global_basis*Vector3(0,.78,0)
+	return _nearest(boardable().filter(func(h):
+		if h.body!=rocket or h.uid==eva.home_uid or taken.has(h.uid) or eva.shut(self,h.uid)!="" or get_parent().jobs.seat_uid==h.uid: return false
+		if h.kind==Seats.PILOT and net and Session.is_client(): return false
+		return at.distance_to(h.position+eva.outward(h)*h.radius)<1.0))
+
+
+func eva_board() -> void:
+	var door := eva_door()
+	if door.is_empty(): return
+	var chairs = get_parent().chairs
+	if net: net.request_eva(false)
+	else: eva.finish(self)
+	chairs.leaves(eva.home_uid,eva.home_kind,door.kind)      # the cockpit waits, see there
+	if net: net.request_seat(door.uid)
+	else: enter_seat(door.uid,door.kind)
+
+
+## Kind of the seat of `peer`, "" on foot.
+func seat_kind(peer: int) -> String:
+	if not net: return seat
+	return net.kind_of(net.my_seat_of(peer))
+
+
 func near_vehicle() -> bool:
 	var offset: Vector3 = player.global_position-rocket.global_position
 	return offset.slide(rocket.up()).length()<4.5
@@ -270,7 +300,7 @@ func nearby_chute(feet: Vector3) -> RocketBody:
 			continue
 		var hands := body.to_local(feet + body.up() * 1.25)
 		for i in body.stack.parts.size():
-			if body.stack.parts[i].id in ["chute","drogue"]:
+			if body.stack.parts[i].id in ["chute","side_chute","drogue"]:
 				var distance := hands.distance_to(body.stack.positions[i])
 				if distance < reach:
 					nearest = body
@@ -597,6 +627,15 @@ func place_player() -> void:
 		return
 	player.position = rig.to_global(Vector3(-.84,deck_height+.015,0))
 	player.velocity = Vector3.ZERO
+	# Out of a jump seat he steps down where it stands, not onto the lift.
+	var chairs = get_parent().get("chairs")
+	if chairs and not chairs.of(exit_uid).is_empty():
+		player.position = chairs.step_off(chairs.of(exit_uid))
+		player.rotation.y = 0.
+		player.look_x = 0.
+		player.head.rotation.x = 0.
+		player.reset_physics_interpolation()
+		return
 	player.rotation.y = rig.rotation.y+PI/2
 	player.look_x = -.17
 	player.head.rotation.x = player.look_x
@@ -608,7 +647,7 @@ func place_player() -> void:
 func board() -> void:
 	if not net:
 		var near:=near_seat()
-		if not near.is_empty() and near.kind==Seats.PASSENGER:
+		if not near.is_empty() and near.kind in [Seats.PASSENGER,Seats.CHAIR]:
 			enter_seat(near.uid,near.kind)
 			return
 	if net:

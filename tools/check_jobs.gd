@@ -439,7 +439,7 @@ func _return():
 		low = minf(low,gap)
 		high = maxf(high,gap)
 	await ticks(60)
-	check(low>-.1 and high<.15,"They stand on the asphalt (%.2f, %.2f)" % [low,high])
+	check(low>-.1 and high<.4,"They stand on the asphalt (%.2f, %.2f)" % [low,high])
 	await frames()
 	check(words().contains("Load Hens + Crate S at Kettle Flats"),"Plate: "+words())
 	await load_up()

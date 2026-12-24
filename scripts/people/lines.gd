@@ -1,11 +1,12 @@
 extends RefCounted
-## What the five station people say. Short and dry; the names in brackets below are the moments.
+## What the station people say. Short and dry; the names in brackets below are the moments.
 ##   first       never met           low, mid, high   greeting by reputation level 0-1, 2-3, 4-5
 ##   dawn night storm                greetings that go before the level ones when they fit
 ##   waiting     our contract runs   done, opened     it is finished, and what that opened
 ##   accept      a contract taken    nothing          no work on offer
 ##   landed crash snow               spoken without a window, as a caption
 ##   chat        Creative and small talk
+## Only Latch (latch.gd): pull, line, hard, leave as captions, idle while the crew sits there.
 
 const SAY := {
 	&"kettle": {
@@ -93,9 +94,31 @@ const SAY := {
 		"crash": ["Not big enough. That was the problem.","Good parts in there. Under the other parts."],
 		"snow": ["It was gone before it hit me. Try a bigger one.","Hah. Coolant."],
 		"chat": ["Everything bends. I just ask first.","They built the lab on stilts. I said thicker stilts. They are thicker now.","I named the wrench. It is not a cute name. It is a part number.","The mountain is a pressure vessel with poor paperwork."]},
+	&"halfway": {
+		"first": ["Latch. I do doors. You are the first one to use this one the right way round."],
+		"low": ["Seal is good. You may stop holding your breath.","State your business. There is a box for it. It is a small box.","Welcome to Halfway. Halfway to what was never settled."],
+		"mid": ["You again. I left the light on. It does not switch off.","Nose first, no paint lost. I made a note. A kind one.","The port asked about you. I ask on its behalf."],
+		"high": ["I would know that approach anywhere. Mostly by the restraint.","I told the relief crew about you. There is no relief crew.","Yours is the only docking I watch without my hand on the alarm."],
+		"dawn": ["Sunrise. The next one is in an hour and a half. Do not get attached."],
+		"night": ["Night side. Good for reading. There is one book. It is the manual."],
+		"storm": ["Weather below. I wave at it."],
+		"waiting": ["Your paperwork is open. I put a cup on it so it stays open.","No hurry. I will be right here. That is the job.","I have a space cleared for it. In space that is easy."],
+		"done": ["Received, checked, signed twice. Once for you.","That is in order. I had a remark prepared. I will keep it.","Good. I can close a file. It has been a while."],
+		"opened": ["The depot owes me a form. I took it in parts."],
+		"accept": ["Noted. I have stamped it. The stamp says noted.","Good. Same door on the way back. There is one door."],
+		"nothing": ["Nothing on the clipboard. I have turned it over as well.","No traffic planned. You are the traffic."],
+		"landed": ["Contact. Latches closed. That is where the name comes from.","Hard seal. Soft arrival. Thank you.","Docked. Wipe your feet, if you can find a direction."],
+		"crash": ["That is not one of the approved approaches.","I am filing that under debris. Sorry."],
+		"snow": ["Something hit the glass. I am glad about the glass."],
+		"pull": ["Halfway has you. Hands in your lap, please.","I see you. Engines off, I will do the last bit.","Caught. Nobody touch anything shiny."],
+		"line": ["Line is on. That is four times quicker and ten times more regular.","Good knot. Mind your fingers, the winch does not."],
+		"hard": ["You came in fast. The port and I have both aged.","The limit is on the clipboard. You were too quick to read it."],
+		"leave": ["Latches open. Pushing you off. It is nothing personal.","Go gently. The door stays where it is."],
+		"idle": ["Take your time. The tanks fill by themselves.","If you hear knocking, that is the hull. If it is rhythmic, tell me."],
+		"chat": ["Two years at this window. Eleven thousand sunrises. I liked the fourth.","People ask if it is lonely. I say there is a queue. There is no queue.","The coffee floats. You have to approach it like a ship. Slowly, nose first.","Somebody has to be exactly here. I checked. It is me."]},
 }
 ## Which face goes with a moment.
-const MOOD := {"first":"EXCITED","done":"JOY","opened":"JOY","crash":"SCARED","snow":"ANGRY","high":"JOY","accept":"EXCITED","storm":"NERVOUS"}
+const MOOD := {"first":"EXCITED","done":"JOY","opened":"JOY","crash":"SCARED","snow":"ANGRY","high":"JOY","accept":"EXCITED","storm":"NERVOUS","hard":"NERVOUS","line":"JOY"}
 
 static var _last := {}
 
@@ -122,8 +145,9 @@ static func by_level(level: int) -> String:
 	return "low" if level<2 else "mid" if level<4 else "high"
 
 
-static func mood(moment: String) -> String:
-	return MOOD.get(moment,"IDLE")
+static func mood(moment: String, client := &"") -> String:
+	var face: String = MOOD.get(moment,"IDLE")
+	return "IDLE" if client==&"halfway" and face=="EXCITED" else face      # nothing excites Latch
 
 
 ## Seconds a line needs to be said.

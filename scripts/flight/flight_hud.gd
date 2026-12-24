@@ -5,6 +5,7 @@ signal stage_requested
 
 var lines_book := preload("res://scripts/flight/crew_lines.gd").new()
 
+const DOCKING := ["Ascent","Arc","Insert","Rendezvous","Window","Clear","Deorbit","Fall"]     # dock_pilot.gd
 const SPECTATOR_TEXT := "No passenger module — watching the flight"
 
 var flight: FlightSession
@@ -249,7 +250,14 @@ func refresh(t: FlightSession.Telemetry, delta: float) -> void:
 		info += "%s   %.1f km\nG   %s"%[destination,distance*.001,hint]
 	else:
 		info += flight.staging.remaining()
-		if flight.hopper:
+		if flight.orbital.docked() or flight.orbital.busy():
+			var o = flight.orbital
+			if o.docked(): info += "\nG   %s\nShift   Undock" % (flight.pilot.status if flight.pilot.mode else "Home on autopilot" if flight.hopper else "")
+			elif o.state==o.PULLED: info += "\nThe station pulls you in"+("" if o.line else "\nA line to an orange ring: 4x faster")
+			else: info += "\nClear of the station soon"
+		elif flight.hopper and flight.pilot.mode in DOCKING:
+			info += "\nG   "+flight.pilot.status+"     X   Cut"
+		elif flight.hopper:
 			var hop_text: String = flight.pilot.status if flight.pilot.status else "Hop autopilot"
 			info += "\nG   "+(("HOP " + flight.pilot.mode.to_upper()) if flight.pilot.mode else hop_text)+"     X   Cut"
 		elif flight.guided_design and (flight.stage==0 or flight.pilot.mode or (flight.stage==2 and t.altitude_asl>t.air_top)):

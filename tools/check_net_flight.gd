@@ -419,6 +419,12 @@ func host_run() -> void:
 			if row.id=="capsule":
 				workshop.layout.append(workshop.item("drogue",row.pos+Vector3.RIGHT*.85))
 		check(workshop.valid(),"Side drogue on capsule")
+	elif "--side-chute" in OS.get_cmdline_user_args():
+		workshop.example()
+		for row in workshop.layout.duplicate():
+			if row.id=="capsule":
+				for t in [0.,2.]: workshop.layout.append(workshop.item("side_chute",row.pos+Vector3.RIGHT.rotated(Vector3.UP,t*PI/2)*.93,t))
+		check(workshop.valid(),"Two side parachutes and one on the nose")
 	elif "--kryos" in OS.get_cmdline_user_args():
 		check(workshop.decode(FileAccess.get_file_as_string("res://data/kryos_express.json")) and workshop.valid(),"Kryos Express valid")
 	elif players_wanted==3 and "--eva" in OS.get_cmdline_user_args():
@@ -513,6 +519,21 @@ func host_run() -> void:
 		await host_leaves(clients, "clients not in flight")
 		return finish()
 	check(f.get("net") != null, "Host flight has FlightSession.net")
+	if "--side-chute" in OS.get_cmdline_user_args():
+		f.launched=true
+		f.rocket.position.y=900
+		f.rocket.freeze=false
+		f.rocket.linear_velocity=Vector3.DOWN*60
+		f.rocket.recovery.arm()
+		await seconds(4.5)
+		var seen=await ask(a,"power")
+		check(seen[5]>.9 and seen[6]==3 and seen[7]>3.,"Guest sees three canopies over their packs "+str(seen))
+		f.rocket.recovery.cut()
+		await seconds(3.5)
+		seen=await ask(a,"power")
+		check(seen[5]==0 and seen[6]==0,"Guest sees them cut "+str(seen))
+		await host_leaves(clients,"side chute")
+		return finish()
 	if "--drogue" in OS.get_cmdline_user_args():
 		f.launched=true
 		f.rocket.position.y=8200
@@ -1380,7 +1401,8 @@ func client_command(command: String, args: Array):
 			trial_speed(args[0])
 			return true
 		"power":
-			return [f.rocket.bus.charge,f.rocket.bus.extension,f.rocket.wings.size(),f.rocket.recovery.drogue,f.rocket.recovery.pilots.size(),f.rocket.recovery.inflation]
+			return [f.rocket.bus.charge,f.rocket.bus.extension,f.rocket.wings.size(),f.rocket.recovery.drogue,f.rocket.recovery.pilots.size(),f.rocket.recovery.inflation,
+				f.rocket.recovery.sails.size(),f.rocket.recovery.outlet.y]
 		"reference":
 			return [f.world.icy,f.stage,f.landings,f.success,f.rocket.altitude(),f.pilot.mode]
 		"eva_status":

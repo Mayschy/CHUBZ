@@ -1,4 +1,4 @@
-"""Clothes and gear of the five station people (scripts/people/person.gd).
+"""Clothes and gear of the station people (scripts/people/person.gd).
 
     python3 tools/build_people.py [name ...]        (needs bpy, numpy; then import)
 They wear the Chubz rig, so only what is put on it is built here: assets/models/people/<id>.glb,
@@ -553,7 +553,71 @@ def rivet():
     s.finish()
 
 
+def latch():
+    """Halfway Station: a docking officer. Peaked cap, headset, clipboard, a vest with few opinions."""
+    s = Wear("person_halfway")
+    NAVY, SLATE, BAND, SIGNAL, WHITE = "#26364a", "#3d4d60", "#c9cfc8", "#c97a2c", "#e6e2d6"
+    s.body("Cloth")
+    def vest(u, v):                                               # two pale bands with a thin signal edge
+        return mix(NAVY, BAND, ((np.abs(v-.52) < .055) | (np.abs(v-.80) < .055)).astype(float))
+    s.drape([(.905, .560), (.80, .608), (.66, .640), (.50, .656), (.34, .662), (.225, .664)], 5, 355, vest, 72, 14, (9, .006), seed=2, back=SLATE, cuts=(.465, .575, .745, .855), thick=.02, hump=.035, edge=lambda v: -2+3*v)
+    s.body("Torso")
+    for q in (-1, 1):
+        s.strap([(q*.035, .90, .575), (q*.042, .80, .612), (q*.050, .66, .645), (q*.060, .50, .660), (q*.068, .34, .666), (q*.072, .235, .668)], .022, SIGNAL, .012, (1, 0, 0))
+        s.strap([(q*.40, .885, .44), (q*.46, .99, .34), (q*.50, 1.015, .0), (q*.42, .97, -.38)], .13, NAVY, .02)     # shoulder boards
+        for k in range(3): s.box((q*(.487+.004*k), 1.034, .13-.055*k), (.125, .012, .020), BRASS, .004, roll=-q*18)
+    s.tube([(0, .28+.13*k, .668-.016*k*k*.6) for k in range(5)], .008, STEEL, 6); s.box((0, .80, .622), (.022, .055, .018), STEEL, .005)
+    s.drape([(1.03, .555), (.99, .595), (.94, .590), (.915, .560)], 24, 336, SLATE, 48, 4, thick=.02)      # collar
+    with s.push((-.29, .705, .578), yaw=-26, pitch=-10):            # name plate
+        s.box((0, 0, 0), (.22, .075, .02), WHITE, .006); s.text("LATCH", (0, 0, .013), .042, NAVY, depth=.006)
+    with s.push((.30, .67, .588), yaw=27, pitch=-9):               # pocket with three pens, one missing
+        s.box((0, -.03, 0), (.20, .17, .03), SLATE, .012); s.box((0, .055, .010), (.215, .045, .026), NAVY, .008)
+        for x, c in ((-.055, SIGNAL), (-.015, WHITE)): s.tube([(x, .06, .008), (x+.004, .135, .004)], .012, c, 8)
+    s.around(.205, -180, 180, .06, LEATHER, .13, .545, .018, 30); s.box((0, .205, .695), (.10, .075, .03), BRASS, .012)
+    a = math.radians(62)
+    with s.push((math.sin(a)*.725, .20, math.cos(a)*.725), yaw=62):  # radio, its cord goes up to the headset
+        s.box((0, .0, 0), (.15, .24, .075), INK, .02); s.box((0, .035, .038), (.10, .06, .012), "#7a8c94", .004)
+        for x in (-.03, 0, .03): s.box((x, -.045, .038), (.018, .03, .012), SIGNAL if x == 0 else STEEL, .004)
+        s.tube([(.045, .10, 0), (.05, .27, -.01)], .012, INK, 7)
+    s.tube([(.69, .46, .335), (.655, .55, .25), (.62, .74, .24), (.62, .93, .18), (.63, 1.10, .10)], .010, INK, 7)
+    s.body("Head")
+    c = 1.235
+    for q in (-1, 1):                                              # headset on the dome
+        with s.push((q*.535, c, .0), roll=-q*90):
+            s.lathe((0, 0, 0), [(.135, -.045), (.150, -.03), (.150, .02), (.125, .045), (.06, .055), (0, .055)], INK, 28, sharp=50)
+            s.lathe((0, 0, 0), [(.095, .047), (.100, .056), (.075, .062), (0, .062)], SIGNAL if q < 0 else STEEL, 24)
+    s.tube([(math.sin(t)*.545, c+.08+math.cos(t)*.45*1.0, -.17) for t in np.radians(np.linspace(-84, 84, 17))], .022, INK, 8)
+    s.tube([(-.555, c-.06, .06), (-.54, c-.20, .26), (-.40, c-.265, .47), (-.21, c-.265, .575)], .014, STEEL, 8)   # microphone
+    s.ball((-.18, c-.262, .585), .038, INK, (1.25, 1, 1), 14, rows=8)
+    with s.push((0, 1.475, -.015), pitch=5):                       # peaked cap
+        s.lathe((0, 0, 0), [(.395, -.05), (.425, -.05), (.428, .055), (.415, .065)], INK, 48)
+        s.lathe((0, 0, 0), [(.430, .008), (.434, .014), (.434, .034), (.430, .040)], SIGNAL, 48)
+        s.lathe((0, .055, 0), [(.415, 0), (.455, .035), (.500, .080), (.503, .096), (.485, .110), (.30, .128), (0, .134)], NAVY, 48, sharp=40)
+        def peak(u, v):
+            t = np.radians(-58+116*u)
+            r = .420+.165*v*np.clip(np.cos(t*1.45), 0, 1)**.6
+            return np.stack([r*np.sin(t), -.035-.085*np.clip(v, 0, 2)**1.3+.02*np.cos(t*1.5)*(1-v), r*np.cos(t)], -1)
+        s.sheet(peak, 26, 6, INK, .016)
+        with s.push((0, .072, .452), pitch=-38):                   # badge: a ring with a cross in it
+            s.ring((0, .012, 0), .042, .010, BRASS, 22, 7, pitch=90)
+            for r in (0, 90): s.box((0, .012, 0), (.125, .012, .014), BRASS, .004, roll=r)
+    for side in "LR":
+        sleeve(s, side, SLATE, None, .172, .166)
+        s.limb("Fore_"+side)
+        for y in (.10, .15): s.lathe((0, 0, 0), [(.150, y-.012), (.163, y-.010), (.163, y+.010), (.150, y+.012)], BRASS if y < .12 else BAND, 28)
+    s.limb("Hand_R")                                               # clipboard, its back to the visitor
+    with s.push((-.10, .23, .080)):
+        s.box((0, 0, 0), (.42, .54, .022), "#7b5c3e", .010, grid=.4)
+        s.box((0, -.015, -.018), (.37, .47, .012), WHITE, .003, grid=.4); s.box((.006, -.02, -.026), (.37, .465, .006), "#d9d4c4", .002, grid=.4, roll=1.2)
+        for k in range(9): s.box((-.03 if k % 3 else 0, .15-.042*k, -.031), (.24 if k % 3 else .30, .010, .004), "#7a8088", .001)
+        s.box((0, .255, -.022), (.17, .055, .034), STEEL, .010); s.tube([(-.05, .285, -.02), (.05, .285, -.02)], .014, STEEL, 8)
+        s.box((0, .04, .0125), (.30, .20, .005), WHITE, .003); s.box((0, .115, .016), (.30, .05, .005), SIGNAL, .002)
+        s.text("KNOCKING", (0, .060, .017), .034, NAVY, depth=.004); s.text("MAX 0.3 M/S", (0, -.005, .017), .036, NAVY, depth=.004)
+        s.tube([(.17, .25, .02), (.215, .14, .03), (.20, .02, .025)], .004, INK, 5); s.tube([(.20, .02, .025), (.185, -.12, .022)], .011, SIGNAL, 8)
+    s.finish()
+
+
 WOOD = kit.WOOD
-ALL = {"kettle": crumb, "dune": haggle, "ridge": lens, "polar": nobody, "volcano": rivet}
+ALL = {"kettle": crumb, "dune": haggle, "ridge": lens, "polar": nobody, "volcano": rivet, "halfway": latch}
 if __name__ == "__main__":
     for name in sys.argv[1:] or ALL: ALL[name]()

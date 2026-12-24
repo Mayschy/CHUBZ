@@ -429,6 +429,13 @@ func _hud(delta: float) -> void:
 		nav_line.text = "%s   %s   ·   bearing %03d°" % [title, _km(metres), roundi(bearing_deg) % 360]
 	arrow.visible = metres > Contracts.ZONE * .5 and nav_line.visible
 	arrow.queue_redraw()
+	# Halfway Station has no place on the ground.
+	var orbital = flight.orbital
+	if goal == orbital.HALFWAY or orbital.able() and goal == &"" and flight.express == &"":
+		if orbital.docked(): nav_line.text = "AT HALFWAY STATION   ·   refuelled through the port"
+		elif orbital.busy(): nav_line.text = "HALFWAY STATION   ·   %d m to the port" % orbital.gap()
+		else: nav_line.text = "HALFWAY STATION   ·   %s" % (("%.1f km" % (orbital.gap()*.001) if flight.launched else "160 km up, needs an N-3 port on the nose"))
+		arrow.visible = false
 	# The flag is on another world: say how to get there instead of a bearing.
 	var kryos: bool = Contracts.active() and contract.station == Stations.FLAG.id
 	if kryos and metres > Stations.FLAT:

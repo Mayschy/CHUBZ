@@ -120,7 +120,9 @@ static func lock(contract: Dictionary) -> String:
 		# Nobody has been there: only the first delivery is on the list at home.
 		if client == &"kettle" and Career.level(&"office") < 3:
 			return "Level 3 with %s" % Career.CLIENTS[&"office"].name
-		if client != &"kettle" and CareerJobs.shut(CareerJobs.FAR):
+		if client == &"halfway" and CareerJobs.shut("courier"):
+			return "Needs the parts of the Courier"
+		if not client in [&"kettle", &"halfway"] and CareerJobs.shut(CareerJobs.FAR):
 			return "Needs the parts of Hopper XL"
 		if contract.level > 0 or contract.kind != "delivery":
 			return "Meet %s first" % who.name

@@ -23,6 +23,7 @@ var hull := Hull.new()
 var points := PackedVector3Array()
 var before := PackedVector3Array()
 var knots := [PackedVector3Array(),PackedVector3Array()]   # swapped so that writing never copies
+var drum := DRUM             # more of it is let out beside Halfway Station
 var turn := 0
 var paid := SLACK            # m off the drum
 var length := 0.0            # m along the cable as it lies now
@@ -51,7 +52,7 @@ func _init() -> void:
 	material_override = paint
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-	custom_aabb = AABB(Vector3.ONE*-52,Vector3.ONE*104)
+	custom_aabb = AABB(Vector3.ONE*-220,Vector3.ONE*440)
 
 
 ## Half a tube turned to the viewer by the shader: UV = (around, along).
@@ -166,11 +167,11 @@ func _reel(dt: float, winding: bool, held: bool) -> void:
 		return
 	var over := length-paid
 	if over>.02:
-		paid = minf(DRUM,paid+minf(over*.2+.7*dt,6.*dt))
+		paid = minf(drum,paid+minf(over*.2+.7*dt,6.*dt))
 		calm = 1.6
 	else:
 		calm -= dt
-		if calm>1.6-LAG: paid = minf(DRUM,paid+SPARE/LAG*dt)
+		if calm>1.6-LAG: paid = minf(drum,paid+SPARE/LAG*dt)
 		elif calm<0: paid = maxf(SLACK,paid-dt*.45)
 
 

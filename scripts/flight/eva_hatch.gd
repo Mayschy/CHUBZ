@@ -8,7 +8,10 @@ const BAR := .16                       # the bar stands this far off the part's 
 
 
 static func outward(row: Dictionary, uid: int) -> Vector3:
-	return RocketPart.orientation(row)*(Vector3.FORWARD if uid & RocketStack.OPPOSITE else Vector3.BACK)
+	var turn := RocketPart.orientation(row)
+	# A cabin on its side may have its door in the roof: the crew leaves by the wall instead.
+	var way := turn.z if absf(turn.z.y)<.5 else turn.x
+	return -way if uid & RocketStack.OPPOSITE else way
 
 
 ## Index of the part in front of the hatch of seat `uid` in row `index`, -1 when it is clear.
@@ -21,7 +24,11 @@ static func blocker(rows: Array, parts: Array, positions: Array, index: int, uid
 		if i==index: continue
 		var part: RocketPart = parts[i]
 		var center: Vector3 = basis*(positions[i]-anchor)-BELT
-		var half := Vector3(part.radius+.25,part.height*.5+.52,part.radius+.25)
+		var half := Vector3(part.radius,part.height*.5,part.radius)
+		if RocketPart.lying(rows[i]):
+			var axis := (basis*RocketPart.orientation(rows[i]).y).abs()
+			for k in 3: half[k] = axis[k]*part.height*.5+sqrt(maxf(0.,1.-axis[k]*axis[k]))*part.radius
+		half += Vector3(.25,.52,.25)
 		if center.z+half.z<=.32: continue
 		var box := AABB(center-half,2.*half)
 		if box.has_point(REST) or box.has_point(DOOR): return i

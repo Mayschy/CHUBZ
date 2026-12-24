@@ -339,6 +339,8 @@ func _grant(peer: int, uid: int) -> void:
 		reason = "That seat is gone"
 	elif flight.jobs.seat_uid == uid:
 		reason = flight.jobs.seat_note()
+	elif flight.chairs.keeps(uid, peer):
+		reason = "Cockpit taken"
 	elif seats.has(uid) and seats[uid] != peer:
 		reason = "Cockpit taken" if kind == "pilot" else "Jump seat taken" if kind == "chair" else "Crew pod taken"
 	if reason != "":
@@ -844,7 +846,7 @@ func receive_pose(peer: int, stamp: float, planet: PackedFloat64Array, yaw: floa
 	if emotion & EVA.FLAG:
 		if not eva_crew.has(peer) or not out: return
 		var point := Vector3(planet[0],planet[1],planet[2])
-		if not point.is_finite() or (point+EVA.BELT-EVA.EXIT).length()>EVA.LIMIT+1.: return
+		if not point.is_finite() or (point+EVA.BELT-EVA.EXIT).length()>EVA.REACH+4.: return
 	else:
 		_repack_pose(peer, flight.world.local(planet), elapsed if out else 0.0, target_id)
 	_relay(peer, stamp, planet, yaw, look, emotion, out)

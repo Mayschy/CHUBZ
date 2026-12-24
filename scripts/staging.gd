@@ -74,7 +74,7 @@ func properties() -> void:
 	props.text = "Select a part to inspect" if not spec else "%s   /   %d kg dry\n%s" % [
 		spec.title,spec.dry_mass,"Side rail" if row.id in RocketPart.RADIAL else spec.diameter(false)+" to "+spec.diameter(true)]
 	# v19: only the free-camera workshop has symmetry (in the hangar 1-4 are emotions).
-	if row and row.id in ["lamp","rcs","solar","sunbook","drogue","fin","wing","brace","ejector"] and editor.has_method("symmetry"):
+	if row and row.id in ["lamp","rcs","solar","sunbook","drogue","side_chute","fin","wing","brace","ejector"] and editor.has_method("symmetry"):
 		props.text += "\nSymmetry   2 / 3 / 4"
 	if spec and spec.solid:
 		props.text += "\n42 kN   /   Solid fuel   /   Fixed thrust"

@@ -164,10 +164,10 @@ func _bays(dt: float) -> void:
 				if was<=0.: continue
 				var now := was
 				var most: float = Goods.trait_of(cells[i],"g",INF)
-				if g>most: now -= (g-most)*Goods.trait_of(cells[i],"per_g")*dt
+				if g>most: now -= (g-most)*Goods.trait_of(cells[i],"per_g")*dt*(2. if row.get("door",false) else 1.)
 				elif now<1.: now = minf(1.,now+Goods.trait_of(cells[i],"calm")*dt)
 				if touch>Goods.trait_of(cells[i],"touch",INF) and body==flight.rocket:
-					now -= (touch-Goods.trait_of(cells[i],"touch"))*Goods.trait_of(cells[i],"per_touch")+.05
+					now -= (touch-Goods.trait_of(cells[i],"touch"))*Goods.trait_of(cells[i],"per_touch")*(2. if row.get("door",false) else 1.)+.05
 				if now==was: continue
 				Cargo.set_condition(row,i,maxf(0.,now))
 				if now>0.: continue
@@ -226,7 +226,7 @@ func blast(at: Vector3) -> void:
 		for i in body.stack.parts.size():
 			var part: RocketPart = body.stack.parts[i]
 			var local: Vector3 = body.to_local(at)-body.stack.positions[i]
-			gap = minf(gap,Vector2(maxf(0.,Vector2(local.x,local.z).length()-part.radius),maxf(0.,absf(local.y)-part.height*.5)).length())
+			gap = minf(gap,part.clearance(body.stack.entries[i] if i<body.stack.entries.size() else {},local))
 		if gap<WRECK:
 			body.impact_speed = maxf(body.impact_speed,16.)
 			body._break_up(at)

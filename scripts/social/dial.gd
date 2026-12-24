@@ -139,6 +139,13 @@ func item(at:Vector2,id:int):
 			stroke(-4,5,7,-4,6,WHITE)
 			draw_colored_polygon(PackedVector2Array([Vector2(0,3),Vector2(6,-18),Vector2(19,3)]),AMBER)
 			stroke(6,-18,19,3,4,WHITE)
+		6:
+			stroke(-3,-6,-3,11,17,Color("ff5b4a"))
+			stroke(-3,2,-3,7,14,WHITE)
+			stroke(-3,-19,-3,-15,7,INK)
+			stroke(-9,-20,5,-22,4,AMBER)
+			stroke(1,-17,16,-14,4,WHITE)
+			stroke(14,-14,18,-13,8,INK)
 		_:
 			stroke(-8,0,8,0,2,Color("cbe8eea0"))
 			stroke(0,-8,0,8,2,Color("cbe8eea0"))
@@ -181,16 +188,16 @@ func pointer(on:CanvasItem,mid:Vector2,mouse:Vector2):
 	on.draw_circle(at,5,AMBER)
 
 func hotbar(base:Vector2,row:Dictionary,tip:String):
-	for i in 6:
+	for i in row.bag.size():
 		var lit:bool=i==row.slot
 		var id:int=row.bag[i]
-		var point:=base+Vector2((i-2.5)*106+(-6 if i<4 else 6),-5 if lit else 0)
+		var point:=base+Vector2((i-(row.bag.size()-1)*.5)*106+(-6 if i<4 else 6),-5 if lit else 0)
 		var rect:=Rect2(point-Vector2(49,39),Vector2(98,78))
 		draw_style_box(focus if lit else small,rect)
 		draw_style_box(digit,Rect2(rect.position+Vector2(6,5),Vector2(20,21)))
 		text_at(rect.position+Vector2(16,15),str(i+1),14,TEAL if lit else WHITE)
 		item(point+Vector2(4,-9),id if i==0 or id else -1)
-		text_at(point+Vector2(0,22),Kit.ITEMS[id] if i==0 or id else "Free",16,WHITE if i==0 or id else Color("bcd7df"))
+		text_at(point+Vector2(0,22),Kit.ITEMS[id] if i==0 or id else "Free",15 if id==6 else 16,WHITE if i==0 or id else Color("bcd7df"))
 		if lit: stroke(point.x-15,point.y+39,point.x+15,point.y+39,4,TEAL)
 	var w:=font.get_string_size(tip,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+42
 	draw_style_box(pill,Rect2(base-Vector2(w*.5,86),Vector2(w,34)))

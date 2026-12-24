@@ -1,5 +1,5 @@
 extends Node3D
-## One of the five station people: a Chubz rig (scripts/chubz/chubz.gd) with its own
+## One of the station people: a Chubz rig (scripts/chubz/chubz.gd) with its own
 ## proportions and suit colours, dressed in assets/models/people/<client>.glb
 ## (tools/build_people.py). Faces +Z, feet on y = 0, same size as a player at scale 1.
 ##     person.build(&"kettle"); person.mood = "JOY"; person.animate(dt) once per frame
@@ -21,6 +21,8 @@ const LOOKS := {
 		"gear":Vector3.ZERO,"sway":.35,"eyes":[.88,.62]},
 	&"volcano": {"suit":["454b52","d3682e","33383e"],"frame":Vector3(1.20,1.06,1.10),"hoist":.03,"legs":1.15,"splay":.16,"foot":Vector3(1.25,1.,1.2),"stance":.30,
 		"socket":Vector3(.655,.80,0),"gear":Vector3(4,0,6),"sway":.3,"eyes":[.92,.78]},
+	&"halfway": {"suit":["4a5a6d","b9762f","2e3946"],"frame":Vector3(.94,1.08,.92),"hoist":.05,"legs":1.25,"splay":-.04,"foot":Vector3(.95,1.,.96),"stance":.2,
+		"aerial":.8,"hold":Vector3(.50,.80,.74),"gear":Vector3(-20,-16,0),"sway":.2,"eyes":[.92,.60]},
 }
 
 static var _paints := {}

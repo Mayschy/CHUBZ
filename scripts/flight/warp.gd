@@ -226,6 +226,9 @@ func canopy() -> bool:
 
 func _space_limit(target: int) -> String:
 	var b := flight.rocket
+	if flight.orbital.docked(): return ""
+	if flight.orbital.busy() or flight.orbital.met and flight.orbital.gap() < 30000.0:
+		return "station ahead: x4 maximum" if target > 4 else ""
 	if target >= 10 and b.world.icy: return "Kryos proximity: x4 maximum"
 	if target == 100:
 		if b.altitude() < 200000.0:

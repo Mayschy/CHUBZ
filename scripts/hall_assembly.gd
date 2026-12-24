@@ -5,7 +5,7 @@ signal notice_requested(text: String, tint: Color)
 signal selection_requested(index: int)
 
 const RADIAL := RocketPart.RADIAL
-const THICKNESS := {"sunbook":1.24,"solar":.45,"drogue":.4,"ladder":.38,"crew_rail":.2,"leg":.40,"big_leg":1.12,"rcs":.56,"lamp":.216,"fin":.184,"wing":.184,"brace":.246,"ejector":.246}
+const THICKNESS := {"sunbook":1.24,"solar":.45,"drogue":.4,"side_chute":.56,"ladder":.38,"crew_rail":.2,"leg":.40,"big_leg":1.12,"rcs":.56,"lamp":.216,"fin":.184,"wing":.184,"brace":.246,"ejector":.246}
 const RAIL_CATCH := 1.1           # rocket metres along the hull
 const RAIL_PULL := .45
 var hall: HallSession
@@ -157,8 +157,9 @@ func rebuild(reset := false) -> void:
 func weigh() -> float:
 	var mass := 0.0
 	var moment := Vector3.ZERO
+	var chairs := RocketStack.chair_loads(Workshop.layout)
 	for entry in Workshop.layout:
-		var wet := Cargo.wet_mass(Workshop.part(entry),entry)
+		var wet: float = Cargo.wet_mass(Workshop.part(entry),entry)+chairs.get(int(entry.uid),0.)
 		mass += wet
 		moment += local_of(entry) * wet
 	if mass > 0.0:
@@ -211,13 +212,15 @@ func spawn_part(id: String,base: Vector3) -> RigidBody3D:
 	body.collision_mask = hall.FLOOR_LAYER | hall.ATTACHED_LAYER | hall.FREE_LAYER | hall.RAIL_LAYER | hall.GANTRY_LAYER | 8
 	body.axis_lock_angular_x = true
 	body.axis_lock_angular_z = true
-	body.mass = maxf(1.,part.dry_mass+part.propellant)   # the crew rail weighs nothing on paper
+	body.mass = maxf(1.,part.dry_mass+part.propellant)
 	body.linear_damp = 1.2
 	body.angular_damp = 6.0
 	body.continuous_cd = true
 	body.set_meta("id",id)
 	body.set_meta("home",base)
 	body.set_meta("flipped",false)
+	body.set_meta("tilt",0)
+	body.set_meta("roll",0)
 	body.set_meta("turn",0.0)
 	var model := part.model.instantiate()
 	model.scale = Vector3.ONE * hall.K
@@ -237,6 +240,8 @@ func best_snap(body: Node3D) -> Dictionary:
 	var id: String = body.get_meta("id")
 	var part: RocketPart = Workshop.CATALOG[id]
 	var flipped: bool = body.get_meta("flipped",false)
+	var tilt: int = body.get_meta("tilt",0)
+	var roll: int = body.get_meta("roll",0)
 	var rotation_step: float = body.get_meta("turn",0.)
 	hall.snap_blocked = ""
 	if not hall.hanging:
@@ -251,13 +256,13 @@ func best_snap(body: Node3D) -> Dictionary:
 	var best_distance := hall.SNAP / hall.K
 	var by_kind := free_ports_by_kind()
 	var turns := [rotation_step]
-	if id in RADIAL:
+	if id in RADIAL or tilt:
 		turns = []
 		by_kind = {"mount": by_kind.get("mount", [])}
 		for k in RocketPart.RAIL_COUNT:
 			turns.append(k * 4.0 / RocketPart.RAIL_COUNT)
 	for turn in turns:
-		var entry := {"id":id,"pos":Vector3.ZERO,"turn":turn,"flipped":flipped,"uid":-99,"limit":100,"stage":0,"stop":-1}
+		var entry := {"id":id,"pos":Vector3.ZERO,"turn":turn,"flipped":flipped,"tilt":tilt,"roll":roll,"uid":-99,"limit":100,"stage":0,"stop":-1}
 		for port in part.sockets(entry):
 			# The outward clamp must stay available for the booster.
 			if port.kind=="clamp": continue
@@ -278,11 +283,11 @@ func best_snap(body: Node3D) -> Dictionary:
 				if overlaps(test):
 					continue
 				var world := hall.rocket.to_global((pos - cap.pos) * hall.K)
-				if world.y - part.height * hall.K / 2 < .05:
+				if world.y - part.half(entry) * hall.K < .05:
 					hall.snap_blocked = "No room under the rocket: raise the crane (panel, E)"
 					continue
 				best_distance = distance
-				best = {"pos":pos,"turn":turn,"flipped":flipped}
+				best = {"pos":pos,"turn":turn,"flipped":flipped,"tilt":tilt,"roll":roll}
 				if f.kind=="mount":
 					best.offset = pos.y-f.pos.y
 	if not best.is_empty():
@@ -362,6 +367,9 @@ func attach(body: RigidBody3D,hit: Dictionary) -> void:
 	var id: String = body.get_meta("id")
 	var row := Workshop.item(id,hit.pos,hit.turn)
 	if hit.get("flipped",false): row.flipped = true
+	if hit.get("tilt",0):
+		row.tilt = hit.tilt
+		if hit.roll: row.roll = hit.roll
 	if Workshop.stages < 256 and Workshop.part(row).action()=="Split":
 		row.stage = Workshop.stages
 		Workshop.stages += 1
@@ -394,9 +402,11 @@ func detach(uid: int) -> bool:
 	body.global_position = world.origin + Vector3(0,.3,0)
 	body.rotation.y = world.basis.get_euler().y
 	body.set_meta("turn",row.turn)
-	if row.get("flipped",false):
-		body.set_meta("flipped",true)
-		body.get_child(0).rotation.x = PI
+	if RocketPart.lying(row): body.set_meta("turn",0.)     # that was the side of the hull
+	body.set_meta("flipped",row.get("flipped",false))
+	body.set_meta("tilt",row.get("tilt",0))
+	body.set_meta("roll",row.get("roll",0))
+	hall.grip.settle(body)
 	body.linear_velocity = Vector3(0,1.0,0)
 	notice_requested.emit("%s detached" % part.title,SetDressing.WARNING)
 	return true
@@ -424,7 +434,8 @@ func show_ghost(id: String,hit: Dictionary) -> void:
 
 func rescue_lost_parts() -> void:
 	for body in hall.free_parts.get_children():
-		var floor_y: float = Workshop.CATALOG[body.get_meta("id")].height*hall.K*.5
+		var spec: RocketPart = Workshop.CATALOG[body.get_meta("id")]
+		var floor_y: float = (spec.radius if hall.grip.tilt_of(body)%2 else spec.height*.5)*hall.K
 		if body.global_position.y<floor_y-.035:
 			body.global_position.y = floor_y+.005
 			body.linear_velocity.y = maxf(0,body.linear_velocity.y)

@@ -300,7 +300,7 @@ func _send_state() -> void:
 			listed.append(body)
 	ints.append_array([listed.size(), 1 if full else 0])
 	for body: RigidBody3D in listed:
-		ints.append_array([_net_id(body), int(body.get_meta("flipped")) + 2 * int(body.get_meta("turn"))])
+		ints.append_array([_net_id(body), RemoteGrip.tilt_of(body) + 4 * int(body.get_meta("turn")) + 16 * int(body.get_meta("roll", 0))])
 		if full:
 			ints.append(kinds.find(String(body.get_meta("id"))))
 		var bp := body.global_position
@@ -593,9 +593,11 @@ func _client_frame(delta: float) -> void:
 			if body:
 				body.global_transform = Transform3D(Basis(a[2].slerp(b[2], w)), a[1].lerp(b[1], w))
 				var flags: int = (a if w < .5 else b)[3]
-				if body.get_meta("flipped") != (flags & 1 == 1) or int(body.get_meta("turn")) != flags >> 1:
-					body.set_meta("flipped", flags & 1 == 1)
-					body.set_meta("turn", float(flags >> 1))
+				if RemoteGrip.tilt_of(body) + 4 * int(body.get_meta("turn")) + 16 * int(body.get_meta("roll", 0)) != flags:
+					body.set_meta("flipped", flags & 3 == 2)
+					body.set_meta("tilt", flags & 3 if flags & 1 else 0)
+					body.set_meta("turn", float(flags >> 2 & 3))
+					body.set_meta("roll", flags >> 4)
 					RemoteGrip.animate(body, 0., false, false)
 	# Tossed parts follow their holder's toss; a finished toss lands the model.
 	var now_tossed := {}
@@ -644,7 +646,7 @@ func _ghost_step() -> void:
 	elif not hall.hanging:
 		text = "%s   %s" % [what, "bring it under the crane hook" if body.get_meta("id") == "capsule" else "hook a capsule first"]
 	else:
-		text = "%s   bring it close to a free socket   R turn / T flip / wheel distance" % what
+		text = "%s   bring it close to a free socket   R turn / T lay over / wheel distance" % what
 	hall.target_label.text = text + together
 
 

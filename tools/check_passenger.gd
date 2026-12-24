@@ -82,7 +82,7 @@ func run() -> void:
 	var sockets: Array = pod.sockets(entry)
 	var rails := sockets.filter(func(s): return s.kind == "mount")
 	check(sockets.any(func(s): return s.name == "top" and s.size == "Small") and sockets.any(func(s): return s.name == "bottom" and s.size == "Small"),"Small couplings top and bottom")
-	check(rails.size() == 24 and rails.all(func(s): return s.accepts == ["rung","utility"]),"Pod rails take ladders, lights and legs only")
+	check(rails.size() == 24 and rails.all(func(s): return s.accepts == ["rung","utility","end"]),"Pod rails take ladders, lights, legs and lying parts only")
 
 	# engine + tank + pod + capsule: valid, one pilot and one passenger seat.
 	workshop.stages = 1
