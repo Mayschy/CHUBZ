@@ -29,6 +29,9 @@ func assemble() -> OrbitalModel:
 	var skin := _space_paint()
 	for mesh: MeshInstance3D in find_children("*","MeshInstance3D",true,false):
 		mesh.visibility_range_end = FAR
+		# 23 m a tick against a shadow map that is laid out over the world: its texels jump in
+		# every frame and the trusses blink. The baked occlusion does without.
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mesh.visibility_range_end_margin = 60
 		for i in mesh.mesh.get_surface_count():
 			var now := mesh.get_surface_override_material(i)

@@ -13,13 +13,13 @@ def slab(s, color, edge=CONCRETE, mark=CREAM, ring=AMBER, grid=5):
     for q in (-1, 1):
         s.box((0, -.13, q*(HALF+.8)), (HALF*2+3.2, .30, 1.6), edge, .06, grid=grid)
         s.box((q*(HALF+.8), -.13, 0), (1.6, .30, HALF*2), edge, .06, grid=grid)
-        s.box((0, .017, q*(HALF-1.4)), (HALF*2-3, .012, .4), mark, .003, grid=20)
-        s.box((q*(HALF-1.4), .017, 0), (.4, .012, HALF*2-3), mark, .003, grid=20)
-    s.lathe((0, .012, 0), [(15.2, 0), (15.2, .012), (13.9, .012), (13.9, 0)], ring, 80)
-    s.lathe((0, .012, 0), [(7.0, 0), (7.0, .012), (6.5, .012), (6.5, 0)], mark, 60)
-    for x in (-3.4, 3.4): s.box((x, .02, 0), (1.3, .014, 7.6), mark, .003)
-    s.box((0, .02, 0), (5.6, .014, 1.3), mark, .003)
-    for i in range(7): s.box((-29.6-.95*i, .02, 0), (.5, .012, 5.4), AMBER if i % 2 else NAVY, .003, yaw=26)
+        s.box((0, .024, q*(HALF-1.4)), (HALF*2-3, .012, .4), mark, .003, grid=20)
+        s.box((q*(HALF-1.4), .025, 0), (.4, .012, HALF*2-3), mark, .003, grid=20)
+    s.lathe((0, .018, 0), [(15.2, 0), (15.2, .012), (13.9, .012), (13.9, 0)], ring, 80)
+    s.lathe((0, .018, 0), [(7.0, 0), (7.0, .012), (6.5, .012), (6.5, 0)], mark, 60)
+    for x in (-3.4, 3.4): s.box((x, .035, 0), (1.3, .014, 7.6), mark, .003)
+    s.box((0, .035, 0), (5.6, .014, 1.3), mark, .003)
+    for i in range(7): s.box((-29.6-.95*i, .026, 0), (.5, .012, 5.4), AMBER if i % 2 else NAVY, .003, yaw=26)
 
 
 def ribbon(s, pts, width, color, y=.02, glow=None, seed=1):
@@ -50,7 +50,7 @@ def service(s, body, trim, roof, sign=(18, 0, 47), title="", board=NAVY, tank="r
     with s.push((-36, 0, 0), yaw=90):                     # local +z looks at the pad
         s.box((0, .075, 0), (2.4, .15, 2.4), CONCRETE, .05, hit=True)
         s.box((0, .92, 0), (1.12, 1.55, .7), body, .13, hit=True)
-        s.box((0, .28, .02), (1.18, .24, .74), NAVY, .05); s.box((0, 1.64, .0), (1.2, .2, .76), trim, .07)
+        s.box((0, .28, .01), (1.18, .24, .77), NAVY, .05); s.box((0, 1.64, .0), (1.2, .2, .76), trim, .07)
         s.box((0, 1.12, .345), (.78, .52, .04), DARK, .02)
         s.ball((0, 1.76, 0), .14, NAVY, (1, .5, 1), 14, rows=6)
         for x in (-.95, .95): s.tube([(x, .1, -.6), (x, 2.75, -.6)], .07, STEEL, 8); s.solid((x, 1.4, -.6), (.12, 2.7, .12))
@@ -103,7 +103,7 @@ def service(s, body, trim, roof, sign=(18, 0, 47), title="", board=NAVY, tank="r
         s.lamp((0, 4.6, -1.8), "#ffd9a0", 12, 5.)
     s.lamp((-34, 3.4, 0), "#ffd9a0", 14, 5.)
     s.part("Pad")
-    s.text(title, (0, .025, 24), 2.2, CREAM, yaw=180, pitch=-90, depth=.012); s.text("FUEL", (-22, .025, -6), 1.3, AMBER, yaw=180, pitch=-90, depth=.012)
+    s.text(title, (0, .036, 24), 2.2, CREAM, yaw=180, pitch=-90, depth=.012); s.text("FUEL", (-22, .036, -6), 1.3, AMBER, yaw=180, pitch=-90, depth=.012)
 
 
 def kettle():
@@ -166,7 +166,7 @@ def polar():
     g = np.random.default_rng(3)
     for i in range(30):                                           # cracks filled with ice, drifts over the markings
         x, z = g.uniform(-38, 38, 2)
-        ribbon(s, wander(g, x, z, 6, 2.2), .13, "#4f86a8", .024, None, i)
+        ribbon(s, wander(g, x, z, 6, 2.2), .13, "#4f86a8", .036, None, i)
     for i in range(30):                                           # banks blown against the kerb
         t = g.uniform(-40, 40); q = g.integers(4); e = g.uniform(39.5, 43)
         x, z = [(t, e), (t, -e), (e, t), (-e, t)][q]
@@ -254,7 +254,7 @@ def dune():
     g = np.random.default_rng(5)
     for i in range(9):
         for k in range(9):
-            if (i+k) % 2: s.box((-35.5+8.9*i, .008, -35.5+8.9*k), (8.6, .012, 8.6), "#a87a54", .003, grid=20)
+            if (i+k) % 2: s.box((-35.5+8.9*i, .012, -35.5+8.9*k), (8.6, .012, 8.6), "#a87a54", .003, grid=20)
     for i in range(18):
         a = g.uniform(0, 2*math.pi); r = g.uniform(32, 47)
         x, z = max(-41, min(41, math.sin(a)*r)), max(-41, min(41, math.cos(a)*r))
@@ -438,7 +438,7 @@ def volcano():
     g = np.random.default_rng(12)
     for i in range(10):
         for k in range(10):
-            if g.random() < .5: s.box((-36+8*i, .008, -36+8*k), (7.7, .012, 7.7), "#4a4a51", .003, grid=20)
+            if g.random() < .5: s.box((-36+8*i, .012, -36+8*k), (7.7, .012, 7.7), "#4a4a51", .003, grid=20)
     s.part("Cracks")
     for i in range(26):                                             # glowing seams around the pad
         a = g.uniform(0, 2*math.pi); r = g.uniform(44, 56)

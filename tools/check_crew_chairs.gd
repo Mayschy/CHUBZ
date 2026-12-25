@@ -239,17 +239,19 @@ func alone() -> void:
 	f.pilot.mode = "Coast"
 	check(s.pilot_way()==c.uid,"Engines off: the way is open")
 	await tap(KEY_E)
-	check(b.seat=="chair" and s.pilot_out() and f.eva_busy(),"A tap on E: out in the chair")
+	check(b.seat=="pilot","E only rolls the ship")
+	await tap(KEY_U)
+	check(b.seat=="chair" and s.pilot_out() and f.eva_busy(),"U: out in the chair")
 	f.throttle_command = 1.
 	f.guide()
 	var stage: int = f.stage
 	f.launch_or_stage()
 	for i in 3: await physics_frame
 	check(f.rocket.throttle==0. and f.pilot.mode=="" and f.stage==stage,"Engines, staging, autopilot are locked")
-	await tap(KEY_E)
-	check(b.seat=="pilot" and f.pilot.mode!="","E: back, the autopilot goes on (%s)" % f.pilot.mode)
+	await tap(KEY_U)
+	check(b.seat=="pilot" and f.pilot.mode!="","U: back, the autopilot goes on (%s)" % f.pilot.mode)
 	f.pilot.mode = ""
-	await tap(KEY_E)
+	await tap(KEY_U)
 	s.test_heat = 150.
 	for i in 5: await physics_frame
 	check(b.seat=="pilot","Heat brings him in")
@@ -258,7 +260,7 @@ func alone() -> void:
 	c.hood = 0.
 	for i in 3: await physics_frame
 	# The cable.
-	await tap(KEY_E)
+	await tap(KEY_U)
 	f.rocket.angular_velocity = Vector3.ZERO
 	for i in 3: await physics_frame
 	check(b.exit_state()[0]=="ok","F lets go of the chair: %s" % [b.exit_state()])

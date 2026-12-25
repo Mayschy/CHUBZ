@@ -7,7 +7,7 @@ extends Node3D
 ## A chair is a seat of kind "chair" like any pod (seats.gd, flight_net.gd). Whoever sits in it
 ## moves it and sends its place; the host passes that on and closes the hoods.
 ##
-## v0.0.41: the pilot may ride too, alone or as the host: in flight a tap on E takes him out while
+## v0.0.41: the pilot may ride too, alone or as the host: in flight U takes him out while
 ## the engines rest, E takes him back, and heat or the ground do it for him. His cockpit stays his,
 ## everything it does is locked meanwhile (launch.gd eva_busy), an autopilot waits for him.
 
@@ -28,7 +28,6 @@ const EYE := .68
 const YAW := 1.9
 const PITCH := Vector2(-1.35,1.25)
 const SEND := 1./20.
-const TAP := 280                   # ms: a short E is the way out, a long one rolls the ship
 const HOME_AGL := 2000.0           # m: falling below this the pilot is back in his seat
 
 var flight
@@ -47,7 +46,6 @@ var ui := CanvasLayer.new()
 var hint: Label
 var home := -1                     # the cockpit that waits for the local pilot
 var kept := ""                     # and what its autopilot was doing
-var pressed_at := 0
 var offered := 0.0
 ## Test hook: Vector2(around, along) instead of the keys.
 var test_drive: Variant = null
@@ -503,19 +501,20 @@ func _input(event: InputEvent) -> void:
 		view.x = clampf(view.x-event.relative.x*amount,-YAW,YAW)
 		view.y = clampf(view.y-event.relative.y*amount*(-1 if Navigation.options.invert else 1),PITCH.x,PITCH.y)
 		return
-	if not event is InputEventKey or event.echo or event.physical_keycode!=KEY_E or busy() or flight.boarding.outside: return
-	if flight.people.talking() or flight.people.latch.addressed(): return      # docked: E talks to Latch
+	if not event is InputEventKey or event.echo or not event.pressed or not event.physical_keycode in [KEY_E,KEY_U]: return
+	if busy() or flight.boarding.outside or flight.people.talking(): return
+	# U unbuckles, as in the Horizon. The pilot has only this one: E rolls the ship.
+	var unbuckle: bool = event.physical_keycode==KEY_U
 	if flight.boarding.seat==Seats.PILOT:
-		# The same key rolls the ship, so only a short tap is the way out.
-		if event.pressed: pressed_at = Time.get_ticks_msec()
-		elif Time.get_ticks_msec()-pressed_at<TAP and pilot_way()>=0: ride(pilot_way())
+		if unbuckle and pilot_way()>=0:
+			get_viewport().set_input_as_handled()
+			ride(pilot_way())
 		return
-	if not event.pressed: return
-	if pilot_out():
+	if pilot_out() and (unbuckle or not flight.people.latch.addressed()):
 		get_viewport().set_input_as_handled()
-		pressed_at = -TAP              # letting go of this key is no tap
 		return_home()
 		return
+	if unbuckle or flight.people.latch.addressed(): return      # docked: E talks to Latch
 	if not flight.net: return
 	var uid := way_in()
 	if uid<0: uid = way_out()
@@ -650,7 +649,7 @@ func _process(dt: float) -> void:
 		if offered>0. and (offered<9. or not flight.faults.list.is_empty()):
 			hint.visible = true
 			hint.offset_top = 326             # below the hotbar
-			hint.text = "Tap E   Out to the jump seat     (autopilot waits)" if flight.pilot.mode!="" else "Tap E   Out to the jump seat"
+			hint.text = "U   Out to the jump seat     (autopilot waits)" if flight.pilot.mode!="" else "U   Out to the jump seat"
 	if not active: return
 	hint.offset_top = 222
 	if own.is_empty() or not own.chair.visible:
@@ -670,7 +669,7 @@ func _words(c: Dictionary) -> String:
 	if flight.net==null and not flight.launched and stopped=="": return "JUMP SEAT    •    W / S   Along the rail     A / D   Around the hull     F   Get off     E   Cockpit"
 	if stopped: return "JUMP SEAT    •    "+stopped
 	var words := "JUMP SEAT    •    W / S   Along the rail     A / D   Around the hull"
-	if pilot_out(): words += "     E   Back to the cockpit"
+	if pilot_out(): words += "     U   Back to the cockpit"
 	elif flight.net and way_in()>=0: words += "     E   Climb inside"
 	if flight.launched and flight.boarding.exit_state()[0]=="ok": words += "     F   "+("Get off" if c.body.on_ground else "Let go, on the cable")
 	return words+"     I   Outside view"

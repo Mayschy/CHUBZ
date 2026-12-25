@@ -73,6 +73,15 @@ func put(at: Vector3, speed := Vector3.ZERO, lean := .0):
 	b.reset_physics_interpolation()
 
 
+func shift(down: bool):
+	var e := InputEventKey.new()
+	e.keycode = KEY_SHIFT
+	e.physical_keycode = KEY_SHIFT
+	e.pressed = down
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+
 func until(what: Callable, seconds: float) -> float:
 	for i in int(seconds*60):
 		if what.call(): return i/60.
@@ -111,10 +120,16 @@ func docking():
 	await ticks(60*8)
 	check(f.rocket.liquid_fuel()>fuel+400.,"Refuelled through the port: %.0f kg" % f.rocket.liquid_fuel())
 	check(f.warp.blocker(100)=="","Time may run x100 at the port (%s)" % f.warp.blocker(100))
-	f.throttle_command = 1.
-	await ticks(3)
-	check(o.state==o.LEAVING,"Shift lets the ship go")
-	f.throttle_command = 0.
+	# The real key, not the command: v0.0.41 undocked only for the autopilot and for this check.
+	shift(true)
+	await ticks(15)
+	shift(false)
+	await ticks(5)
+	check(o.docked(),"A touch of Shift changes nothing")
+	shift(true)
+	await ticks(60)
+	shift(false)
+	check(o.state==o.LEAVING,"Shift held lets the ship go")
 	var away := await until(func(): return o.state==o.FREE,60.)
 	check(away<30. and o.gap()>85. and f.rocket.basis.y.dot(o.global_basis.y)>.9,"Clear of the port after %.0f s, %.0f m, %.2f" % [away,o.gap(),f.rocket.basis.y.dot(o.global_basis.y)])
 	await ticks(120)

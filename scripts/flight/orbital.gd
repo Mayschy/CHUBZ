@@ -26,6 +26,7 @@ const PULL := 5.6                # m/s
 const PULL_LINE := 4.0           # times faster with a line of the crew
 const HOOK_REACH := 9.0          # m from a hand to a hook
 const LET_GO := 170.0            # m, clear of the station again
+const UNDOCK_HOLD := .7          # s on Shift: a touch of the key is no farewell
 const PUMP := 160.0              # kg/s
 const TELL := 1.0                # s between news for the guests
 
@@ -47,6 +48,7 @@ var clear := true                # the ship was away since the last visit
 var visits := 0                  # dockings of this flight
 var docked_for := 0.0
 var told_outside := 0.0
+var pulling := 0.0               # s the pilot has asked for thrust at the port
 var lined := false               # the crew took a line across on this visit
 var model: Node3D
 var layer := 0
@@ -470,7 +472,9 @@ func _host(dt: float) -> void:
 	told_outside -= dt
 	if state!=FREE:
 		if not b.tow.is_valid(): _hold(true)
-		if state==DOCKED and (flight.throttle_command>.05): undock()
+		# The command is cut in every tick, so it never grows: it is the key that counts.
+		pulling = pulling+dt if state==DOCKED and flight.throttle_command>0. else 0.
+		if pulling>UNDOCK_HOLD: undock()
 		flight.throttle_command = 0
 		b.throttle = 0
 		b.steering = Vector3.ZERO

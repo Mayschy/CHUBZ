@@ -27,6 +27,9 @@ func build(id: String, dust := Color("#8f8a72"), cover := Color.WHITE, amount :=
 	var own := {}
 	for mesh: MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):
 		mesh.visibility_range_end = 5000
+		# The occlusion is baked into the vertices: the engine's own simplification smeared it over
+		# the pads in grey patches that jumped with the distance.
+		mesh.lod_bias = 1000.
 		mesh.gi_mode = GeometryInstance3D.GI_MODE_STATIC
 		if mesh.name=="Glazing": mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for i in mesh.mesh.get_surface_count():

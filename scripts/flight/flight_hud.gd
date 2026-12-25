@@ -252,7 +252,7 @@ func refresh(t: FlightSession.Telemetry, delta: float) -> void:
 		info += flight.staging.remaining()
 		if flight.orbital.docked() or flight.orbital.busy():
 			var o = flight.orbital
-			if o.docked(): info += "\nG   %s\nShift   Undock" % (flight.pilot.status if flight.pilot.mode else "Home on autopilot" if flight.hopper else "")
+			if o.docked(): info += "\nG   %s\nHold Shift   Undock" % (flight.pilot.status if flight.pilot.mode else "Home on autopilot" if flight.hopper else "")
 			elif o.state==o.PULLED: info += "\nThe station pulls you in"+("" if o.line else "\nA line to an orange ring: 4x faster")
 			else: info += "\nClear of the station soon"
 		elif flight.hopper and flight.pilot.mode in DOCKING:
