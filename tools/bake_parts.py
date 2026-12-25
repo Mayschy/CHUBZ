@@ -28,7 +28,7 @@ SOURCE = ROOT/"assets/source/parts"
 MODELS = ROOT/"assets/models"
 TEXTURES = ROOT/"assets/textures/parts"
 
-BIG = "big_leg tank wide titan capsule passenger lounge horizon booster heavy quad cargo_bay engine".split()
+BIG = "big_leg tank wide titan capsule passenger lounge horizon booster heavy quad cargo_bay engine duo big_booster hold".split()
 SMALL = ("adapter aurora battery brace chute collar crate_large crate_small dispatch drogue ejector engine_cover fairing fin "
          "heavy_cover hoist jetpack ladder lamp leaf leg rcs ring shield shoulder solar sunbook sunframe sunleaf taper titan_ring titan_shield wide_ring wing").split()
 # Lights, glass, solar cells and printed labels keep their own materials: code
@@ -60,11 +60,18 @@ RECIPES = {
     "Gold foil": dict(color="#f2b445", rough=.26, metal=.85, kind="metal", grime=.25, tone=.3),
     "Cargo strap": dict(color="#3a4650", rough=.85, kind="rubber", grime=.5),
     "Pip yellow": dict(color="#ffb02a", rough=.42, chips=.75, grime=.6),
+    "Heat tile": dict(color="#34373c", rough=.86, kind="rubber", chips=.5, grime=.35, tone=.22, under="#8d8579", under_metal=0),
+    "Heat tile dark": dict(color="#26282d", rough=.90, kind="rubber", chips=.5, grime=.35, tone=.22, under="#8d8579", under_metal=0),
+    "Heat tile pale": dict(color="#4a4b4e", rough=.82, kind="rubber", chips=.5, grime=.4, tone=.25, under="#9b9284", under_metal=0),
+    "Warning stripe": dict(color="#ffb02a", rough=.45, chips=.85, grime=.7, tone=.14),
+    "Bay liner": dict(color="#71858b", rough=.50, metal=.25, chips=.5, grime=.6, tone=.14),
+    "Tread mat": dict(color="#3a444c", rough=.74, kind="rubber", chips=.5, grime=.6),
     "Ceramic trim": dict(color="#e6dcc0", rough=.40, chips=.5, grime=.6),
 }
 # Enamel shells that get panel lines: vertical seams, height step of the rings.
 PANELS = {"tank": (8, .45), "wide": (10, .57), "titan": (12, .7), "capsule": (8, .5), "passenger": (8, .5), "lounge": (10, .5), "horizon": (10, .5),
-          "booster": (6, .6), "battery": (8, .3), "adapter": (8, .4), "taper": (10, .4), "shoulder": (10, .4), "collar": (8, .3), "fairing": (6, .4), "cargo_bay": (8, .6)}
+          "booster": (6, .6), "battery": (8, .3), "adapter": (8, .4), "taper": (10, .4), "shoulder": (10, .4), "collar": (8, .3), "fairing": (6, .4), "cargo_bay": (8, .6),
+          "duo": (9, .42), "big_booster": (8, .47), "hold": (9, .70)}
 # Stencils: text, letter height (m), angle (0 faces -Y), height, colour, quarter turns.
 MARKS = {
     "tank": [("CHUBZ", .20, 1.57, .0, TEAL, 1), ("T-10", .11, -1.57, .32, "#33404a", 0), ("FUEL", .075, -1.57, .16, ORANGE, 0), ("CHUBZ", .20, -2.75, .0, TEAL, 1)],
@@ -76,8 +83,15 @@ MARKS = {
     "battery": [("40 kWh+", .10, 1.57, .0, "#33404a", 0)],
     "taper": [("T-62", .12, 1.57, .0, "#33404a", 0)],
     "shoulder": [("T-80", .12, 1.57, .0, "#33404a", 0)],
+    "duo": [("CHUBZ", .115, 2.22, .19, TEAL, 0), ("P-02", .115, -2.22, .19, "#33404a", 0)],
+    "big_booster": [("S-19", .30, -.30, .80, "#33404a", 0), ("NO OFF SWITCH", .135, .05, -.92, ORANGE, 0), ("CHUBZ", .34, 1.95, .02, TEAL, 0), ("CHUBZ", .34, -2.10, .02, TEAL, 0),
+                    ("STAMPEDE", .19, 2.05, -.90, "#33404a", 0), ("STAMPEDE", .19, -2.05, -.90, "#33404a", 0), ("S-19", .26, 1.95, .82, "#33404a", 0)],
+    "hold": [("G-06", .27, -.47, .72, WHITE, 0), ("FREIGHT", .155, .47, .72, WHITE, 0), ("CHUBZ", .33, 1.92, .0, TEAL, 1), ("CHUBZ", .33, -1.92, .0, TEAL, 1), ("G-06", .17, 1.22, .0, "#33404a", 1),
+             ("G-06", .17, -1.22, .0, "#33404a", 1)],
     "fairing": [("N-01", .08, .7, -.05, "#33404a", 0)],
 }
+# Soot that climbs from a hot end: from this height, over this many metres.
+SCORCH = {"duo": (-.47, .34, .75), "big_booster": (-3.10, .95, .9)}
 # Nested slides: metres along their own +Z, into the tube around them.
 TELESCOPE = {"leg": {"SlideA": -.0015, "SlideB": .0075, "SlideC": .0165}, "big_leg": {}}
 # The nozzle lip hugs a sloped liner: growing it would only chase the liner.
@@ -106,10 +120,16 @@ def strip_hidden(objects):
             w = rng.random((count, 2))
             w[:, 0] = (np.arange(count)+w[:, 0])/count
             flip = rng.permutation(3)
+            # What shows of a covered face shows at its border: walk round it every 5 mm.
+            rim = [[(k == i)*(1-t)+(k == (i+1) % 3)*t for k in range(3)] for i in range(3)
+                   for t in np.linspace(.01, .99, max(2, min(50, int((c[i]-c[(i+1) % 3]).length/.005))))]
             hidden = True
-            for k in range(count):
-                u, v = w[k]
-                q = (1-u, u*(1-v), u*v)
+            for k in range(count+len(rim)):
+                if k < count:
+                    u, v = w[k]
+                    q = (1-u, u*(1-v), u*v)
+                else:
+                    q = [rim[k-count][i]*.985+.005 for i in flip]
                 pt = c[flip[0]]*q[0]+c[flip[1]]*q[1]+c[flip[2]]*q[2]+n*.0006
                 for j in range(12 if count > 12 else 24):
                     d = Vector(dirs[(k*7+j) % len(dirs)])
@@ -417,6 +437,29 @@ def details(part):
             w[hit] = mask[y[hit], x[hit]]
             w *= kit.smooth(.26, .36, ctx["mid"])
             ctx["color"] += (kit.lin(colour)-ctx["color"])*w[:, None]*.92
+        if part in SCORCH:
+            low, reach, most = SCORCH[part]
+            lick = kit.fbm(np.stack([P[:, 0], P[:, 1], P[:, 2]*.16], 1), 7.5, 91, 4)
+            soot = np.clip(1.15-(z-low)/(reach*(.25+1.5*lick)), 0, 1)**1.5*most*np.isin(ctx["ids"], [i for i, n in enumerate(names) if "tile" not in n])
+            ctx["color"] *= (1-.80*soot)[:, None]*(1+soot[:, None]*np.array([.10, .0, -.08]))
+            ctx["rough"] += soot*.25
+        for i, n in enumerate(names):
+            s = ctx["ids"] == i
+            if n == "Warning stripe" and s.any():
+                # Diagonal black bars; along the longer way of the strip.
+                side = np.abs(N[s][:, 2]) < .6
+                u = np.where(side, a[s]*np.maximum(r[s], .4)+z[s], P[s][:, 0]+P[s][:, 1])
+                bar = kit.smooth(.235, .265, np.abs((u/.115) % 1-.5))
+                ctx["color"][s] += (kit.lin("#262b31")*(.8+.4*ctx["mid"][s])[:, None]-ctx["color"][s])*(1-bar)[:, None]
+            elif n == "Tread mat" and s.any():
+                x, y = P[s][:, 0]*26, P[s][:, 1]*26
+                odd = (np.floor(x)+np.floor(y)) % 2 > 0
+                t = np.where(odd, x-np.floor(x), y-np.floor(y))-.5
+                w2 = np.where(odd, y-np.floor(y), x-np.floor(x))-.5
+                bump = kit.smooth(1, .7, np.hypot(t/.12, w2/.42))*(np.abs(N[s][:, 2]) > .8)
+                ctx["height"][s] += bump*.004
+                ctx["color"][s] *= (1+.55*bump)[:, None]
+                ctx["edge"][np.where(s)[0]] = np.maximum(ctx["edge"][s], bump*.45)
         for i, n in enumerate(names):
             p = RECIPES.get(n, {}).get("patina", 0)
             s = ctx["ids"] == i

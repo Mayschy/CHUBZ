@@ -388,7 +388,7 @@ func pilot_way() -> int:
 	if b.outside or b.seat!=Seats.PILOT or Session.is_client() or not flight.launched or flight.rocket.on_ground or flight.rocket.broken: return -1
 	if flight.rocket.throttle>0. or flight.rocket.delivered_thrust>0. or flight.throttle_command>0. or flight.ignite_wait.running(): return -1
 	if ["Brake","descent","Descend","approach","Retro","Capture","Insert","Rendezvous","Deorbit","Clear"].any(func(word): return word in flight.pilot.mode): return -1
-	var h: float = flight.rocket.stack.positions[flight.rocket.stack.parts.find(RocketStack.CAPSULE)].y
+	var h: float = flight.rocket.stack.positions[flight.rocket.stack.cockpit()].y
 	var best := -1
 	var gap := INF
 	for c in list:

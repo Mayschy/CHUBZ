@@ -62,6 +62,7 @@ var arcs: GPUParticles3D
 var burst: Array[MeshInstance3D] = []
 var rims: Array[OmniLight3D] = []
 var companions: Array[Node3D] = []
+var girth := 1.0              # size of the nozzle, 1 is the S-04
 
 
 func mount(model: Node3D, part: RocketPart, offset := Vector3.ZERO) -> void:
@@ -72,8 +73,9 @@ func mount(model: Node3D, part: RocketPart, offset := Vector3.ZERO) -> void:
 		return
 	_bell = model.get_node_or_null(String(part.id)+"_gimbal")
 	# Start well inside the flared lining, including when seen from below.
-	var size := 1.5 if part.id=="heavy" else 1.0
-	var inset := .29*size if _bell else .08
+	var size := 1.5 if part.id=="heavy" else 1.9 if part.id=="big_booster" else 1.0
+	girth = size
+	var inset := .29*size if _bell else .30 if part.id=="big_booster" else .08
 	_jet_origin = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*size),
 		offset+Vector3.DOWN*(part.height*.5-inset))
 	if _bell:
@@ -376,7 +378,9 @@ func _trail() -> GPUParticles3D:
 	motion.scale_curve = Kit.curve([[0,.3],[.2,.85],[1,2.6]])
 	motion.color_ramp = Kit.ramp(PackedColorArray([Color(1,1,1,0),Color(1,1,1,.5),Color(1,1,1,.26),Color(1,1,1,0)]),PackedFloat32Array([0,.05,.45,1]))
 	motion.color = Kit.tinted(Color("#e6e2dc"))
-	var e := Kit.emitter(int(160*RATIO[quality]),4.0,motion,Kit.sprite(Kit.smoke()))
+	# The Stampede leaves a road in the sky, not a line.
+	var large := girth>1.7
+	var e := Kit.emitter(int((260 if large else 160)*RATIO[quality]),6.0 if large else 4.0,motion,Kit.sprite(Kit.smoke()))
 	e.local_coords = false
 	e.visibility_aabb = AABB(Vector3(-600,-600,-600),Vector3(1200,1200,1200))
 	e.position.y = -2.0
@@ -445,7 +449,7 @@ func drive(thrust: float, delta: float) -> void:
 	glow.visible = lit and burning
 	glow.light_energy = power*lerpf(4.5,9.0,night)*(.78+.22*_flick)*(1-.6*expand)
 	glow.light_color = Color("#ff7a2a").lerp(Color("#ffc27a"),power)
-	glow.omni_range = 6+7*power
+	glow.omni_range = (6+7*power)*(1.6 if girth>1.7 else 1.0)
 	# Sit the light where the flame meets the pad so the ground lights up.
 	glow.position.y = -minf(.6+1.2*power,maxf(clearance-.4,.3))
 	jet.emitting = burning and distance<JET_RANGE

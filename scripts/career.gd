@@ -16,7 +16,7 @@ const FRIEND_PAY := .10
 const FRIEND_REP := .25
 const LEVELS := [0, 10, 25, 45, 70, 100]      # reputation points of level 0..5
 
-const PRICES := {"capsule":600,"passenger":500,"lounge":1400,"horizon":3500,"cargo":400,"fairing":80,"shield":200,
+const PRICES := {"capsule":600,"duo":1200,"hold":1600,"big_booster":1300,"passenger":500,"lounge":1400,"horizon":3500,"cargo":400,"fairing":80,"shield":200,
 	"titan_shield":900,"tank":250,"wide":600,"titan":1500,"taper":900,"shoulder":1100,"adapter":450,"collar":150,
 	"engine":500,"heavy":1200,"quad":3600,"aurora":6000,"booster":450,"ring":100,"wide_ring":160,"titan_ring":300,
 	"brace":40,"ejector":90,"leg":90,"big_leg":350,"chute":150,"drogue":100,"side_chute":220,"dock":700,"ladder":10,"crew_rail":0,"fin":30,"wing":70,"lamp":20,
@@ -26,17 +26,17 @@ const PRICES := {"capsule":600,"passenger":500,"lounge":1400,"horizon":3500,"car
 const CLIENTS := {
 	&"office": {"name":"Dispatch","role":"flight office","place":"Spaceport",
 		"opens":[["capsule","engine","tank","chute","shield","leg","ladder","crew_rail","ring","fin"],["fairing","passenger","lamp","brace"],
-			["heavy","wide","adapter"],["cargo","wide_ring","booster","ejector","dock","side_chute"],["collar"],[]]},
+			["heavy","wide","adapter","duo"],["cargo","wide_ring","booster","ejector","dock","side_chute"],["collar"],[]]},
 	&"kettle": {"name":"Crumb","role":"cook","place":"Kettle Flats",
 		"opens":[[],["taper"],["titan"],["quad"],[],[]]},
 	&"dune": {"name":"Haggle","role":"trader","place":"Dune Sea",
-		"opens":[[],["lounge"],["drogue"],["wing"],[],[]]},
+		"opens":[[],["lounge"],["drogue","hold"],["wing"],[],[]]},
 	&"ridge": {"name":"Lens","role":"astronomer","place":"Ash Ridge",
 		"opens":[[],["rcs"],["horizon"],["aurora"],[],[]]},
 	&"polar": {"name":"Nobody","role":"officially not here","place":"Polar Cap",
 		"opens":[[],["battery"],["solar"],["sunbook"],[],[]]},
 	&"volcano": {"name":"Rivet","role":"engineer","place":"Caldera",
-		"opens":[[],["big_leg"],["titan_ring"],["shoulder"],["titan_shield"],[]]},
+		"opens":[[],["big_leg","big_booster"],["titan_ring"],["shoulder"],["titan_shield"],[]]},
 	# Parts of its own come later.
 	&"halfway": {"name":"Latch","role":"docking officer","place":"Halfway Station",
 		"opens":[[],[],[],[],[],[]]},

@@ -289,11 +289,14 @@ static func button(rows: BoxContainer, title: String, action: Callable) -> Butto
 
 
 static func lights(model: Node,id: StringName) -> void:
-	if not id in ["capsule","lamp"]:
+	if not id in ["capsule","duo","lamp"]:
 		return
 	var assembly := preload("res://scripts/worklight.gd").new()
 	if id=="lamp":
 		assembly.mount(Vector3(.155,0,0),Vector3(1,-.42,0))
+	elif id=="duo":
+		for side in [-1,1]:
+			assembly.mount(Vector3(side*.63,-.255,.90),Vector3(side*.40,-.62,1))
 	else:
 		for side in [-1,1]:
 			assembly.mount(Vector3(side*.252,-.241,.652),Vector3(side*.25,-.65,1))

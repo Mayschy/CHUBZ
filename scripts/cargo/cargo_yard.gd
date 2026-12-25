@@ -343,7 +343,7 @@ func purge(need: Dictionary) -> void:
 			remove(crate)
 	for bay in bays():
 		var cells := Cargo.contents(bay.row)
-		for i in Cargo.SLOTS:
+		for i in cells.size():
 			if need.has(cells[i]) and Goods.ruined(cells[i], Cargo.conditions(bay.row)[i]):
 				Cargo.set_slot(bay.row, i, "")
 				_mass_changed(bay)
@@ -406,7 +406,7 @@ func _process(delta: float) -> void:
 	if player and _doors_ok():
 		door_target = aim.door_bay(torso(player))
 		if door_target:
-			var title: String = Workshop.CATALOG[Cargo.BAY_ID].title
+			var title: String = door_target.title()
 			var line := ""
 			if not allowed(door_target):
 				line = "%s doors stay shut in flight" % title
@@ -626,14 +626,14 @@ func do_load(peer: int, uid: int, slot: int) -> String:
 	var crate := carried_by(peer)
 	var bay := bay_by_uid(uid)
 	var body := body_of(peer)
-	if not crate or not bay or not body or slot < 0 or slot >= Cargo.SLOTS:
+	if not crate or not bay or not body or slot < 0 or slot >= bay.slots.size():
 		return "The bay is gone"
 	if not allowed(bay):
 		return "The doors stay shut in flight"
 	if Cargo.contents(bay.row)[slot] != "" or bay.busy(slot):
 		slot = bay.free_slot(crate.global_position)
 		if slot < 0:
-			return "%s is full" % Workshop.CATALOG[Cargo.BAY_ID].title
+			return "%s is full" % bay.title()
 	if not _in_reach(peer, body, bay):
 		return "Get closer to the bay"
 	var from := crate.global_position
@@ -650,7 +650,7 @@ func do_load(peer: int, uid: int, slot: int) -> String:
 func do_unload(peer: int, uid: int, slot: int) -> String:
 	var bay := bay_by_uid(uid)
 	var body := body_of(peer)
-	if not bay or not body or slot < 0 or slot >= Cargo.SLOTS:
+	if not bay or not body or slot < 0 or slot >= bay.slots.size():
 		return "The bay is gone"
 	if carried_by(peer):
 		return "Your hands are full"
@@ -696,7 +696,7 @@ func _mass_changed(bay: CargoBay) -> void:
 ## Client: the host moved a crate with the beam (cargo_net.gd).
 func show_beam(uid: int, slot: int, inward: bool, from: Vector3, id: int) -> void:
 	var bay := bay_by_uid(uid)
-	if not bay:
+	if not bay or slot >= bay.slots.size():
 		return
 	if inward:
 		var kind: String = Cargo.contents(bay.row)[slot]

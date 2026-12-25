@@ -43,7 +43,7 @@ static func trait_of(kind: String, key: String, fallback = 0.):
 
 
 static func title(kind: String) -> String:
-	return TABLE[kind].title if TABLE.has(kind) else {"S": "Crate S","L": "Crate L"}.get(kind,kind)
+	return TABLE[kind].title if TABLE.has(kind) else {"S": "Crate S","L": "Crate L","W": "Wreck core"}.get(kind,kind)
 
 
 ## "2 × Eggs", "Dynamite + Crate S".

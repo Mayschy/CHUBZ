@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="RocketPart" format=3]
+
+[ext_resource type="Script" path="res://scripts/parts/rocket_part.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/models/hold.glb" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = &"hold"
+title = "G-06 Freight Hold"
+model = ExtResource("2")
+height = 2.8
+radius = 1.55
+dry_mass = 640.0
+propellant = 0
+thrust = 0
+specific_impulse = 0

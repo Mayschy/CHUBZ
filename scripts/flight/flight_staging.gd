@@ -91,7 +91,7 @@ func separate(cuts: Array) -> void:
 		if not body.priority: body.fuel = stack.fuel_capacity*fraction
 		body._update_mass()
 		body.transform = old.transform.translated_local(stack.origin-old.stack.origin)
-		body.controlled = stack.parts.has(RocketStack.CAPSULE)
+		body.controlled = stack.cockpit()>=0
 		body.stabilization = old.stabilization
 		body.throttle = old.throttle
 		body.angular_velocity = old.angular_velocity

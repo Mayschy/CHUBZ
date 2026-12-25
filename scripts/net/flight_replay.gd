@@ -121,7 +121,7 @@ func _rebuild(list: Array) -> void:
 		var body := RocketBody.new()
 		body.world = flight.world
 		body.configure(stack)
-		body.controlled = stack.parts.has(RocketStack.CAPSULE)
+		body.controlled = stack.cockpit()>=0
 		body.freeze = true
 		body.shattered.connect(flight._crash.bind(body))
 		flight.add_child(body)

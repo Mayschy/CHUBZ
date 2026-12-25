@@ -48,9 +48,9 @@ func ablative() -> bool:
 
 
 func diameter(top: bool) -> String:
-	if id in ["titan","quad","aurora","titan_ring","titan_shield","horizon"] or (id in ["taper","shoulder"] and not top):
+	if id in ["titan","quad","aurora","titan_ring","titan_shield","horizon","hold"] or (id in ["taper","shoulder"] and not top):
 		return "XL"
-	if id in ["wide","heavy","wide_ring","lounge","taper"] or (id in ["adapter","collar"] and not top):
+	if id in ["wide","heavy","wide_ring","lounge","taper","big_booster"] or (id in ["adapter","collar","duo"] and not top):
 		return "Large"
 	return "Small"
 
@@ -67,7 +67,7 @@ static func lying(entry: Dictionary) -> bool:
 
 ## Hardware for side rails, couplers and the capsule on the hook only make sense on their feet.
 static func can_lie(kind: String) -> bool:
-	return kind!="capsule" and not kind in RADIAL and not kind in ["ring","wide_ring","titan_ring"]
+	return not kind in ["capsule","duo","big_booster"] and not kind in RADIAL and not kind in ["ring","wide_ring","titan_ring"]
 
 
 static func orientation(entry: Dictionary) -> Basis:
@@ -112,19 +112,19 @@ func sockets(entry: Dictionary) -> Array:
 	var radial := id in RADIAL
 	if not radial:
 		# Plain cylindrical couplings are reversible. The adapter swaps diameters.
-		var reversed: bool = entry.get("flipped",false) and id in ["titan","taper","collar","wide","tank","adapter","shield","titan_shield","ring","wide_ring","titan_ring","capsule","passenger","lounge","horizon","shoulder","battery","cargo"]
+		var reversed: bool = entry.get("flipped",false) and id in ["titan","taper","collar","wide","tank","adapter","shield","titan_shield","ring","wide_ring","titan_ring","capsule","duo","hold","passenger","lounge","horizon","shoulder","battery","cargo"]
 		var up := Vector3.DOWN if reversed else Vector3.UP
 		var bottom := "bell" if thrust else "base"
 		result.append(port(entry,"bottom",-up,height/2,bottom,diameter(reversed),
 			["release"] if thrust else ["top","release"]))
-		if id not in ["chute","fairing","dock"]:
+		if id not in ["chute","fairing","dock","big_booster"]:
 			var kind := "release" if id in ["ring","wide_ring","titan_ring"] else "top"
 			result.append(port(entry,"top",up,height/2,kind,diameter(not reversed),
 				["base","bell"] if kind == "release" else ["base"]))
-	if solid or id in ["titan","wide","tank","capsule","passenger","lounge","horizon","shoulder","battery","cargo"]:
-		var fittings := ["rung","utility","end"] if id in ["capsule","passenger","lounge","horizon","shoulder","battery"] else ["foot","clamp","rung","utility","end"]
+	if solid or id in ["titan","wide","tank","capsule","duo","hold","passenger","lounge","horizon","shoulder","battery","cargo"]:
+		var fittings := ["rung","utility","end"] if id in ["capsule","duo","passenger","lounge","horizon","shoulder","battery"] else ["foot","clamp","rung","utility","end"]
 		# The K-9 saddle needs a straight wall at least 2.1 m across.
-		if radius>1.0 and id!="shoulder": fittings.append("saddle")
+		if radius>1.0 and not id in ["shoulder","duo"]: fittings.append("saddle")
 		for n in RAIL_COUNT:
 			result.append(port(entry,str(n),Vector3.RIGHT.rotated(Vector3.UP,n*TAU/RAIL_COUNT),
 				radius,"mount","Rail",fittings))

@@ -70,9 +70,9 @@ func pick(f) -> void:
 	if f.jobs and not f.jobs.job().is_empty():
 		# The career sends every rocket where the current leg of the job ends, an Express too.
 		var goal: StringName = f.jobs.goal()
-		var place := {"title": "Launch pad", "dir": Vector3.UP, "level": 0.0} if goal == CareerJobs.HOME else Stations.by_id(goal)
+		var place := {"title": "Launch pad", "dir": Vector3.UP, "level": 0.0} if goal == CareerJobs.HOME else Stations.place(goal)
 		if not place.is_empty() and Stations.distance(place, here) >= 20000.0:
-			target = Stations.direction(place)
+			target = place.get("land", Stations.direction(place))
 			target_level = place.level
 			target_name = place.title
 			return

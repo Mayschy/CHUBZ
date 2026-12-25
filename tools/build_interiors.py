@@ -1,5 +1,5 @@
 """Cabins of C-01, C-02, C-04 Vista and C-08 Horizon.
-    python3 tools/build_interiors.py [capsule|passenger|lounge|horizon ...]   (pip install bpy)
+    python3 tools/build_interiors.py [duo|capsule|passenger|lounge|horizon ...]   (pip install bpy)
 The shells (windows, hatches, seats) come from assets/source/parts/*_interior.glb,
 so eyes and openings stay where the game expects them. This script furnishes
 them, drops what no crew member can see and bakes one atlas per group."""
@@ -29,6 +29,7 @@ RECIPES.update({
     "Polished contact wear": dict(color="#dccfae", rough=.28, metal=.85, kind="metal", grime=.4),
     "Copper": dict(color="#dc8850", rough=.32, metal=.85, kind="metal", grime=.4),
     "Quilted cabin padding": dict(color="#33a79d", rough=.80, kind="rubber", grime=.35, tone=.12),
+    "Deep lagoon": dict(color="#155e63", rough=.42, chips=.5, grime=.4),
     "Harness webbing": dict(color="#f2883a", rough=.85, kind="rubber", grime=.35),
     "Polymer grip": dict(color="#34414c", rough=.62, kind="rubber", grime=.35),
     "Boot tread": dict(color="#2c3740", rough=.82, kind="rubber", grime=.4),
@@ -598,8 +599,37 @@ def portrait():
     return w.out
 
 
-BUILD = {"capsule": capsule, "passenger": passenger, "lounge": lounge, "horizon": horizon, "portrait": portrait}
-EYE = {"capsule": .55, "passenger": .55, "lounge": .72, "horizon": 1.12, "portrait": 1.44}
+def duo():
+    """Pilot at +X, friend at -X, both look along -Y. The shell comes from build_duo_cabin.py."""
+    w = Wall(.93, True)
+    low, high = Wall(.840), Wall(.775)       # beside the seats, where a ray from the middle does not reach
+    for s in (-1, 1):
+        # Along the outer wall: pipes over the porthole, a rail, a net of small things under it.
+        w.run(s*78, s*172, .545, .0095, "Copper", .004)
+        w.run(s*78, s*172, .520, .006, "Sky" if s < 0 else "Signal orange", .004)
+        for d in (86, 112, 140, 166):
+            w.many([pad("Clip", .028, .050, .005, .024, "Satin gunmetal", .003)], s*d, .533, 0, False)
+        w.many(handle(.20, r=.011, stand=.040), s*124, .425, 0, False)
+        w.many(switches(4, .038, seed=11+s), s*79, .075, 0, False)
+        low.many(net(.26, .15, .045, .045), s*73, -.265, .012)
+        high.many(photo(.10, .078, "Sky" if s > 0 else "Berry"), s*130, .125, 0, False, .07*s)
+        w.many(plaque("PORT ENOUGH" if s < 0 else "THE GOOD SEAT", .015), s*98, .395, 0)
+    low.many(crate(.13, .085, .045, "Cardboard", "TEA"), 73, -.250, .004, False)
+    low.many(crate(.11, .10, .045, "Berry", "SOCKS"), -73, -.250, .004, False)
+    w.many(plaque("BACK DOOR", .022, "Lagoon enamel"), 180, .215, 0)
+    w.out += low.out+high.out
+    # On the shelf over the dashboard: one friend for the friend, the pilot has to fly.
+    toy = bobble()
+    for o in toy:
+        o.data.transform(Matrix.Rotation(math.pi, 4, "Z") @ Matrix.Scale(.80, 4))
+        w.add(move(o, -.135, -.425, .053))
+    w.add(*shift(mug("Red"), 0, .215, -.254, 1.9))
+    w.add(*shift(plant(3, .026, .055), .0, .120, -.254))
+    return w.out
+
+
+BUILD = {"duo": duo, "capsule": capsule, "passenger": passenger, "lounge": lounge, "horizon": horizon, "portrait": portrait}
+EYE = {"duo": .66, "capsule": .55, "passenger": .55, "lounge": .72, "horizon": 1.12, "portrait": 1.44}
 
 
 def strip_unseen(objects, name):

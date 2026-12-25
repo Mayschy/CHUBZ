@@ -61,6 +61,47 @@ static func by_id(id: StringName) -> Dictionary:
 	return {}
 
 
+## The most level ground within a walk of `d`: the beacon likes summits, rockets do not.
+static func _meadow(d: Vector3) -> Vector3:
+	var t := Terrain.main()
+	var east := d.cross(Vector3.UP).normalized()
+	var best := d
+	var least := INF
+	for ring: float in [250.0, 500.0, 750.0, 1000.0]:
+		for k in 16:
+			var spot: Vector3 = (d+east.rotated(d, TAU*k/16.0)*ring/Terrain.RADIUS).normalized()
+			var level := t.elevation_v(spot)
+			var rough: float = ring*.01+absf(level-t.elevation_v(d))*.06
+			for n in 8:
+				var way := east.rotated(d, TAU*n/8.0)
+				for reach: float in [15.0, 120.0]:
+					rough += absf(t.elevation_v((spot+way*reach/Terrain.RADIUS).normalized())-level)/reach*20.0
+			if rough < least:
+				least = rough
+				best = spot
+	return best
+
+
+## Places without a station that a contract can send somebody to: a station's row, the wreck
+## crater or the distress beacon (highlands.gd moves it with the weather seed), {} otherwise.
+static var _beacon := {}
+static func place(id: StringName) -> Dictionary:
+	match id:
+		&"crater":
+			# Beside the rim on the side of the Dune Sea: the hole itself has steep walls.
+			var land := (Terrain.CRATER_DIR+Terrain.CRATER_DIR.cross(Vector3.UP).normalized()*300./Terrain.RADIUS).normalized()
+			return {"id": id, "title": "Wreck Crater", "dir": Terrain.CRATER_DIR, "land": land, "level": Terrain.main().elevation_v(land)}
+		&"beacon":
+			var nav := (Engine.get_main_loop() as SceneTree).root.get_node_or_null("Navigation")
+			var seed_now := int(nav.weather_seed) if nav else 0
+			if _beacon.get("seed", -1) != seed_now or _beacon.is_empty():
+				var d: Vector3 = load("res://scripts/flight/highlands.gd").search_site(seed_now)
+				var land := _meadow(d)
+				_beacon = {"id": id, "title": "Distress Beacon", "dir": d, "land": land, "level": Terrain.main().elevation_v(land), "seed": seed_now}
+			return _beacon
+	return by_id(id)
+
+
 ## Planet-centred position of the station's pad surface.
 static func surface(station: Dictionary) -> Vector3:
 	return direction(station)*(Terrain.RADIUS+float(station.level))

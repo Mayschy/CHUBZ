@@ -4,9 +4,9 @@ extends RefCounted
 ## A part that is not listed goes to the last shelf and describes itself from its data.
 
 const SHELVES := [
-	["Command",["capsule","passenger","lounge","horizon","cargo","fairing","dock","shield","titan_shield"]],
+	["Command",["capsule","duo","passenger","lounge","horizon","cargo","hold","fairing","dock","shield","titan_shield"]],
 	["Tanks",["tank","wide","titan","taper","shoulder","adapter","collar"]],
-	["Engines",["engine","heavy","quad","aurora","booster"]],
+	["Engines",["engine","heavy","quad","aurora","booster","big_booster"]],
 	["Joints",["ring","wide_ring","titan_ring","brace","ejector"]],
 	["Landing",["leg","big_leg","chute","side_chute","drogue","ladder","crew_rail"]],
 	["Wings",["fin","wing"]],
@@ -14,6 +14,9 @@ const SHELVES := [
 ]
 const ABOUT := {
 	"capsule": "The pilot's seat and the only cockpit. Every rocket starts by hanging this one on the hook.",
+	"duo": "Wide cockpit for two: pilot and friend, side by side. Lighter than a capsule and a pod.",
+	"hold": "Six crates behind two large doors. For XL stacks and for people who say one more.",
+	"big_booster": "The large solid. Hangs on the side, burns half a minute, ignores all requests.",
 	"passenger": "A second seat for a friend. Goes under or over the capsule.",
 	"lounge": "Large crew module with proper windows. The view is included in the mass.",
 	"horizon": "The biggest crew module: room to walk around on a long flight.",

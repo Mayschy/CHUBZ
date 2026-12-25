@@ -25,7 +25,11 @@ const BOARD_TIME := 3.0
 const REST_SPEED := .5
 const G_SMOOTH := .12        # s: a jolt shorter than this breaks nothing
 const EVA_FLOOR := 70000.0
-const ALTITUDE := {&"office_ground": 1000., &"office_ten": 10000., &"office_crew": 10000., &"office_soft": 3000., &"office_engine": 5000., &"office_space": 70000.}
+const WAVE_FLOOR := 5000.0   # duo_wave
+const PHOTO_FLOOR := 80000.0
+const BEACON_REACH := 7.0    # m on foot
+const ALTITUDE := {&"office_ground": 1000., &"office_ten": 10000., &"office_crew": 10000., &"office_soft": 3000., &"office_engine": 5000., &"office_space": 70000.,
+	&"duo_wave": 5000., &"duo_fire": 10000., &"duo_sign": 70000.}
 const SOFT := 5.0
 ## Where the crates wait, on the station's asphalt near its north edge (site frame, metres).
 const STACK := Vector3(14, 0, -31)
@@ -81,7 +85,7 @@ func goal() -> StringName:
 	var c := Contracts.current()
 	if not Contracts.active() or c.is_empty(): return &""
 	if not c.has("client_id"): return c.station
-	if c.kind=="flight": return &""
+	if c.kind=="flight": return c.station
 	if collected() or c.kind=="delivery" and not run.late: return c.station
 	return c.from
 
@@ -149,7 +153,7 @@ func _resting(body: RocketBody) -> bool:
 ## A clean try. `first`: the flight has just begun, so the crates may be loaded on the pad.
 func _begin(first := false) -> void:
 	run = {"take": Contracts.takes, "picked": false, "late": not first and flight.launched, "g": 0., "clock": 0., "rolling": false,
-		"top": 0., "turn": 0., "staged": false, "touch": -1., "welcome": false, "friends": 0, "docked": false, "lined": false}
+		"top": 0., "turn": 0., "staged": false, "touch": -1., "welcome": false, "friends": 0, "docked": false, "lined": false, "waved": false, "outside": true, "pair": false}
 	note = ""
 	smooth_g = 1.0
 	waited = 0.
@@ -193,12 +197,13 @@ func _changed_job() -> void:
 	if not flight.launched or not Career.on(): return
 	for id in flight.cargo.crates.keys():
 		var crate: CargoCrate = flight.cargo.crates[id]
-		if is_instance_valid(crate) and crate.kind!="W": flight.cargo.remove(crate)
+		if is_instance_valid(crate): flight.cargo.remove(crate)
 	for bay in flight.cargo.bays():
 		var cells := Cargo.contents(bay.row)
 		for i in cells.size():
-			if cells[i]!="" and cells[i]!="W": Cargo.set_slot(bay.row,i,"")
+			if cells[i]!="": Cargo.set_slot(bay.row,i,"")
 		flight.cargo._mass_changed(bay)
+	for wreck in get_tree().get_nodes_in_group("chubz_wreck"): wreck.spawned = false
 
 
 ## What has to be watched on every tick.
@@ -213,10 +218,16 @@ func _measure(dt: float) -> void:
 		run.lined = false
 		run.touch = -1.
 		run.welcome = false
+		run.waved = false
+		run.outside = true
 	flying = flight.airborne
 	if flight.orbital.docked():
 		run.docked = true
 		run.lined = run.lined or flight.orbital.lined
+	if up and flight.net and job().get("crew",1)>1:
+		var riders := _riders()
+		run.outside = run.outside and not riders.is_empty()
+		if b.altitude()>=WAVE_FLOOR: run.waved = run.waved or riders.any(_waving)
 	if up:
 		run.top = maxf(run.top,b.altitude())
 		smooth_g = lerpf(smooth_g,b.proper_g,1.-exp(-dt/G_SMOOTH))
@@ -226,6 +237,7 @@ func _measure(dt: float) -> void:
 		landings = flight.landings
 		run.touch = b.touchdown
 		run.friends = friends()
+		run.pair = _paired()
 		_touched()
 	var c := job()
 	if c.is_empty() or note!="" or c.kind=="flight" or not collected(): return
@@ -381,6 +393,10 @@ func _greet() -> void:
 func _flown(id: StringName) -> bool:
 	match id:
 		&"office_wave": return _waved()
+		&"ridge_beacon": return _at_beacon()
+		&"halfway_photo":
+			var crew := _outside() if flight.social and flight.rocket.altitude()>=PHOTO_FLOOR else []
+			return crew.filter(_waving).size()>1
 		&"office_orbit":
 			var b: RocketBody = flight.rocket
 			var dir: Vector3 = b.world.radial(b.position).normalized()
@@ -395,6 +411,10 @@ func _flown(id: StringName) -> bool:
 		&"office_stage": return run.staged
 		&"office_dock": return run.docked
 		&"halfway_line": return run.docked and run.lined
+		&"duo_wave": return run.top>=ALTITUDE[id] and run.waved and run.friends>0
+		&"duo_fire": return run.top>=ALTITUDE[id] and flight.faults.mended>0 and run.friends>0
+		&"duo_sign": return run.top>=ALTITUDE[id] and run.pair
+		&"kettle_outside": return run.outside and run.friends>0 and distance(&"kettle",flight.rocket.global_position)<ARRIVED
 		&"office_crew": return run.top>=ALTITUDE[id] and flight.faults.mended>0
 		&"office_engine": return run.top>=ALTITUDE[id] and _bodies().any(func(b): return _resting(b) and b.stack.parts.any(func(p): return p.thrust>0 and not p.solid))
 	return run.top>=ALTITUDE.get(id,INF)
@@ -407,6 +427,33 @@ func friends() -> int:
 	for uid in flight.net.seats:
 		if flight.net.seat_body(uid)==flight.rocket and Session.players.has(flight.net.seats[uid]): n += 1
 	return maxi(0,n-1)
+
+
+## Peers on the jump seats of the rocket.
+func _riders() -> Array:
+	return flight.net.seats.values().filter(func(peer): return flight.boarding.seat_kind(peer)=="chair")
+
+
+## His last wave is not over yet.
+func _waving(peer: int) -> bool:
+	var move: Array = flight.social.moves.get(peer,[0,-99.])
+	return move[0]==Kit.move_id(4) and flight.social.clock-move[1]<Kit.length(move[0])
+
+
+## Pilot and friend in the two seats of one Duo.
+func _paired() -> bool:
+	if not flight.net: return false
+	for row in flight.rocket.stack.entries:
+		if row.id=="duo" and flight.net.seats.has(int(row.uid)) and flight.net.seats.has(int(row.uid) | RocketStack.OPPOSITE): return true
+	return false
+
+
+func _at_beacon() -> bool:
+	for node in get_tree().get_nodes_in_group("chubz_highlands"):
+		if flight.world.icy or not node.beacon.visible: continue
+		for pair in flight.cargo.everyone():
+			if pair[1].global_position.distance_to(node.beacon.global_position)<BEACON_REACH: return true
+	return false
 
 
 func _outside() -> Array:
@@ -444,6 +491,7 @@ func _source(c: Dictionary) -> void:
 	if run.picked or c.from==HOME and not run.late: return
 	for pair in flight.cargo.everyone(): away = minf(away,distance(c.from,pair[1].global_position))
 	if away>PICKUP or c.from==HOME and not beside: return
+	if c.from==&"crater": return         # wreck.gd puts the core there
 	flight.cargo.purge(c.need)
 	for id in flight.cargo.crates:
 		var k: String = flight.cargo.crates[id].kind

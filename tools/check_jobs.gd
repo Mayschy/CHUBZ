@@ -56,7 +56,7 @@ func take_off():
 
 
 func direction(place: StringName) -> Vector3:
-	return Vector3.UP if place==&"home" else Stations.direction(Stations.by_id(place))
+	return Vector3.UP if place==&"home" else Stations.place(place).get("land",Stations.direction(Stations.place(place)))
 
 
 ## The rocket hangs `up` metres over a point `east` metres beside a place, upright.
@@ -64,7 +64,7 @@ func hover(place: StringName, up: float, east := 0.):
 	var d := direction(place)
 	var side := Vector3(0,0,1).cross(d).normalized()
 	d = (d+side*east/Terrain.RADIUS).normalized()
-	var level: float = 0. if place==&"home" else float(Stations.by_id(place).level)
+	var level: float = 0. if place==&"home" else float(Stations.place(place).level)
 	var r := Terrain.RADIUS+level+up
 	var p := PackedFloat64Array([d.x*r,d.y*r,d.z*r])
 	f.world.origin = Vector3i((d*r-Vector3.UP*Terrain.RADIUS).round())
@@ -126,7 +126,7 @@ func unload(place: StringName, far := 12.):
 	load_up(false)
 	var d := direction(place)
 	var side := Vector3(0,0,1).cross(d).normalized()
-	for i in 2:
+	for i in goods().size():
 		var q := (d+side*(far+1.4*i)/Terrain.RADIUS).normalized()*Terrain.RADIUS
 		var spot: Vector3 = f.world.local(PackedFloat64Array([q.x,q.y,q.z]))
 		spot -= f.world.up(spot)*(f.ground.agl(spot)-.5)
@@ -152,7 +152,7 @@ func run():
 	session._own_career = true
 	nav.set_time(1)
 	var want := OS.get_cmdline_user_args()
-	for part in ["book","flights","delivery","limits","return","parcel","passenger","people","kryos","creative"]:
+	for part in ["book","flights","delivery","limits","return","parcel","passenger","places","people","kryos","creative"]:
 		if want.is_empty() or part in want: await call("_"+part)
 	session.career = true
 	Contracts.reset()
@@ -540,6 +540,68 @@ func _passenger():
 
 
 ## The same with the people of scripts/people: asked for a job face to face, seen in the cabin.
+## The crater has the core of the wreck, the beacon wants a visit on foot.
+func _places():
+	book()
+	await pad("hopper_xl",&"dune_core")
+	check(f.jobs.goal()==&"crater" and f.chart.goal==&"crater","To the crater first: "+f.jobs.task())
+	take_off()
+	await land(&"crater")
+	await until_crate("W")
+	var core: Array = f.cargo.crates.values().filter(func(c): return c.kind=="W")
+	check(core.size()==1 and f.cargo.crates.size()==1,"One core in the hole, nothing else")
+	await frames()
+	check(f.station.nav_line.visible and f.station.nav_line.text.contains("WRECK CRATER"),"The way: "+f.station.nav_line.text)
+	if core: check(core[0].global_position.distance_to(f.rocket.global_position)<450.,"%d m to walk" % core[0].global_position.distance_to(f.rocket.global_position))
+	await load_up()
+	check(f.jobs.collected() and f.jobs.goal()==&"dune","Now to the Dune Sea: "+f.jobs.task())
+	await land(&"dune")
+	await unload(&"dune")
+	check(done(),"Haggle has it")
+	# The next contract finds a core again.
+	Contracts.decline()
+	check(Contracts.accept(&"volcano_core")=="","Rivet wants one too")
+	await ticks(40)
+	check(f.cargo.crates.is_empty() and f.jobs.goal()==&"crater","Not the same one twice")
+	f.launched = true
+	await land(&"crater")
+	await until_crate("W")
+	check(f.cargo.crates.size()==1,"The hole has another")
+
+	await pad_free("hopper_xl",&"ridge_beacon")
+	check(f.jobs.goal()==&"beacon" and Stations.place(&"beacon").title!="","Find the beacon")
+	take_off()
+	await land(&"beacon")
+	await frames()
+	check(f.station.nav_line.visible and f.station.nav_line.text.contains("DISTRESS BEACON") and not done(),"The way: "+f.station.nav_line.text)
+	for i in 900:                       # it may slide a little on the slope
+		if f.boarding.can_exit(): break
+		await physics_frame
+	f.boarding.disembark()
+	await ticks(90)
+	check(f.boarding.outside and not done(),"On foot beside the rocket")
+	var lights: Node = get_first_node_in_group("chubz_highlands")
+	check(lights!=null and lights.beacon.visible,"It blinks over there, %d m" % lights.beacon.global_position.distance_to(f.boarding.player.global_position))
+	for i in 60:
+		f.boarding.player.global_position = lights.beacon.global_position+f.world.up(lights.beacon.global_position)*1.5+Vector3(2,0,0)
+		f.boarding.player.velocity = Vector3.ZERO
+		await physics_frame
+		await process_frame
+	check(done() and lights.quiet and not lights.flash.visible,"Off")
+	Contracts.decline()
+
+
+func pad_free(design: String, id: StringName):
+	Contracts.decline()
+	await pad(design,id)
+
+
+func until_crate(kind: String):
+	for i in 200:
+		if f.cargo.crates.values().any(func(c): return c.kind==kind): return
+		await physics_frame
+
+
 func _people():
 	book()
 	await pad("polar",&"dune_filters")

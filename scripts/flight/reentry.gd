@@ -246,6 +246,10 @@ func _material(id: StringName) -> Dictionary:
 		&"capsule", &"passenger":
 			properties.limit = 480.0
 			properties.cooling = .09
+		&"duo":                       # no shield fits its wide floor: it brings its own tiles
+			properties.limit = 980.0
+			properties.heating = .8
+			properties.cooling = .08
 		&"heavy", &"engine":
 			properties.heating = .68
 			properties.limit = 930.0

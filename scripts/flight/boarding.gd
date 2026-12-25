@@ -206,13 +206,14 @@ func near_seat() -> Dictionary:
 	return _nearest(boardable().filter(_reaches))
 
 
-## A free seat wins over a taken one at the same distance.
+## A free seat wins over a taken one at the same distance, and of two free ones the seat this
+## Chubz got up from: both doors of a Duo or a Vista count as one place.
 func _nearest(list: Array) -> Dictionary:
 	var best := {}
 	var gap := INF
 	for hatch in list:
 		var d: float = player.global_position.distance_to(hatch.position)
-		if d<gap or (is_equal_approx(d,gap) and taken.has(best.uid) and not taken.has(hatch.uid)):
+		if d<gap or (is_equal_approx(d,gap) and not taken.has(hatch.uid) and (taken.has(best.uid) or hatch.uid==exit_uid)):
 			gap = d
 			best = hatch
 	return best
@@ -747,7 +748,7 @@ func _place_frame() -> void:
 	var best := INF
 	for k in 12:
 		var dir := east.rotated(up,k*TAU/12)
-		var reach: float = (exit.radius if not exit.is_empty() else stack.parts[stack.parts.find(RocketStack.CAPSULE)].radius)+.42
+		var reach: float = (exit.radius if not exit.is_empty() else stack.parts[stack.cockpit()].radius)+.42
 		# Leave a clear vertical path past the wider lander tank on Kryos.
 		if body.world.icy: reach = maxf(reach,2.1)
 		var candidate := capsule+dir*reach

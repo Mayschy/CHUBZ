@@ -91,7 +91,7 @@ func configure(design: RocketStack) -> void:
 	has_chute = stack.entries.any(func(row): return row.id in ["chute","side_chute","drogue"])
 	aero = Aerodynamics.new(stack)
 	gear_down = stack.entries.any(func(row): return row.get("deployed",false))
-	priority = stack.entries.any(func(row): return row.get("bottom_first",false) or row.id=="booster")
+	priority = stack.entries.any(func(row): return row.get("bottom_first",false) or row.id in ["booster","big_booster"])
 	fuel = stack.fuel_capacity
 	if priority:
 		fuel = 0
@@ -381,7 +381,7 @@ func _burn(dt: float) -> void:
 		draw = demand
 		var liquid := 0.0
 		for row in stack.entries:
-			if row.id=="booster": continue
+			if row.id in ["booster","big_booster"]: continue
 			var amount := minf(draw,row.remaining)
 			row.remaining -= amount
 			draw -= amount

@@ -6,8 +6,11 @@ signal lighting(enabled: bool)
 ## Shop cards and atlas slots share this order. Append new parts and rerun tools/build_order_sheet.gd.
 const SHOP_ORDER := ["capsule","chute","shield","lamp","adapter",
 	"tank","wide","engine","heavy","ring","wide_ring","brace","ejector","fin","wing","ladder","leg","big_leg","rcs","passenger","cargo","booster","fairing",
-	"collar","lounge","taper","titan","quad","titan_ring","aurora","horizon","shoulder","battery","solar","drogue","sunbook","titan_shield","crew_rail","dock","side_chute"]
+	"collar","lounge","taper","titan","quad","titan_ring","aurora","horizon","shoulder","battery","solar","drogue","sunbook","titan_shield","crew_rail","dock","side_chute","duo","big_booster","hold"]
 const CATALOG = {
+	"duo":preload("res://data/parts/duo.tres"),
+	"big_booster":preload("res://data/parts/big_booster.tres"),
+	"hold":preload("res://data/parts/hold.tres"),
 	"battery":preload("res://data/parts/battery.tres"),
 	"sunbook":preload("res://data/parts/sunbook.tres"),
 	"solar":preload("res://data/parts/solar.tres"),
@@ -188,7 +191,7 @@ func valid() -> bool:
 	for i in layout.size():
 		var entry: Dictionary = layout[i]
 		var spec := part(entry)
-		cabins += int(entry.id=="capsule")
+		cabins += int(entry.id in RocketStack.COCKPITS)
 		engines += int(spec.thrust>0 and entry.stage==0 and entry.limit>0)
 		tanks += int(spec.propellant>0 and not spec.solid)
 		if spec.solid:

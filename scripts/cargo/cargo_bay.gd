@@ -18,6 +18,20 @@ const SLOT_DEFAULT := [Vector3(0, -.385, .02), Vector3(0, .385, .02)]
 const EMITTER_DEFAULT := [Vector3(0, -.385, -.615), Vector3(0, .385, -.615)]
 const BEAM_SHADER := preload("res://scripts/cargo/beam.gdshader")
 const RADIUS := .69
+## The Freight Hold: two rows of three behind wide doors.
+const HOLD_RADIUS := 1.35
+
+
+## Cell i of a bay, in its model's frame.
+static func slot_default(id: String, i: int) -> Vector3:
+	if id == "hold": return Vector3((i % 3 - 1) * .72, -.42 if i < 3 else .42, .3)
+	return SLOT_DEFAULT[mini(i, 1)]
+
+
+static func emitter_default(id: String, i: int) -> Vector3:
+	if id == "hold": return Vector3((i % 3 - 1) * .72, -.42 if i < 3 else .42, -.55)
+	return EMITTER_DEFAULT[mini(i, 1)]
+
 
 var row: Dictionary = {}
 var want_open: bool = false
@@ -26,8 +40,8 @@ var doors: Array = []                 # [node, rest basis, angle]
 var slots: Array[Vector3] = []        # local
 var emitters: Array[Vector3] = []     # local
 var beams: Array = []                 # per slot {node, shell, core, glow, light, motes, length}
-var shown: Array = [null, null]       # per slot [kind, Node3D] in the beam
-var transfer: Array = [{}, {}]        # per slot {t, inward, from (global), kind, toward (Node3D)}
+var shown: Array = []       # per slot [kind, Node3D] in the beam
+var transfer: Array = []        # per slot {t, inward, from (global), kind, toward (Node3D)}
 var clock: float = randf() * 10.0
 var _posed := false                   # doors posed once (later only while `open` moves)
 
@@ -35,11 +49,14 @@ var _posed := false                   # doors posed once (later only while `open
 func _ready() -> void:
 	add_to_group("cargo_bay")
 	var model := get_parent() as Node3D
-	for i in Cargo.SLOTS:
+	var id := String(row.get("id", "cargo"))
+	for i in Cargo.slots(row):
+		shown.append(null)
+		transfer.append({})
 		var marker := _find(model, "Slot%d" % i)
-		slots.append(to_local(marker.global_position) if marker else SLOT_DEFAULT[i])
+		slots.append(to_local(marker.global_position) if marker else slot_default(id, i))
 		var emitter := _find(model, "Emitter%d" % i)
-		emitters.append(to_local(emitter.global_position) if emitter else EMITTER_DEFAULT[i])
+		emitters.append(to_local(emitter.global_position) if emitter else emitter_default(id, i))
 		beams.append(_build_beam(i))
 	for key in DOOR_ANGLE:
 		var door := _find(model, key)
@@ -72,7 +89,7 @@ func slot_global(i: int) -> Vector3:
 
 ## The opening in front of a cell, where the beam meets the outside.
 func mouth_global(i: int) -> Vector3:
-	return to_global(Vector3(slots[i].x, slots[i].y, RADIUS))
+	return to_global(Vector3(slots[i].x, slots[i].y, HOLD_RADIUS if slots.size() > 2 else RADIUS))
 
 
 func contents() -> Array:
@@ -81,6 +98,14 @@ func contents() -> Array:
 
 func busy(i: int) -> bool:
 	return not transfer[i].is_empty()
+
+
+func any_busy() -> bool:
+	return transfer.any(func(t): return not t.is_empty())
+
+
+func title() -> String:
+	return (load("res://data/parts/%s.tres" % row.get("id", "cargo")) as RocketPart).title
 
 
 ## Free cell nearest to a point, or -1.
@@ -97,7 +122,7 @@ func _nearest_slot(point: Vector3, empty: bool) -> int:
 	var best := -1
 	var gap := INF
 	var list := contents()
-	for i in Cargo.SLOTS:
+	for i in slots.size():
 		if (list[i] == "") != empty or busy(i):
 			continue
 		var distance := mouth_global(i).distance_to(point)
@@ -110,7 +135,7 @@ func _nearest_slot(point: Vector3, empty: bool) -> int:
 ## Distance from a point to the nearest cell mouth, in rocket units.
 func reach(point: Vector3) -> float:
 	var best := INF
-	for i in Cargo.SLOTS:
+	for i in slots.size():
 		best = minf(best, mouth_global(i).distance_to(point))
 	return best / maxf(scale_factor(), .001)
 
@@ -145,7 +170,7 @@ func _process(delta: float) -> void:
 		for door in doors:
 			door[0].basis = Basis(Vector3.UP, door[2] * swing) * door[1]
 	var list := contents()
-	for i in Cargo.SLOTS:
+	for i in slots.size():
 		var info: Dictionary = transfer[i]
 		if not info.is_empty():
 			info.t += delta
@@ -281,7 +306,7 @@ func _drive_beam(i: int, aim: Vector3, strength: float, outward: bool) -> void:
 	var k := scale_factor()
 	light.light_energy = .55 * strength
 	light.omni_range = .9 * k
-	light.visible = on
+	light.visible = on and (slots.size() < 3 or i % 3 == 1)     # six lamps in one hold are four too many
 	beam.motes.emitting = on and strength > .5
 	if not on:
 		return

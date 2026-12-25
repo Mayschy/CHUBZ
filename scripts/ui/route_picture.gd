@@ -5,11 +5,11 @@ extends RefCounted
 
 const Desk = preload("res://scripts/ui/desk_kit.gd")
 const SPACE := 70000.0
-const BASE := {&"kettle": Color("#7fae57"), &"polar": Color("#dcecf4"), &"dune": Color("#e0b56a"), &"ridge": Color("#8d8791"), &"kryos": Color("#bfe0ee")}
+const BASE := {&"kettle": Color("#7fae57"), &"polar": Color("#dcecf4"), &"dune": Color("#e0b56a"), &"ridge": Color("#8d8791"), &"kryos": Color("#bfe0ee"), &"crater": Color("#c9774a"), &"beacon": Color("#e2603a")}
 
 
 const ORBIT := 160000.0           # Halfway Station, orbital.gd
-const DOCKING := [&"office_dock", &"halfway_line"]     # flights that end at the port
+const DOCKING := [&"office_dock", &"halfway_line", &"halfway_photo"]     # flights up there
 
 
 static func up_there(contract: Dictionary) -> bool:
@@ -20,7 +20,7 @@ static func up_there(contract: Dictionary) -> bool:
 static func distance(contract: Dictionary) -> float:
 	if up_there(contract): return ORBIT
 	if contract.has("client_id") and contract.station!=&"kryos":
-		if contract.kind=="flight": return 0.
+		if contract.kind=="flight" and contract.station==&"": return 0.
 		if CareerJobs.HALFWAY_ID in [contract.from,contract.station]: return 160000.
 		return Terrain.RADIUS*_dir(contract.from).angle_to(_dir(contract.station))
 	if contract.station==&"kryos": return float(load("res://data/kryos.tres").get_meta("orbit_radius"))
@@ -28,7 +28,7 @@ static func distance(contract: Dictionary) -> float:
 
 
 static func _dir(place: StringName) -> Vector3:
-	return Vector3.UP if place==CareerJobs.HOME else Stations.direction(Stations.by_id(place))
+	return Vector3.UP if place==CareerJobs.HOME else Stations.direction(Stations.place(place))
 
 
 ## "Kettle Flats to Dune Sea   ·   421 km", for lists.
@@ -53,7 +53,7 @@ static func paint(c: Control, contract: Dictionary) -> void:
 	for i in 46:
 		c.draw_circle(Vector2(random.randf()*size.x,random.randf()*size.y*.6),random.randf_range(.6,1.5),Color(1,1,1,random.randf_range(.12,.45)))
 	if up_there(contract): _halfway(c,contract)
-	elif contract.get("kind","")=="flight": _climb(c,contract)
+	elif contract.get("kind","")=="flight" and contract.station==&"": _climb(c,contract)
 	elif contract.station==&"kryos": _transfer(c,contract)
 	else: _hop(c,contract)
 

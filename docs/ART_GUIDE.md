@@ -20,6 +20,16 @@ Navball строится по базису корпуса в canvas-шейдер
 
 В дальнем плане используй процедурную сферу с атмосферным краем, локальной нормалью и трёхосной выборкой шума. Сверяй освещение корпуса и планеты. Галерея актуальных кадров: renders/v009 и renders/v011.
 
+## v0.0.42 — Duo, Stampede, Freight Hold
+
+Корпуса собирает tools/build_parts42.py (duo, big_booster, hold) в assets/source/parts, красит tools/bake_parts.py. Плоские детали рисуются как пластины и гнутся на корпус: Hull(контур).put(деталь, градусы, высота), 0° — сторона люка. slab() режется сеткой сам, поэтому треугольники уходят только туда, где есть изгиб.
+
+Контур Duo и таблица окон (DUO, PANES, PORTHOLE) общие для корпуса и салона. Контур повторён в scripts/parts/hardware.gd (duo_wall). Салон: tools/build_duo_cabin.py, потом tools/build_interiors.py duo. Места глаз и второго Чубза — SIDE, EYES, DUO_SEAT в cockpit_view.gd, живые экраны — scripts/flight/duo_screen.gd.
+
+Трюм: Slot0–2 нижний ряд слева направо, 3–5 верхний, двери открываются на 105°. Скрипт сам проверяет, что двери не задевают корпус и ящик проходит между ними.
+
+Студийные снимки: tools/render_parts42.py (Cycles, игровые текстуры). Позы Чубза берёт из tools/poses.json, их пишет tools/dump_poses.gd. Проверка: tools/check_parts42.gd.
+
 ## v0.0.41 — станция на орбите
 
 Halfway Station собирает tools/build_orbital.py: `orbital` вблизи и `orbital_far` дальше 4 км, вид — scripts/flight/orbital_model.gd, орбита и стыковка — scripts/flight/orbital.gd. Начало координат модели — торец порта, порт смотрит в -Y, станция уходит в +Y. Белые и серые панели, оранжевые кольца для троса, тёплые окна. Жителя собирает tools/build_people.py.

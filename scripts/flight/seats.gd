@@ -6,7 +6,7 @@ extends RefCounted
 const PILOT := "pilot"
 const PASSENGER := "passenger"
 const CHAIR := "chair"             # jump seat on a crew rail, crew_chairs.gd
-const SEAT_PARTS := ["capsule","passenger","lounge","horizon"]
+const SEAT_PARTS := ["capsule","duo","passenger","lounge","horizon"]
 
 ## Jump seats of this flight: seat uid -> {section (uid of the rail part under it now), local (belt, in the body),
 ## out (away from the hull)}.

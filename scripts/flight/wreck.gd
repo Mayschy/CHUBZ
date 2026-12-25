@@ -12,6 +12,7 @@ var smoke: GPUParticles3D
 
 func _ready() -> void:
 	name = "Wreck"
+	add_to_group("chubz_wreck")
 	process_physics_priority = 51
 	physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
 	var radius := Terrain.RADIUS+Terrain.main().elevation_v(DIR)

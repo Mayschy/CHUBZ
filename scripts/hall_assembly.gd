@@ -20,7 +20,7 @@ var last_capsule: int = -1
 
 func capsule() -> Dictionary:
 	for row in Workshop.layout:
-		if row.id == "capsule":
+		if row.id in RocketStack.COCKPITS:
 			return row
 	return {}
 
@@ -245,9 +245,9 @@ func best_snap(body: Node3D) -> Dictionary:
 	var rotation_step: float = body.get_meta("turn",0.)
 	hall.snap_blocked = ""
 	if not hall.hanging:
-		if id == "capsule" and body.global_position.distance_to(hall.crane.hook_slot()) < hall.SNAP * 1.5:
+		if id in RocketStack.COCKPITS and body.global_position.distance_to(hall.crane.hook_slot()) < hall.SNAP * 1.5:
 			return {"hook":true,"pos":Vector3.ZERO,"turn":rotation_step,"flipped":flipped}
-		if id != "capsule" and body.global_position.distance_to(hall.crane.hook_slot()) < hall.SNAP * 1.5:
+		if not id in RocketStack.COCKPITS and body.global_position.distance_to(hall.crane.hook_slot()) < hall.SNAP * 1.5:
 			hall.snap_blocked = "Hang a capsule on the hook first"
 		return {}
 	var cap := capsule()

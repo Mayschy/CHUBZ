@@ -162,9 +162,9 @@ func _candidates(phase := "coast") -> Array:
 		# Only while it coasts: there is a minute to put it out before it is needed.
 		if motor and not burning and phase!="descent" and b.altitude()>20000.: found.append(["fire",uid])
 		if motor and burning and phase=="climb" and b.throttle>.3 and _throttled(): found.append(["valve",uid])
-		if row.id=="cargo": found.append(["door",uid])
+		if row.id in Cargo.BAYS: found.append(["door",uid])
 		if String(row.id) in ["chute","side_chute"] and spare and (phase!="climb" or not burning): found.append(["chute_jam",uid])
-		if String(row.id) in ["capsule","passenger","lounge","horizon","battery"]: found.append(["wiring",uid])
+		if String(row.id) in ["capsule","duo","passenger","lounge","horizon","battery"]: found.append(["wiring",uid])
 	var wings: Array = b.bus.panels
 	if b.bus.extension>=1 and (wings.size()>1 or stable) and not list.any(func(f): return f.kind=="solar"):
 		found.append(["solar",int(wings[random.randi()%wings.size()].uid)])
@@ -284,6 +284,13 @@ func _tank(i: int) -> bool:
 
 
 ## A tank the crew can get at: the nearest one to a jump seat, else the lowest.
+func _any_motor() -> int:
+	var b: RocketBody = flight.rocket
+	for i in b.stack.entries.size():
+		if b.stack.parts[i].thrust>0 and not b.stack.parts[i].solid: return int(b.stack.entries[i].uid)
+	return -1
+
+
 func _any_tank() -> int:
 	var b: RocketBody = flight.rocket
 	var best := -1
@@ -321,7 +328,7 @@ func _causes(dt: float) -> void:
 	var drill: String = flight.jobs.job().get("fault","") if flight.jobs else ""
 	if drill!="" and hopping and not drilled and b.altitude()>DRILL:
 		drilled = true
-		var uid := _any_tank()
+		var uid := _any_motor() if drill=="fire" else _any_tank()
 		if uid>=0: strike(drill,uid)
 	if wait>1e6 or list.size()>=2: return               # tests want peace
 	var hard: bool = flight.landings!=landings
@@ -406,7 +413,7 @@ func nervous() -> Array:
 	var out := []
 	if not flight.launched or not flight.cargo: return out
 	for row in flight.rocket.stack.entries:
-		if row.id!="cargo": continue
+		if not row.id in Cargo.BAYS: continue
 		var cells := Cargo.contents(row)
 		var worst := 1.
 		for k in cells.size():

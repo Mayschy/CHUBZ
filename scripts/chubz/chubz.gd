@@ -394,7 +394,7 @@ func _arm_pose(i: int, dt: float, w: float, dance: Dictionary, blend: float) -> 
 		var axis := (from-last).normalized()
 		if axis.is_zero_approx(): axis = Vector3.UP
 		# Palms face each other around whatever is carried.
-		var b := aim(-axis,Vector3(-side,-.35,0))
+		var b := aim(-axis,Vector3(-side,-.35,0)).orthonormalized()
 		var hold := Transform3D(b,last+axis*TIP)
 		var e: float = _out[i]
 		e = 1.0 if e>=1.0 else 1.0+2.2*pow(e-1.0,3.0)+1.2*pow(e-1.0,2.0)

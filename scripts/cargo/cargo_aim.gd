@@ -35,7 +35,7 @@ func _part_in_view(player: CharacterBody3D, bay: CargoBay) -> bool:
 		return false
 	var eye: Vector3 = player.camera.global_position
 	var gap := INF
-	for i in Cargo.SLOTS:
+	for i in bay.slots.size():
 		gap = minf(gap, eye.distance_to(bay.mouth_global(i)))
 	return eye.distance_to(hit.position) < gap
 
@@ -46,7 +46,7 @@ func _looking_at(player: CharacterBody3D, bay: CargoBay) -> bool:
 		return true
 	var eye: Camera3D = player.camera
 	var ahead := -eye.global_basis.z
-	for i in Cargo.SLOTS:
+	for i in bay.slots.size():
 		var to := bay.slot_global(i) - eye.global_position
 		if to.length() > .001 and ahead.dot(to.normalized()) > .925:
 			return true
@@ -110,7 +110,7 @@ func _aimed_crate(player: CharacterBody3D) -> CargoCrate:
 func describe(f: Dictionary) -> String:
 	if f.is_empty():
 		return ""
-	var bay_title: String = Workshop.CATALOG[Cargo.BAY_ID].title
+	var bay_title: String = f.bay.title() if f.get("bay") else ""
 	match f.action:
 		"take":
 			var c: CargoCrate = f.crate
@@ -129,7 +129,7 @@ func describe(f: Dictionary) -> String:
 				var bay: CargoBay = f.bay
 				if not yard.allowed(bay):
 					line = "%s doors stay shut in flight\n" % bay_title + line
-				elif bay.free_slot(Vector3.ZERO) < 0 and not bay.busy(0) and not bay.busy(1):
+				elif bay.free_slot(Vector3.ZERO) < 0 and not bay.any_busy():
 					line = "%s is full\n" % bay_title + line
 			return line
 	return ""

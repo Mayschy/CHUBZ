@@ -19,7 +19,7 @@ static func dress(model: Node3D, row: Dictionary, rows: Array) -> void:
 		_rail_struts(model,row,rows)
 	if row.id in ["lamp","leg","rcs","solar","sunbook","drogue","side_chute"]:
 		cabin_bracket(model,row,rows)
-	if row.id=="cargo":
+	if row.id in Cargo.BAYS:
 		# v18 cargo: doors, tractor beams and the crates in both cells.
 		var rig := preload("res://scripts/cargo/cargo_bay.gd").new()
 		rig.row = row
@@ -45,11 +45,11 @@ static func cabin_bracket(model: Node3D, row: Dictionary, rows: Array) -> void:
 	var spec: RocketPart = load("res://data/parts/%s.tres"%row.id)
 	var contact: Vector3 = row.pos - RocketPart.orientation(row).x*spec.radius
 	for other in rows:
-		if other.id not in ["capsule","passenger"]: continue
-		var cabin: RocketPart = preload("res://data/parts/capsule.tres") if other.id=="capsule" else preload("res://data/parts/passenger.tres")
+		if other.id not in ["capsule","passenger","duo"]: continue
+		var cabin: RocketPart = load("res://data/parts/%s.tres"%other.id)
 		var p := RocketPart.orientation(other).inverse() * (contact - Vector3(other.pos))
 		if absf(p.y)>cabin.height*.5 or absf(Vector2(p.x,p.z).length()-cabin.radius)>.001: continue
-		var hull := .63 if other.id=="passenger" else clampf(.69-(p.y+.495)*.3125,.325,.69)
+		var hull := _wall(other,p.y)
 		var depth := cabin.radius-hull+.025
 		SetDressing.box(model,Vector3(depth,.14,.15),Vector3(-spec.radius-depth*.5+.005,0,0),Color("#495766"))
 		return
@@ -108,6 +108,16 @@ func absorb(body: RigidBody3D, index: int) -> float:
 	return shape.get_meta("absorb",1.) if shape else 1.
 
 
+## Outline of the Duo: height above its middle, radius (DUO in tools/build_parts42.py).
+const DUO := [[-.8,1.05],[-.47,1.004],[-.30,.985],[-.10,.945],[.10,.892],[.30,.826],[.50,.750],[.62,.702],[.70,.69],[.8,.69]]
+
+
+static func duo_wall(h: float) -> float:
+	for i in range(1,DUO.size()):
+		if h<=DUO[i][0]: return lerpf(DUO[i-1][1],DUO[i][1],clampf((h-DUO[i-1][0])/(DUO[i][0]-DUO[i-1][0]),0.,1.))
+	return DUO.back()[1]
+
+
 ## Wall of a part `h` above its middle, INF where nothing can hold a strut.
 static func _wall(row: Dictionary, h: float) -> float:
 	var spec: RocketPart = load("res://data/parts/%s.tres"%row.id)
@@ -115,6 +125,7 @@ static func _wall(row: Dictionary, h: float) -> float:
 	match String(row.id):
 		"passenger": return .63
 		"capsule": return clampf(.69-(h+.495)*.3125,.325,.69)
+		"duo": return duo_wall(h)
 		"shoulder": return lerpf(1.55,.69,h/spec.height+.5)
 		"taper": return lerpf(1.55,1.05,h/spec.height+.5)
 		"adapter": return lerpf(1.05,.68,h/spec.height+.5)

@@ -368,7 +368,7 @@ func _process(delta: float) -> void:
 		elif snap_blocked != "":
 			text = "%s   %s" % [what,snap_blocked]
 		elif not hanging:
-			text = "%s   %s" % [what,"bring it under the crane hook" if carried.get_meta("id") == "capsule" else "hook a capsule first"]
+			text = "%s   %s" % [what,"bring it under the crane hook" if carried.get_meta("id") in RocketStack.COCKPITS else "hook a capsule first"]
 		else:
 			text = "%s   bring it close to a free socket   R turn / T lay over / wheel distance" % what
 	target_label.text = text

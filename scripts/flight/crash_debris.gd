@@ -74,7 +74,7 @@ func shatter(body: RocketBody) -> void:
 ## v18 cargo: crates of a broken G-01 bay tumble out with the wreck (debris, not cargo).
 func _spill_cargo(body: RocketBody, index: int, kick: float) -> void:
 	var cells := Cargo.contents(body.stack.entries[index])
-	for slot in Cargo.SLOTS:
+	for slot in cells.size():
 		var kind: String = cells[slot]
 		if kind == "":
 			continue
@@ -87,7 +87,7 @@ func _spill_cargo(body: RocketBody, index: int, kick: float) -> void:
 		var collision := CollisionShape3D.new()
 		collision.shape = box
 		crate.add_child(collision)
-		var local: Vector3 = body.stack.positions[index]+RocketPart.orientation(body.stack.entries[index])*CargoBay.SLOT_DEFAULT[slot]
+		var local: Vector3 = body.stack.positions[index]+RocketPart.orientation(body.stack.entries[index])*CargoBay.slot_default(body.stack.entries[index].id,slot)
 		crate.transform = body.transform.translated_local(local)
 		var out := body.basis*(RocketPart.orientation(body.stack.entries[index])*Vector3.BACK)
 		crate.linear_velocity = body.incoming+body.incoming_spin.cross(body.basis*(local-body.center_of_mass))+out*kick*1.3+Vector3(randf_range(-1,1),randf_range(0,1.5),randf_range(-1,1))

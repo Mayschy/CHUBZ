@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="RocketPart" format=3]
+
+[ext_resource type="Script" path="res://scripts/parts/rocket_part.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/models/big_booster.glb" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = &"big_booster"
+title = "S-19 Stampede"
+model = ExtResource("2")
+height = 6.4
+radius = 1.05
+dry_mass = 880.0
+propellant = 1900.0
+thrust = 150000.0
+specific_impulse = 225.0
+solid = true

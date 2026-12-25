@@ -80,14 +80,19 @@ static func offers(client: StringName) -> Array:
 		return []
 	var fresh := []
 	var again := []
+	var duo := []
 	for row in CareerJobs.of(client):
 		if row.once and times_done(row.id) > 0:
+			continue
+		if client == &"office" and row.crew > 1:
+			# These wait beside the exams of the office, not between them.
+			if Career.level(client) >= row.level: duo.append(CareerJobs.today(row))
 			continue
 		if client != &"office" or times_done(row.id) > 0:
 			again.append(CareerJobs.today(row))
 		elif fresh.is_empty() or fresh.size() < 2 and Career.level(client) >= row.level:
 			fresh.append(row)
-	return fresh + again
+	return fresh + duo + again
 
 
 ## "" when the contract can be taken now, else a short reason.
@@ -113,8 +118,8 @@ static func lock(contract: Dictionary) -> String:
 		var before := []
 		for row in CareerJobs.of(client):
 			if row.id == contract.id: break
-			if times_done(row.id) == 0: before.append(row.title)
-		if before.size() > 1 and times_done(contract.id) == 0:
+			if row.crew < 2 and times_done(row.id) == 0: before.append(row.title)
+		if contract.crew < 2 and before.size() > 1 and times_done(contract.id) == 0:
 			return "First: %s" % before[0]
 	elif not met(client):
 		# Nobody has been there: only the first delivery is on the list at home.
@@ -132,7 +137,18 @@ static func lock(contract: Dictionary) -> String:
 		return "Needs the parts of Kryos Express"
 	if contract.kind == "passenger" and not _vista():
 		return "Needs a C-04 Vista"
+	for id in contract.parts:
+		if not Career.is_open(id):
+			return "Needs a %s" % (load("res://data/parts/%s.tres" % id) as RocketPart).title
+	if contract.crew > crew_here():
+		return "Takes %s" % ["", "one", "two", "three"][contract.crew]
 	return ""
+
+
+## Players in this session.
+static func crew_here() -> int:
+	var session := _session()
+	return maxi(1, session.players.size()) if session and session.online() else 1
 
 
 ## The Vista is open, and in flight the rocket out there has one.

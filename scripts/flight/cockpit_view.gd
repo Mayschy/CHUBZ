@@ -14,12 +14,17 @@ const MODELS := {
 	"passenger": "res://assets/models/passenger_interior.glb",
 	"lounge": "res://assets/models/lounge_interior.glb",
 	"horizon": "res://assets/models/horizon_interior.glb",
+	"duo": "res://assets/models/duo_interior.glb",
 }
+## The Duo's seats stand side by side: the pilot at +x, the friend at -x (tools/build_duo_cabin.py).
+const SIDE := .31
+const DUO_SEAT := Vector3(SIDE,-.273,-.232)
 ## Eye point in the part frame (Godot axes: +Z is the hatch / window side).
-const EYES := {"pilot": Vector3(0,.17,-.06), "passenger": Vector3(0,.1,-.12), "horizon":Vector3(0,-.851,-.963), "lounge": Vector3(0,.126,-.494)}
+const EYES := {"pilot": Vector3(0,.17,-.06), "passenger": Vector3(0,.1,-.12), "horizon":Vector3(0,-.851,-.963), "lounge": Vector3(0,.126,-.494),
+	"duo": Vector3(SIDE,.19,-.19)}
 ## Head lean toward the look direction, so a Chubz can peer out of a porthole.
-const LEAN := {"pilot": .09, "passenger": .2, "horizon":.09,"lounge": .11}
-const YAW_LIMIT := {"pilot": 1.45, "passenger": 1.95, "horizon":2.55,"lounge": 2.15}
+const LEAN := {"pilot": .09, "passenger": .2, "horizon":.09,"lounge": .11, "duo": .09}
+const YAW_LIMIT := {"pilot": 1.45, "passenger": 1.95, "horizon":2.55,"lounge": 2.15, "duo": 1.9}
 const PITCH_LIMIT := Vector2(-.95,.85)
 const FOV := 74.0
 ## [position, colour, energy, range] of the lamps inside each cabin.
@@ -28,6 +33,7 @@ const LIGHTS := {
 	"pilot": [[Vector3(0,.36,.05),"ffd9a8",.62,1.35],[Vector3(0,-.28,-.1),"8fe8ff",.16,.8]],
 	"passenger": [[Vector3(0,.33,.05),"ffd9a8",.62,1.35],[Vector3(0,-.28,-.1),"ffb48a",.18,.8]],
 	"lounge": [[Vector3(0,.48,0),"ffdcae",.80,2.1],[Vector3(0,-.42,0),"8fe8ff",.18,1.2]],
+	"duo": [[Vector3(.36,.44,-.12),"ffdcae",.50,1.5],[Vector3(-.36,.44,-.12),"ffdcae",.50,1.5],[Vector3(0,-.34,.05),"8fe8ff",.20,1.2]],
 	# Dome, arcade and greenhouse each colour their own side of the room.
 	"horizon": [[Vector3(0,1.15,0),"ffe2bd",.38,3.9],[Vector3(0,-.75,0),"ffe9d2",.12,2.6],
 		[Vector3(.82,.18,0),"ff7fd0",.28,1.3],[Vector3(-.85,.62,0),"ff9ae0",.26,1.1]],
@@ -92,7 +98,7 @@ func seat() -> Dictionary:
 	if where.is_empty() or where.body.broken:
 		return {}
 	var module_id:String=where.body.stack.parts[where.index].id
-	return {"kind":module_id if module_id in ["lounge","horizon"] else boarding.seat,"body":where.body,"index":where.index}
+	return {"kind":module_id if module_id in ["lounge","horizon","duo"] else boarding.seat,"body":where.body,"index":where.index}
 
 
 func _scene(path: String) -> PackedScene:
@@ -127,7 +133,8 @@ func enable() -> bool:
 	interior.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	body.add_child(interior)
 	interior.reset_physics_interpolation()
-	if kind in ["lounge","horizon"]:
+	if kind=="duo": preload("res://scripts/flight/duo_screen.gd").fit(interior,flight)
+	if kind in ["lounge","horizon","duo"]:
 		if kind=="lounge": add_poster(interior)
 		opposite = Chubz.new()
 		opposite.name = "Seatmate"
@@ -135,10 +142,13 @@ func enable() -> bool:
 		seat_item=0
 		seat_prop=null
 		interior.add_child(opposite)
-		opposite.scale = Vector3.ONE*(.36 if kind=="lounge" else .42)
+		opposite.scale = Vector3.ONE*(.42 if kind=="horizon" else .36)
 		var second: bool = (flight.boarding.seat_uid & RocketStack.OPPOSITE)!=0
 		opposite.position = Vector3(0,-.335,-.533 if second else .533)
 		opposite.rotation.y = 0 if second else PI
+		if kind=="duo":                    # beside him, looking the same way
+			opposite.position = DUO_SEAT if second else DUO_SEAT*Vector3(-1,1,1)
+			opposite.rotation.y = 0.
 		if kind=="horizon": opposite.position=Vector3(0,-1.34,-1.025 if second else 1.025)
 	for mesh in interior.find_children("*","GeometryInstance3D",true,false):
 		mesh.layers = 1 | INTERIOR_LAYER
@@ -388,13 +398,14 @@ func _place() -> void:
 		if flight.boarding.seat_uid & RocketStack.OPPOSITE: sitting=sitting.rotated(Vector3.UP,PI)
 		camera.global_transform=frame*_to_screen(sitting)
 		return
-	if kind=="lounge":
+	if kind in ["lounge","duo"]:
 		var other_uid: int = flight.boarding.seat_uid ^ RocketStack.OPPOSITE
 		opposite.visible = flight.boarding.taken.has(other_uid) and flight.jobs.seat_uid!=other_uid and not (flight.net and other_uid in flight.net.eva_crew.values())
 		if opposite.visible and flight.net and flight.social:
 			_seat_pose(flight.net.seats.get(other_uid,0))
 		if flight.boarding.seat_uid & RocketStack.OPPOSITE:
-			frame = frame.rotated_local(Vector3.UP,PI)
+			if kind=="lounge": frame = frame.rotated_local(Vector3.UP,PI)
+			else: eye.x -= 2.*SIDE
 	camera.global_transform = frame*Transform3D(view,eye)
 
 

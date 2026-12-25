@@ -16,6 +16,7 @@ const FLIGHTS := {
 	&"office_space": SPACE,
 	&"office_wave": {"heavy":1,"wide":2,"adapter":1,"passenger":1,"capsule":1,"chute":1},
 	&"office_orbit": "orbiter",
+	&"duo_wave": SMALL, &"duo_fire": SMALL, &"duo_sign": {"heavy":1,"wide":2,"duo":1,"chute":1}, &"halfway_photo": "courier",
 	&"office_dock": "courier", &"halfway_line": "courier",
 }
 const KINDS := ["flight","delivery","return","parcel","passenger"]
@@ -54,25 +55,25 @@ func book_checks():
 	for client in Career.CLIENTS:
 		var jobs := CareerJobs.of(client)
 		if client!=&"office":
-			check(jobs.size() in [5,6,7],"%s has %d jobs" % [Career.CLIENTS[client].name,jobs.size()])
+			check(jobs.size()>=5 and jobs.size()<=9,"%s has %d jobs" % [Career.CLIENTS[client].name,jobs.size()])
 			for n in 5:
 				if not jobs.any(func(c): return c.level==n and not c.once): check(false,"%s: nothing to repeat at level %d" % [client,n])
 		var last := -1
 		for c in jobs:
-			sound = sound and not seen.has(c.id) and Contracts.by_id(c.id).id==c.id and c.kind in KINDS and c.level>=last and c.level<=4
+			sound = sound and not seen.has(c.id) and Contracts.by_id(c.id).id==c.id and c.kind in KINDS and (c.level>=last or c.crew>1) and c.level<=4
 			sound = sound and c.pay>=400 and c.pay<=15000 and c.rep>=7 and c.rep<=23 and c.brief.length()>60 and c.brief.length()<330 and c.goal.length()<80
 			if c.kind!="flight":
-				sound = sound and (c.station in [&"home",&"kryos",&"halfway"] or not Stations.by_id(c.station).is_empty())
-				sound = sound and (c.from in [&"home",&"halfway"] or not Stations.by_id(c.from).is_empty()) and c.from!=c.station
+				sound = sound and (c.station in [&"home",&"kryos",&"halfway"] or not Stations.place(c.station).is_empty())
+				sound = sound and (c.from in [&"home",&"halfway"] or not Stations.place(c.from).is_empty()) and c.from!=c.station
 				var far: float = load("res://scripts/ui/route_picture.gd").distance(c)
 				if c.station!=&"kryos" and far>475000: check(false,"%s: %d km is out of reach" % [c.id,far/1000])
 			if c.kind=="passenger": sound = sound and c.passenger==client and c.from==client and "lounge" in CareerJobs.parts_of(c.design)
-			elif c.kind!="flight": sound = sound and c.need.values().reduce(func(a,b): return a+b)==2 and c.need.keys().all(func(k): return k!="W" and k in Cargo.KINDS) and "cargo" in CareerJobs.parts_of(c.design)
+			elif c.kind!="flight": sound = sound and c.need.keys().all(func(k): return k in Cargo.KINDS and (k!="W" or c.from==&"crater")) and (CareerJobs.crates(c)<=2 and "cargo" in CareerJobs.parts_of(c.design) or CareerJobs.crates(c)==6 and "hold" in CareerJobs.parts_of(c.design))
 			if not sound:
 				check(false,"Row %s" % c.id)
 				sound = true
 			seen[c.id] = true
-			last = c.level
+			last = maxi(last,c.level)
 	check(seen.size()>=35,"%d jobs, ids and places are sound" % seen.size())
 
 
@@ -154,7 +155,7 @@ func run():
 	# The order of the office and the levels it brings.
 	var levels := []
 	for i in 8:
-		var now := Contracts.offers(&"office").filter(func(c): return Contracts.times_done(c.id)==0)
+		var now := Contracts.offers(&"office").filter(func(c): return Contracts.times_done(c.id)==0 and c.crew<2)
 		if now.size()>2 or now[0].id!=CareerJobs.OFFICE[i].id or Contracts.gate(now[0])!="": check(false,"Office flight %d" % i)
 		Contracts.accept(now[0].id)
 		Contracts.complete(["Test"])
@@ -178,7 +179,7 @@ func run():
 		for file in DirAccess.get_files_at("res://data"):
 			if file.ends_with(".json") and CareerJobs.shut(file.trim_suffix(".json")): hidden.append(file)
 		check(hidden.is_empty(),"Every built-in rocket can be built %s" % str(hidden))
-		var missed := all_jobs().filter(func(c): return not r.flown.has(c.id)).map(func(c): return c.id)
+		var missed := all_jobs().filter(func(c): return not r.flown.has(c.id) and c.crew<2).map(func(c): return c.id)
 		check(missed.is_empty(),"Every job was flown once %s" % str(missed))
 	Contracts.reset()
 	print("Failures: ",failures)

@@ -133,7 +133,7 @@ func _ready() -> void:
 			express = route
 			break
 	polar = express == &"polar"
-	if not guided_design and (express != &"" or Workshop.matches_file("res://data/hopper.json",true) or Workshop.matches_file("res://data/hopper_xl.json",true)):
+	if not guided_design and (express != &"" or Workshop.matches_file("res://data/hopper.json",true) or Workshop.matches_file("res://data/hopper_xl.json",true) or Workshop.matches_file("res://data/freighter.json",true)):
 		pilot = preload("res://scripts/flight/hop_pilot.gd").new()
 		guided_design = true
 		hopper = true

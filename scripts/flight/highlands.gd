@@ -8,6 +8,7 @@ var beacon := Node3D.new()
 var flash := MeshInstance3D.new()
 var lamp := OmniLight3D.new()
 var target: PackedFloat64Array
+var quiet := false                # somebody switched it off (contract ridge_beacon)
 var last_seed := -1
 var active := -1
 var vents := Node3D.new()
@@ -51,6 +52,7 @@ static func activity(seconds: float, index: int) -> float:
 
 func _ready() -> void:
 	name = "Highlands"
+	add_to_group("chubz_highlands")
 	physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(beacon)
 	add_child(vents)
@@ -181,6 +183,7 @@ func update(eye: Vector3, seconds: float, world_seed: int, fog: float) -> void:
 	var world: World = flight.world
 	if last_seed!=world_seed:
 		last_seed = world_seed
+		quiet = false
 		target = surface(search_site(world_seed))
 	beacon.transform = Transform3D(World.tangent(target),world.local(target))
 	var distance := eye.distance_to(beacon.position)
@@ -188,6 +191,7 @@ func update(eye: Vector3, seconds: float, world_seed: int, fog: float) -> void:
 	flash.scale = Vector3.ONE*lerpf(.24,1,smoothstep(30,380,distance))
 	var phase := fposmod(seconds,3.8)
 	var on := phase<.25 or (phase>.48 and phase<.73) or (phase>.96 and phase<1.38)
+	on = on and not quiet
 	flash.visible = on
 	var gain := 1.0-smoothstep(18000,25000,distance)
 	gain *= 1.0-fog*smoothstep(300,2200,distance)*.95

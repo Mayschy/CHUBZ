@@ -61,7 +61,7 @@ func _process(_dt: float) -> void:
 		if is_instance_valid(crate) and crate.model and Goods.TABLE.has(crate.kind): Look.live(crate.model,crate.kind,crate.cond,clock+id)
 	for bay in yard.bays():
 		var state := Cargo.conditions(bay.row)
-		for i in Cargo.SLOTS:
+		for i in state.size():
 			if bay.shown[i] and Goods.TABLE.has(bay.shown[i][0]): Look.live(bay.shown[i][1],bay.shown[i][0],state[i],clock+i*3.)
 
 

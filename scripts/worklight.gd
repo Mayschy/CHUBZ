@@ -1,6 +1,9 @@
 extends Node3D
 ## Switches a model’s light sources in response to the workshop lighting signal.
 
+## One glowing copy of every lens for all rockets: the switch is common, and a material must outlive its mesh.
+static var _glass := {}
+
 var lenses: Array = []
 var lamps: Array = []
 
@@ -12,7 +15,10 @@ func _ready() -> void:
 			var source = mesh.get_active_material(index)
 			if not source or not source.resource_name in ["LampLens","NavPort","NavStarboard"]:
 				continue
-			var mat = source.duplicate()
+			var mat: StandardMaterial3D = _glass.get(source)
+			if not mat:
+				mat = source.duplicate()
+				_glass[source] = mat
 			mesh.set_surface_override_material(index,mat)
 			mat.emission = Color("#d0f4ff") if source.resource_name=="LampLens" else mat.albedo_color
 			mat.emission_energy_multiplier = 4

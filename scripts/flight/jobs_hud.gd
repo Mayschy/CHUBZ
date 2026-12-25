@@ -95,7 +95,7 @@ func refresh(flight) -> void:
 		if c.limits.has("soft"): rows.append(_speed(flight,c.limits.soft))
 		if c.limits.has("night") or c.need.has("film"):
 			var id: StringName = c.station
-			var dark := Navigation.is_night(Vector3.UP if id==jobs.HOME else Stations.direction(Stations.by_id(id)))
+			var dark := Navigation.is_night(Vector3.UP if id==jobs.HOME else Stations.direction(Stations.place(id)))
 			rows.append(["Night there now" if dark else "Daylight there now",1. if dark else 0.,GOOD if dark else TIGHT])
 	put(rows)
 

@@ -21,12 +21,21 @@ const TITLE := {"S": "Crate S", "L": "Crate L", "W": "Wreck core (L)", "dynamite
 const SLOW := {"S": .85, "L": .6, "W": .6, "dynamite": .75, "eggs": .6, "glass": .55, "soup": .8, "ice": .6,
 	"hens": .6, "balloon": 1.0, "lava": .7, "anvil": .36, "film": .9}       # walking speed while carrying
 const MODEL := {"S": "res://assets/models/crate_small.glb", "L": "res://assets/models/crate_large.glb"}
-const BAY_ID := "cargo"
-const SLOTS := 2
+## Bays and their cells.
+const BAYS := {"cargo": 2, "hold": 6}
 ## Interaction, in rocket units (multiplied by the scene scale: hall K = 2, pad 1).
 const REACH := 4.0                      # beam reach from a slot mouth
 const PICK_REACH := 2.6                 # pick a loose crate up from this far (eye to crate)
 const CRATE_LAYER := 1 << 8
+
+
+## Cells of a bay row (two for anything unknown: older designs and tests).
+static func slots(row: Dictionary) -> int:
+	return BAYS.get(String(row.get("id", "")), 2)
+
+
+static func empty(row: Dictionary) -> bool:
+	return contents(row).all(func(kind): return kind == "")
 
 
 ## Launch mass of a layout row: structure, propellant and crates.
@@ -36,17 +45,24 @@ static func wet_mass(part: RocketPart, row: Dictionary) -> float:
 
 static func contents(row: Dictionary) -> Array:
 	var list: Array = row.get("cargo", [])
-	var result := ["", ""]
-	for i in mini(list.size(), SLOTS):
+	var result := []
+	result.resize(slots(row))
+	result.fill("")
+	for i in mini(list.size(), result.size()):
 		if list[i] is String and MASS.has(list[i]):
 			result[i] = list[i]
 	return result
 
 
-## Condition of the goods in the two cells, 1 when nothing is known.
+## Condition of the goods in the cells, 1 when nothing is known.
 static func conditions(row: Dictionary) -> Array:
 	var list: Array = row.get("cargo_state", [])
-	return [list[0], list[1]] if list.size() == SLOTS else [1.0, 1.0]
+	if list.size() == slots(row):
+		return list.duplicate()
+	var fresh := []
+	fresh.resize(slots(row))
+	fresh.fill(1.0)
+	return fresh
 
 
 static func set_condition(row: Dictionary, slot: int, cond: float) -> void:
@@ -59,7 +75,7 @@ static func set_slot(row: Dictionary, slot: int, kind: String, cond := 1.0) -> v
 	var list := contents(row)
 	list[slot] = kind
 	set_condition(row, slot, cond)
-	if list == ["", ""]:
+	if list.all(func(cell): return cell == ""):
 		row.erase("cargo")
 		row.erase("cargo_state")
 	else:
@@ -88,13 +104,12 @@ static func code(kind: String) -> int:
 # ---------------------------------------------------------------- JSON
 
 
-## [[uid, slot0, slot1], ...] for Workshop.encode(); empty when nothing is loaded.
+## [[uid, slot0, slot1, ...], ...] for Workshop.encode(); empty when nothing is loaded.
 static func encode_rows(rows: Array) -> Array:
 	var result := []
 	for row in rows:
-		if row.get("id", "") == BAY_ID and contents(row) != ["", ""]:
-			var list := contents(row)
-			result.append([row.uid, list[0], list[1]])
+		if BAYS.has(String(row.get("id", ""))) and not empty(row):
+			result.append([row.uid] + contents(row))
 	return result
 
 
@@ -103,15 +118,17 @@ static func decode_rows(data: Variant, rows: Array) -> bool:
 	if not data is Array:
 		return false
 	for item in data:
-		if not item is Array or item.size() != 3 or not item[0] is float:
+		if not item is Array or not item.size() - 1 in BAYS.values() or not item[0] is float:
 			return false
 		for kind in item.slice(1):
 			if not kind is String or (kind != "" and not MASS.has(kind)):
 				return false
 		for row in rows:
-			if float(row.uid) == item[0] and row.id == BAY_ID:
-				row.cargo = [item[1], item[2]]
-				if row.cargo == ["", ""]: row.erase("cargo")
+			if float(row.uid) == item[0] and BAYS.has(String(row.id)):
+				if item.size() - 1 != slots(row):
+					return false
+				row.cargo = item.slice(1)
+				if empty(row): row.erase("cargo")
 	return true
 
 

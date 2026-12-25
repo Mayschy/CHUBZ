@@ -401,7 +401,19 @@ func _desert(c: CanvasItem, rect := Rect2()) -> void:
 	var tint := Color(Ink.ORANGE,.5 if not flat and hidden(p) else 1.0)
 	c.draw_circle(at,7,SPACE)
 	Ink.cross(c,at,4,tint,2)
-	_label(c,at+Vector2(11,24),"WRECK",tint,14)
+	_label(c,at+Vector2(11,24),"WRECK"+("   ·   GOAL" if goal==&"crater" else ""),tint,14)
+	if goal==&"crater": _ring(c,at)
+	if goal!=&"beacon": return
+	p = Stations.place(goal).dir*World.radius
+	at = _chart_point(rect,_uv(p)) if flat else project(p)
+	if flat and not rect.has_point(at): return
+	c.draw_circle(at,5,Color(Ink.ORANGE,.5 if not flat and hidden(p) else 1.))
+	_ring(c,at)
+	_label(c,at+Vector2(14,24),"BEACON   ·   GOAL",Color(Ink.ORANGE,.5 if not flat and hidden(p) else 1.),14)
+
+
+func _ring(c: CanvasItem, at: Vector2) -> void:
+	c.draw_arc(at,11+pulse/1.6*18,0,TAU,40,Color(Ink.TEAL,1-pulse/1.6),2,true)
 
 
 func _station(c: CanvasItem, at: Vector2, station: Dictionary, behind: bool) -> void:
@@ -469,7 +481,7 @@ func _paint_chart(c: CanvasItem) -> void:
 			uv.x = ship_uv.x+fposmod(uv.x-ship_uv.x+.5,1.0)-.5
 			lo = lo.min(uv)
 			hi = hi.max(uv)
-		var station := Stations.by_id(goal)   # v20 station: keep the contract's station in view
+		var station := Stations.place(goal)   # v20 station: keep the contract's station in view
 		if not station.is_empty():
 			var uv := _uv(Stations.direction(station))
 			uv.x = ship_uv.x+fposmod(uv.x-ship_uv.x+.5,1.0)-.5

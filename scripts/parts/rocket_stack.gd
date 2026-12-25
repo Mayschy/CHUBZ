@@ -3,6 +3,10 @@ extends RefCounted
 ## Builds a connected stage from layout rows and computes its mass distribution.
 
 const CAPSULE = preload("res://data/parts/capsule.tres")
+## Parts one can fly from. Every rocket has exactly one. The second seat of the Duo is a passenger's.
+const COCKPITS := ["capsule","duo"]
+## Cabins with two seats: the second one is uid | OPPOSITE.
+const DOUBLE := ["lounge","horizon","duo"]
 const PASSENGER = preload("res://data/parts/passenger.tres")
 const TANK = preload("res://data/parts/tank.tres")
 const ENGINE = preload("res://data/parts/engine.tres")
@@ -29,7 +33,7 @@ static func from_rows(rows: Array,catalog: Dictionary) -> RocketStack:
 	for row in rows:
 		var spec: RocketPart = catalog[row.id]
 		stack.origin.y = minf(stack.origin.y,row.pos.y-spec.half(row))
-		if row.id=="capsule":
+		if row.id in COCKPITS:
 			stack.origin.x = row.pos.x
 			stack.origin.z = row.pos.z
 	for row in rows:
@@ -70,6 +74,13 @@ func load_of(index: int) -> float:
 	return loads[index] if index < loads.size() else 0.0
 
 
+## Index of the part the pilot sits in, -1 without one.
+func cockpit() -> int:
+	for i in parts.size():
+		if parts[i].id in COCKPITS: return i
+	return -1
+
+
 # Layout UIDs fit in 31 bits. Reserve bit 32 for the opposite seat, never serialized into layouts.
 const OPPOSITE := 1 << 32
 
@@ -79,14 +90,15 @@ static func seat_rows(entries: Array) -> Array:
 	var seats := []
 	var pods := []
 	for row in entries:
-		if row.id == "capsule":
+		if row.id in COCKPITS:
 			seats.append({"uid":int(row.uid),"kind":"pilot"})
+			if row.id in DOUBLE: seats.append({"uid":int(row.uid) | OPPOSITE,"kind":"passenger"})
 		elif row.id in ["passenger","lounge","horizon"]:
 			pods.append(row)
 	pods.sort_custom(func(a,b): return a.pos.y < b.pos.y or (a.pos.y == b.pos.y and a.uid < b.uid))
 	for row in pods:
 		seats.append({"uid":int(row.uid),"kind":"passenger"})
-		if row.id in ["lounge","horizon"]:
+		if row.id in DOUBLE:
 			seats.append({"uid":int(row.uid) | OPPOSITE,"kind":"passenger"})
 	return seats
 

@@ -164,10 +164,10 @@ func _paint_clients(c: Control) -> void:
 static func _foot(now: Dictionary, done: bool) -> String:
 	if not now.has("pay"): return "Crates are home. Take it again?" if done else "Two crates wait on the launch pad."
 	if done: return "Paid. The next one is on the list."
-	var where := {"flight": "Nothing to load. Just fly.", "delivery": "Two crates wait on the launch pad.",
+	var where := {"flight": "Nothing to load. Just fly.", "delivery": "%s crates wait on the launch pad." % ("Six" if CareerJobs.crates(now)>2 else "Two"),
 		"passenger": "One passenger waits at %s." % CareerJobs.place(now.from)}
 	if Session.online() and Session.players.size()>1: return "Pays %s.   Each friend aboard at the landing: 10%% more pay, 25%% more reputation." % Career.cash(now.pay)
-	return "Pays %s.   %s" % [Career.cash(now.pay),where.get(now.kind,"Two crates wait at %s." % CareerJobs.place(now.from))]
+	return "Pays %s.   %s" % [Career.cash(now.pay),where.get(now.kind,("Two crates wait at %s." if CareerJobs.crates(now)>1 else "One crate waits at %s.") % CareerJobs.place(now.from))]
 
 
 # ---------------------------------------------------------------- the window
