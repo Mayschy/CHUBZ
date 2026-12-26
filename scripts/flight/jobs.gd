@@ -12,6 +12,7 @@ extends Node
 const EVA = preload("res://scripts/flight/eva.gd")
 const Seats = preload("res://scripts/flight/seats.gd")
 const Kit = preload("res://scripts/social/kit.gd")
+const Field = preload("res://scripts/puffin/puffin_field.gd")
 const HOME := CareerJobs.HOME
 const HALFWAY := &"halfway"    # docked, not landed: orbital.gd
 const HANDLING := 3.0        # s after docking until the crew of the station moves the crates
@@ -85,7 +86,7 @@ func goal() -> StringName:
 	var c := Contracts.current()
 	if not Contracts.active() or c.is_empty(): return &""
 	if not c.has("client_id"): return c.station
-	if c.kind=="flight": return c.station
+	if c.kind=="flight": return c.from if c.station==&"camp" and not run.picked else c.station
 	if collected() or c.kind=="delivery" and not run.late: return c.station
 	return c.from
 
@@ -153,7 +154,8 @@ func _resting(body: RocketBody) -> bool:
 ## A clean try. `first`: the flight has just begun, so the crates may be loaded on the pad.
 func _begin(first := false) -> void:
 	run = {"take": Contracts.takes, "picked": false, "late": not first and flight.launched, "g": 0., "clock": 0., "rolling": false,
-		"top": 0., "turn": 0., "staged": false, "touch": -1., "welcome": false, "friends": 0, "docked": false, "lined": false, "waved": false, "outside": true, "pair": false}
+		"top": 0., "turn": 0., "staged": false, "touch": -1., "welcome": false, "friends": 0, "docked": false, "lined": false, "waved": false, "outside": true, "pair": false,
+		"gate": 0, "lap": 0., "air": 0.}
 	note = ""
 	smooth_g = 1.0
 	waited = 0.
@@ -266,7 +268,7 @@ func spoiled(what: String) -> void:
 	if not Contracts.active() or not need.has(what) or note!="": return
 	if not job().is_empty() and not collected(): return
 	if not flight.launched: return
-	var good: int = aboard().get(what,0)
+	var good: int = aboard().get(what,0)+flight.puffins.goods().get(what,0)
 	for id in flight.cargo.crates:
 		var crate: CargoCrate = flight.cargo.crates[id]
 		good += int(crate.kind==what and crate.cond>0.)
@@ -302,7 +304,7 @@ func _judge() -> void:
 		if _enough(flight.station.zone_counts): _complete()
 		return
 	if c.kind=="flight":
-		if _flown(c.id): _complete()
+		if note=="" and _flown(c.id): _complete()
 		return
 	if HALFWAY in [c.from,c.station] and _through_the_port(c): return
 	if c.from!=HALFWAY: _source(c)
@@ -374,7 +376,7 @@ func _count(c: Dictionary) -> void:
 		if crate.linear_velocity.length()>(1.5 if floats else REST_SPEED): continue
 		# A slow throw can briefly pass through zero velocity.
 		var bottom: float = flight.ground.agl(crate.global_position)-crate.half()
-		if (absf(bottom)<.15 or floats and bottom<3.) and distance(place,crate.global_position)<=Contracts.ZONE:
+		if (absf(bottom)<.15 or floats and bottom<3.) and distance(place,crate.global_position)<=float(c.get("zone",Contracts.ZONE)):
 			zone[crate.kind] += 1
 			shares.append(Goods.share(crate.cond))
 
@@ -391,6 +393,7 @@ func _greet() -> void:
 
 
 func _flown(id: StringName) -> bool:
+	if Field.ours(id): return flight.puffins.field.done(id)
 	match id:
 		&"office_wave": return _waved()
 		&"ridge_beacon": return _at_beacon()
@@ -493,6 +496,8 @@ func _source(c: Dictionary) -> void:
 	if away>PICKUP or c.from==HOME and not beside: return
 	if c.from==&"crater": return         # wreck.gd puts the core there
 	flight.cargo.purge(c.need)
+	var towed: Dictionary = flight.puffins.goods()
+	for k in towed: load[k] = int(load.get(k,0))+int(towed[k])
 	for id in flight.cargo.crates:
 		var k: String = flight.cargo.crates[id].kind
 		load[k] = int(load.get(k,0))+1
@@ -614,6 +619,8 @@ func _tell(what: String, args: Array) -> void:
 func receive_event(what: String, args: Array) -> void:
 	match what:
 		"spool": flight.ignite_wait.show(args[0])
+		"gate": flight.puffins.gate(args[0])
+		"lap": flight.social.note("Too slow   •   back to the first gate")
 		"key": _pressed(args[0],args[1],args[2])
 		"orbital": flight.orbital.receive_event(args[0],args.slice(1))
 		"crew_lost": flight.watch.show(args[0],args[1])
@@ -653,11 +660,11 @@ func retry_text() -> String:
 
 
 func packed() -> Array:
-	return [String(riding),seat_uid,note,waited,run.picked,run.late,snappedf(run.g,.01),snappedf(run.clock,.1),snappedf(run.top,1.),snappedf(run.turn,.001),snappedf(smooth_g,.01),run.staged,run.rolling]
+	return [String(riding),seat_uid,note,waited,run.picked,run.late,snappedf(run.g,.01),snappedf(run.clock,.1),snappedf(run.top,1.),snappedf(run.turn,.001),snappedf(smooth_g,.01),run.staged,run.rolling,run.gate,snappedf(run.lap,.1),snappedf(run.air,.1)]
 
 
 func receive_state(data: Array) -> void:
-	if data.size()<13: return
+	if data.size()<16: return
 	riding = StringName(data[0])
 	seat_uid = data[1]
 	note = data[2]
@@ -671,6 +678,9 @@ func receive_state(data: Array) -> void:
 	smooth_g = data[10]
 	run.staged = data[11]
 	run.rolling = data[12]
+	run.gate = data[13]
+	run.lap = data[14]
+	run.air = data[15]
 
 
 # ---------------------------------------------------------------- words for the plate
@@ -680,7 +690,7 @@ func receive_state(data: Array) -> void:
 func task() -> String:
 	var c := job()
 	if c.is_empty(): return Contracts.current().get("goal","")
-	if c.kind=="flight": return c.goal
+	if c.kind=="flight": return (note+"  New crates are on the way" if note!="" else flight.puffins.field.task()) if Field.ours(c.id) else c.goal
 	var from := CareerJobs.place(c.from)
 	var to := CareerJobs.place(c.station)
 	if note!="": return "Failed. Start again from %s" % from

@@ -1,0 +1,331 @@
+class_name Puffin
+extends RigidBody3D
+## H-3 Puffin: an arcade hovercraft for three Chubz and one crate. Whoever drives it simulates it
+## on his own machine (scripts/puffin/puffins.gd), so the bars answer at once for guests too;
+## everywhere else it is a frozen copy. Forward is -Z, the origin lies on the ground.
+##
+## Handling: the nose turns at once, the motion follows later. Space or a hard turn at speed lets
+## it slide; sliding charges the two boosters (Shift). S brakes and then backs up.
+## The cushion works the same on every world; in the air the gravity is the planet's own.
+
+const MODEL := "res://assets/models/puffin.glb"
+const MASS := 260.0
+const LAYER := 4
+const HOVER := .16                    # m under the skirt
+const HUG := .85                      # m: below this the cushion still holds it down
+const POINTS := [Vector3(-.48,0,-.95),Vector3(.48,0,-.95),Vector3(-.48,0,.95),Vector3(.48,0,.95)]
+const TOP := {&"snow": 34.0, &"water": 24.0, &"sand": 13.0, &"grass": 6.5}
+const BACK := 10.0                    # m/s in reverse
+const PUSH := 15.0                    # m/s2
+const BRAKE := 20.0
+const BOOST := 1.6                    # of the top speed
+const BOOST_PUSH := 30.0
+const TURN := 2.1                     # rad/s
+const GRIP := 2.7                     # 1/s: how fast the motion follows the nose
+const SLIDE := .8                     # the same while it slides
+const KEPT := .94                     # of the speed that survives a second of sliding under power
+const SIDEWAYS := .72                 # rad: past this angle the nose waits for the motion
+const SLIP := 5.0                     # m/s sideways that count as a drift
+const FILL := .42                     # booster charge per second of a full drift
+const TRICKLE := .06
+const BURN := .36
+const START := .15                    # least charge that lights them
+const SEATS := 3
+
+var flight: Node3D
+var id := 0
+var crew := [0,0,0]                   # peers: driver, left, right
+var kind := ""                        # the crate in the cradle
+var cond := 1.0
+var docked := -1                      # uid of the bay it stands in, -1 outside
+var rental := false
+
+# what the driver wants
+var gas := 0.0
+var steer := 0.0
+var wide := false                     # let it slide
+var boost := false
+# what it does (copies get these from the driver's machine)
+var burning := false
+var charge := .5
+var slip := 0.0
+var air := 0.0                        # s since the cushion lost the ground
+var flew := 0.0                       # s of the jump going on, kept until it is counted
+var last_air := 0.0                   # s of the last jump
+var surface := &"snow"
+var speed := 0.0
+var thud := 0.0                       # m/s of the last landing, taken by puffins.gd
+var _yaw := 0.0
+var _grip := GRIP
+var _falling := 0.0
+var still := 0.0
+
+var mine := false                     # simulated here
+var history: Array = []
+var offset := INF
+var model: Node3D
+var nodes := {}
+var fx: Node3D
+var shape: CollisionShape3D
+var _spin := 0.0
+var _puff := 0.0
+
+
+func _ready() -> void:
+	name = "Puffin%d" % id
+	mass = MASS
+	gravity_scale = 0.0
+	custom_integrator = true
+	can_sleep = false
+	continuous_cd = true
+	collision_layer = LAYER
+	collision_mask = 1 | LAYER | 16 | Cargo.CRATE_LAYER
+	freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	physics_material_override = PhysicsMaterial.new()
+	physics_material_override.friction = .1
+	for heap in get_tree().get_nodes_in_group("chubz_kicker"): add_collision_exception_with(heap)
+	physics_material_override.bounce = .25
+	shape = CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(1.12,.42,2.2)
+	shape.shape = box
+	shape.position.y = .42
+	add_child(shape)
+	model = (load(MODEL) as PackedScene).instantiate() if ResourceLoader.exists(MODEL) else Node3D.new()
+	add_child(model)
+	for node in model.find_children("*","Node3D",true,false): nodes[String(node.name)] = node
+	if ResourceLoader.exists("res://scripts/flight/puffin_fx.gd"):
+		fx = load("res://scripts/flight/puffin_fx.gd").new()
+		add_child(fx)
+	freeze = true
+
+
+func part(which: String) -> Node3D:
+	return nodes.get(which)
+
+
+## Pose of a named empty of the model in the vehicle's frame.
+func spot(which: String) -> Transform3D:
+	var node := part(which)
+	if not node: return Transform3D(Basis(),Vector3(0,.5,0))
+	var out := Transform3D()
+	while node and node!=model:
+		out = node.transform*out
+		node = node.get_parent() as Node3D
+	return out
+
+
+func seat_of(peer: int) -> int:
+	return crew.find(peer) if peer else -1
+
+
+func riders() -> int:
+	return SEATS-crew.count(0)
+
+
+func empty() -> bool:
+	return crew==[0,0,0]
+
+
+## Starts or stops the simulation on this machine.
+func drive(on: bool, velocity := Vector3.ZERO) -> void:
+	if mine==on: return
+	mine = on
+	freeze = not on
+	if on:
+		linear_velocity = velocity
+		angular_velocity = Vector3.ZERO
+		_grip = GRIP
+		still = 0.0
+	history.clear()
+	offset = INF
+
+
+func ground_kind(p: Vector3) -> StringName:
+	var world = flight.world
+	if world.icy: return &"snow"
+	var q: PackedFloat64Array = world.planet(p)
+	var t := Terrain.main()
+	if t.elevation(q[0],q[1],q[2])<Terrain.SEA: return &"water"
+	var w := t.biome_weights(q[0],q[1],q[2])
+	return &"snow" if w.x>.35 else &"sand" if w.y>.5 else &"grass"
+
+
+## Height of the skirt at `p` above whatever is under it: ground, lake, pad or deck.
+func _below(space: PhysicsDirectSpaceState3D, p: Vector3, up: Vector3) -> float:
+	var h: float = flight.ground.clearance(p)
+	var ray := PhysicsRayQueryParameters3D.create(p+up*.55,p-up*1.2,1 | 16,[get_rid()])
+	var hit := space.intersect_ray(ray)
+	if hit: h = minf(h,(p-hit.position).dot(up))
+	return h
+
+
+func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+	if not mine or not flight: return
+	var dt := state.step
+	var at := state.transform
+	var up: Vector3 = flight.world.up(at.origin)
+	var space := state.get_space_state()
+	var feet := []
+	var low := INF
+	var mean := 0.0
+	for p in POINTS:
+		var q: Vector3 = at*p
+		var h := _below(space,q,up)
+		feet.append(q-up*h)
+		low = minf(low,h)
+		mean += h*.25
+	var n: Vector3 = (feet[1]-feet[2]).cross(feet[0]-feet[3]).normalized()
+	if n.dot(up)<0: n = -n
+	if n.dot(up)<.5: n = up
+	var v := state.linear_velocity
+	surface = ground_kind(at.origin)
+	var on: bool = low<HUG and mean<HUG*1.3
+	var rise := v.dot(n)
+	# Leaving a crest fast enough is a jump: the cushion lets go.
+	if on and low>HOVER*1.8 and rise>3.0: on = false
+	var g: float = 11.0 if not flight.world.icy else 2.1
+	if on:
+		if air>.18:
+			thud = maxf(thud,_falling)
+			last_air = air
+		air = 0.0
+		_falling = 0.0
+		v = _slide(v,n,dt)
+		var lift := (HOVER-low)*(90.0 if low<HOVER else 34.0)-v.dot(n)*(13.0 if low<HOVER else 7.0)
+		v += n*clampf(lift,-26.0,120.0)*dt
+	else:
+		air += dt
+		v += -up*g*dt
+		_falling = maxf(0.0,-v.dot(up))
+		var f := -at.basis.z
+		_boost(dt)
+		if burning and v.dot(f)<TOP[&"snow"]*BOOST: v += f*BOOST_PUSH*.55*dt
+		slip = 0.0
+		charge = minf(1.0,charge+TRICKLE*dt)
+		_yaw = lerpf(_yaw,-steer*TURN*.7,1.0-exp(-2.5*dt))
+	if on and low<.05: at.origin += n*(.05-low)*.6
+	if low< -1.0: at.origin += up*(-low+HOVER)     # through a seam of the ground
+	# The body follows the ground, in the air it slowly levels itself.
+	var goal := n if on else up
+	var axis := at.basis.y.cross(goal)
+	state.angular_velocity = axis*(11.0 if on else 1.6)+goal*_yaw
+	state.linear_velocity = v.limit_length(90.0)
+	state.transform = at
+	speed = v.dot(-at.basis.z)
+	still = still+dt if v.length()<.08 and empty() and on else 0.0
+
+
+func _boost(dt: float) -> void:
+	burning = boost and charge>(0.0 if burning else START)
+	if burning: charge = maxf(0.0,charge-BURN*dt)
+
+
+func _slide(v: Vector3, n: Vector3, dt: float) -> Vector3:
+	var b := global_basis
+	var f := (-b.z).slide(n).normalized()
+	var r := f.cross(n)
+	var along := v.dot(f)
+	var aside := v.dot(r)
+	var rest := v-f*along-r*aside
+	_boost(dt)
+	var top: float = TOP[surface]*(BOOST if burning else 1.0)
+	if crew[0]==0 or gas==0.0 and not burning:
+		along -= along*(.38 if absf(along)>2.5 else 2.6)*dt
+	elif gas>0.0 or burning:
+		var push := BOOST_PUSH if burning else PUSH*gas
+		if along<0.0: push += BRAKE
+		if along<top: along = minf(top,along+push*clampf(1.35-along/top,.12,1.0)*dt)
+	elif along>.6: along = maxf(0.0,along-BRAKE*dt)
+	else: along = maxf(-minf(BACK,top),along-PUSH*.7*dt)
+	if absf(along)>top: along = lerpf(along,signf(along)*top,1.0-exp(-(1.2 if surface==&"snow" else 2.6)*dt))
+	# Sideways: grip comes back slowly after a slide, that is the fun of it.
+	var loose := wide or absf(steer)>.8 and along>TOP[&"snow"]*.62
+	_grip = move_toward(_grip,SLIDE if loose else GRIP,(9.0 if loose else 2.4)*dt)
+	var whole := Vector2(along,aside).length()
+	aside *= exp(-_grip*dt)
+	if along>0.0 and (gas>0.0 or burning): along = maxf(along,sqrt(maxf(0.0,whole*whole-aside*aside))*pow(KEPT,dt))
+	elif wide and gas<=0.0: along -= signf(along)*minf(absf(along),7.0*dt)
+	slip = absf(aside)
+	charge = clampf(charge+(TRICKLE+(FILL*clampf(slip/16.0,0.0,1.0) if slip>SLIP else 0.0))*dt,0.0,1.0)
+	var quick := clampf(absf(along)/TOP[&"snow"],0.0,1.0)
+	var way := -1.0 if along<-1.0 else 1.0
+	var want := -steer*way*TURN*lerpf(1.0,.78,quick)*(1.4 if loose else 1.0)
+	# The slide is held at a nice angle: turning further in waits, turning out is free.
+	var angle := atan2(aside,absf(along)+.01)
+	if whole>6.0 and along>-1.0 and want*angle>0.0:
+		want *= clampf((SIDEWAYS-absf(angle))/.3,0.0,1.0)
+	_yaw = lerpf(_yaw,want,1.0-exp(-7.5*dt))
+	# Downhill it creeps only when somebody lets it; a parked one stays.
+	var slope := (-n).slide(flight.world.up(global_position))
+	var pull: float = (Vector3.ZERO-flight.world.up(global_position)).slide(n).length()
+	if pull>.12 and (gas!=0.0 or pull>.3 or absf(along)>2.5):
+		var down: Vector3 = (-flight.world.up(global_position)).slide(n)
+		along += down.dot(f)*5.0*dt
+		aside += down.dot(r)*5.0*dt
+	return f*along+r*aside+rest
+
+
+# ---------------------------------------------------------------- the copy on other machines
+
+
+## What the driver's machine tells: [stamp, planet, quaternion, speed, slip, flags, charge, air]
+func pack(stamp: float) -> Array:
+	return [stamp,flight.world.planet(global_position),global_basis.get_rotation_quaternion(),speed,slip,
+		int(burning) | int(air>.12)<<1 | int(gas>0.0)<<2 | int(gas<0.0)<<3 | (roundi(steer*7.0)+8)<<4,charge]
+
+
+const Snapshots := preload("res://scripts/net/snapshots.gd")
+const DELAY := .1
+
+
+func hear(sample: Array) -> void:
+	var t: float = Snapshots.now()
+	offset = minf(offset,t-sample[0]) if offset!=INF else t-sample[0]
+	Snapshots.push(history,sample,24)
+
+
+func follow(dt: float) -> void:
+	if mine or docked>=0 or history.is_empty(): return
+	offset += dt*.01
+	var pair := Snapshots.around(history,Snapshots.now()-offset-DELAY)
+	var a: Array = pair[0]
+	var b: Array = pair[1]
+	var w: float = pair[2]
+	global_transform = Transform3D(Basis((a[2] as Quaternion).slerp(b[2],w)),flight.world.local(Snapshots.mix(a[1],b[1],w)))
+	speed = lerpf(a[3],b[3],w)
+	slip = lerpf(a[4],b[4],w)
+	burning = bool(b[5] & 1)
+	air = air+dt if b[5] & 2 else 0.0
+	gas = float(bool(b[5] & 4))-float(bool(b[5] & 8))
+	steer = ((b[5]>>4 & 15)-8)/7.0
+	charge = b[6]
+
+
+## Velocity as shown, for whoever takes over the bars.
+func shown_velocity() -> Vector3:
+	if history.size()<2: return Vector3.ZERO
+	var a: Array = history[-2]
+	var b: Array = history[-1]
+	var dt: float = b[0]-a[0]
+	if dt<=0.0 or dt>.5: return Vector3.ZERO
+	return Vector3(b[1][0]-a[1][0],b[1][1]-a[1][1],b[1][2]-a[1][2])/dt
+
+
+# ---------------------------------------------------------------- look
+
+
+func _process(dt: float) -> void:
+	var on: bool = crew[0]!=0 and docked<0
+	_puff = move_toward(_puff,1.0 if on else 0.0,dt*1.7)
+	_spin = lerpf(_spin,(9.0+26.0*absf(gas)+(16.0 if burning else 0.0))*float(on),1.0-exp(-2.2*dt))
+	if part("Fan"): part("Fan").rotate_object_local(Vector3.BACK,_spin*dt)
+	if part("Skirt"): part("Skirt").scale.y = lerpf(.62,1.0,smoothstep(0.0,1.0,_puff))+.02*sin(Time.get_ticks_msec()*.031)*_puff
+	for tag in ["RudderL","RudderR"]:
+		if part(tag): part(tag).rotation.y = lerpf(part(tag).rotation.y,-steer*.6,1.0-exp(-10.0*dt))
+	if part("Bars"): part("Bars").rotation.y = lerpf(part("Bars").rotation.y,-steer*.45,1.0-exp(-10.0*dt))
+	# It leans into the turn and squats under power.
+	var tilt := Vector3(-.035*gas-.05*float(burning),0,clampf(steer*absf(speed)*.006,-.16,.16))
+	model.rotation = model.rotation.lerp(tilt*_puff,1.0-exp(-6.0*dt))
+	model.position.y = lerpf(-HOVER,.0,_puff)+.012*sin(Time.get_ticks_msec()*.006)*_puff
+	if fx and docked<0: fx.drive(speed,_spin/35.0,burning,surface if air<.12 else &"air",slip)

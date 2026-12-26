@@ -55,7 +55,7 @@ func book_checks():
 	for client in Career.CLIENTS:
 		var jobs := CareerJobs.of(client)
 		if client!=&"office":
-			check(jobs.size()>=5 and jobs.size()<=9,"%s has %d jobs" % [Career.CLIENTS[client].name,jobs.size()])
+			check(jobs.size()>=5 and jobs.size()<=11,"%s has %d jobs" % [Career.CLIENTS[client].name,jobs.size()])
 			for n in 5:
 				if not jobs.any(func(c): return c.level==n and not c.once): check(false,"%s: nothing to repeat at level %d" % [client,n])
 		var last := -1

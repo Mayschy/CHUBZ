@@ -53,7 +53,7 @@ func _init(stack: RocketStack) -> void:
 		var nose := stack.parts[top].id
 		var forward: float = column.area
 		if nose in ["fairing","big_booster"]: forward *= .45
-		elif nose in ["tank","wide","booster","passenger","cargo","ring","wide_ring","titan","titan_ring","lounge","horizon","hold","shoulder","dock"]: forward *= 1.1 if nose=="dock" else 1.25
+		elif nose in ["tank","wide","booster","passenger","cargo","ring","wide_ring","titan","titan_ring","lounge","horizon","hold","garage","shoulder","dock"]: forward *= 1.1 if nose=="dock" else 1.25
 		_add_face(stack.positions[top],forward,column.area)
 	if broadside>0: side_moment /= broadside
 

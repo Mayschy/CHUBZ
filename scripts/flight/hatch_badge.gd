@@ -33,7 +33,8 @@ func _draw_face() -> void:
 	var access := telemetry
 	var font := face.get_theme_default_font()
 	if access.outside:
-		_reticle(access,font)
+		var rides = get_parent().get("puffins") if get_parent() else null
+		if not rides or rides.riding<0: _reticle(access,font)
 		return
 	if telemetry.map_visible:
 		return

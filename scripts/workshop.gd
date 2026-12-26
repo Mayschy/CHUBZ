@@ -6,11 +6,12 @@ signal lighting(enabled: bool)
 ## Shop cards and atlas slots share this order. Append new parts and rerun tools/build_order_sheet.gd.
 const SHOP_ORDER := ["capsule","chute","shield","lamp","adapter",
 	"tank","wide","engine","heavy","ring","wide_ring","brace","ejector","fin","wing","ladder","leg","big_leg","rcs","passenger","cargo","booster","fairing",
-	"collar","lounge","taper","titan","quad","titan_ring","aurora","horizon","shoulder","battery","solar","drogue","sunbook","titan_shield","crew_rail","dock","side_chute","duo","big_booster","hold"]
+	"collar","lounge","taper","titan","quad","titan_ring","aurora","horizon","shoulder","battery","solar","drogue","sunbook","titan_shield","crew_rail","dock","side_chute","duo","big_booster","hold","garage"]
 const CATALOG = {
 	"duo":preload("res://data/parts/duo.tres"),
 	"big_booster":preload("res://data/parts/big_booster.tres"),
 	"hold":preload("res://data/parts/hold.tres"),
+	"garage":preload("res://data/parts/garage.tres"),
 	"battery":preload("res://data/parts/battery.tres"),
 	"sunbook":preload("res://data/parts/sunbook.tres"),
 	"solar":preload("res://data/parts/solar.tres"),
@@ -247,9 +248,13 @@ func flight_stack(for_launch := false) -> RocketStack:
 	var rows := layout.duplicate(true)
 	# Old saved designs can contain the delivery crates. Start every contract
 	# with the manifest on the pad, without modifying the saved design.
-	if for_launch and Contracts.active():
+	if for_launch:
+		var puffins := 0
 		for row in rows:
-			row.erase("cargo")
+			if row.id=="garage":      # the Puffin is no delivery; Career owns one of them at most
+				if Cargo.contents(row)[0]=="puffin": puffins += 1
+				if not Career.has_puffin() or Career.on() and puffins>1: row.erase("cargo")
+			elif Contracts.active(): row.erase("cargo")
 	rows.sort_custom(func(a,b): return a.pos.y < b.pos.y)
 	return RocketStack.from_rows(rows,CATALOG)
 

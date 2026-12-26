@@ -190,12 +190,24 @@ const POLAR := [
 	{"id": &"polar_unmarked", "title": "Unmarked crates", "kind": "return", "from": &"polar", "station": HOME, "pay": 6300, "rep": 15, "need": {"hens": 1, "S": 1}, "level": 1,
 		"goal": "Collect 1 L + 1 S at the Polar Cap and bring them home",
 		"brief": "Two crates that were never here are going to a spaceport that did not order them. One of them clucks. If it walks away by itself, that only proves that nobody sent it."},
+	{"id": &"polar_round", "title": "The long way round", "kind": "flight", "from": &"polar", "station": &"polar", "pay": 6600, "rep": 12, "level": 1,
+		"goal": "Drive the Puffin through all gates in 2:10",
+		"brief": "Somebody has put eleven gates into the snow. Nobody knows who. The Puffin beside the pad is for rent and the rent is that you do not ask. A little over two minutes, please. It has no brakes, so that should not be difficult."},
+	{"id": &"polar_drops", "title": "Air mail", "kind": "flight", "from": &"polar", "station": &"polar", "pay": 7800, "rep": 13, "need": {"S": 1, "L": 1, "hens": 1}, "level": 1, "zone": 90.,
+		"goal": "Collect three crates that fell short and bring them to the station",
+		"brief": "Three crates were dropped for the station from a great height by a pilot in a great hurry. They missed. The snow is soft and the hens are only offended. The Puffin carries one crate at a time, and it is happier when it is late."},
 	{"id": &"polar_quiet", "title": "No lights", "station": &"polar", "pay": 8300, "rep": 12, "need": {"film": 1, "dynamite": 1}, "level": 2,
 		"goal": "Bring the film and the other crate to the Polar Cap",
 		"brief": "Arrive after dark. The film prefers it. The other crate prefers not to be shaken, and I prefer not to say why. There is nothing here to blow up. That is exactly what the paper will say."},
 	{"id": &"polar_batteries", "title": "Hot and cold", "kind": "parcel", "from": &"polar", "station": &"volcano", "pay": 7000, "rep": 10, "need": {"soup": 1, "ice": 1}, "level": 2, "limits": {"minutes": 28},
 		"goal": "Bring the hot pot and the cold crate from the Polar Cap to the Caldera",
 		"brief": "One crate must stay hot. The other one must stay cold. They are going to a volcano. I did not write this order, nobody did. The pot goes cold on the way and the ice melts when you get there. Good luck."},
+	{"id": &"polar_breakfast", "title": "Breakfast, not scrambled", "kind": "flight", "from": &"polar", "station": &"camp", "pay": 8600, "rep": 14, "need": {"eggs": 1}, "level": 2, "zone": 40.,
+		"goal": "Drive the eggs from the Polar Cap to the camp",
+		"brief": "There are people in a tent two and a half kilometres from here, and there are not. They would like eggs. Every jump on the way is an omelette, so I will count the jumps by looking at the eggs."},
+	{"id": &"polar_air", "title": "Hang time", "kind": "flight", "from": &"polar", "station": &"polar", "pay": 7400, "rep": 14, "level": 2, "crew": 2,
+		"goal": "Stay in the air for three seconds with two aboard the Puffin",
+		"brief": "The heaps of snow around the station are for shelter from the wind. That is the official use. I would like to know how long two of you can stay above the ground. Slide first, it fills the boosters. Then point it at the biggest heap and stop thinking."},
 	{"id": &"polar_nobody", "title": "Nobody travels", "kind": "passenger", "from": &"polar", "station": &"dune", "passenger": &"polar", "pay": 7900, "rep": 23, "level": 3, "design": VISTA,
 		"goal": "Fly Nobody from the Polar Cap to the Dune Sea",
 		"brief": "One seat for nobody. The seat should have a belt and a window with a blind. On arrival please say, clearly, that the seat was empty."},
@@ -287,6 +299,7 @@ static func place(station: StringName) -> String:
 	if station==&"kryos": return "the flag on Kryos"
 	if station==&"crater": return "the wreck crater"
 	if station==&"beacon": return "the beacon"
+	if station==&"camp": return "the camp"
 	var s := Stations.by_id(station)
 	return String(s.title).trim_suffix(" Station") if not s.is_empty() else ""
 
@@ -300,7 +313,8 @@ static func tags(contract: Dictionary) -> Array:
 	var out := []
 	var limits: Dictionary = contract.get("limits",{})
 	if contract.get("crew",1)>1: out.append("FOR TWO")
-	if crates(contract)>2: out.append("%d CRATES  G-06 Freight Hold" % crates(contract))
+	if String(contract.get("id","")) in ["polar_round","polar_drops","polar_breakfast","polar_air"]: out.append("PUFFIN on site")
+	elif crates(contract)>2: out.append("%d CRATES  G-06 Freight Hold" % crates(contract))
 	for kind in contract.get("need",{}):
 		if Goods.TABLE.has(kind): out.append(Goods.TABLE[kind].tag)
 	if contract.get("strict",{}).has("g"): out.append("MAX %.1f g" % limits.g)

@@ -174,7 +174,7 @@ static func visit(client: StringName) -> void:
 
 static func blank() -> Dictionary:
 	return {"id": "", "status": IDLE, "done": {}, "log": [], "repairs": 0,
-		"money": Career.START, "rep": {}, "bill": {}, "earned": 0, "receipt": {}, "met": [], "rocket": ""}
+		"money": Career.START, "rep": {}, "bill": {}, "earned": 0, "receipt": {}, "met": [], "rocket": "", "puffin": false}
 
 
 ## The save of the mode this machine plays (a guest writes into the host's mode).
@@ -259,6 +259,7 @@ static func _own() -> Dictionary:
 				if data.get(key) is Dictionary: _state[key] = data[key]
 			if data.get("met") is Array:
 				_state.met = data.met
+			_state.puffin = data.get("puffin") == true
 			if data.get("rocket") is String:
 				_state.rocket = data.rocket
 			# Careers before v0.0.39 flew Creative's contracts.
@@ -390,14 +391,15 @@ static func mirrored(data: Dictionary) -> void:
 	mirror = {"id": String(data.get("id", "")), "status": String(data.get("status", IDLE)),
 		"done": data.get("done", {}) if data.get("done") is Dictionary else {}, "log": [],
 		"met": data.get("met", []) if data.get("met") is Array else [],
-		"money": int(data.get("money", Career.START)), "rep": data.get("rep", {}) if data.get("rep") is Dictionary else {}}
+		"money": int(data.get("money", Career.START)), "rep": data.get("rep", {}) if data.get("rep") is Dictionary else {},
+		"puffin": data.get("puffin") == true}
 	revision += 1
 
 
 ## What goes over the network (no history).
 static func packed() -> Dictionary:
 	var s := _own()
-	return {"id": s.id, "status": s.status, "done": s.done, "money": s.money, "rep": s.rep, "met": s.met}
+	return {"id": s.id, "status": s.status, "done": s.done, "money": s.money, "rep": s.rep, "met": s.met, "puffin": s.get("puffin", false)}
 
 
 static func save() -> void:

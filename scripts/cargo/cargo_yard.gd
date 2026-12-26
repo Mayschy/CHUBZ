@@ -246,7 +246,8 @@ func _physics_process(delta: float) -> void:
 		var crate: CargoCrate = carriers.get(body)
 		body.set("carry_slow", Cargo.SLOW[crate.kind] if crate else 1.0)
 		body.set("carry_jump", Goods.trait_of(crate.kind, "jump", 1.0) if crate else 1.0)
-		body.set("cargo_hands", _hands(body, crate.global_transform, crate) if crate else [])
+		if not flight or not flight.puffins.sits(pair[0]):       # those hands are on the bars
+			body.set("cargo_hands", _hands(body, crate.global_transform, crate) if crate else [])
 	_doors()
 	if flight and authority():
 		supply_timer -= delta
@@ -314,7 +315,7 @@ func pad_supply() -> Array:
 	if need.is_empty():
 		return made
 	purge(need)
-	var have := {}
+	var have: Dictionary = flight.puffins.goods()
 	for id in crates:
 		have[crates[id].kind] = int(have.get(crates[id].kind, 0)) + 1
 	for body in [flight.rocket] + flight.detached:
@@ -423,7 +424,7 @@ func _process(delta: float) -> void:
 func _free_hands_ok() -> bool:
 	if not _hands_free():
 		return false
-	return hall != null or not flight.mission.open and not flight.chart.visible
+	return hall != null or not flight.mission.open and not flight.chart.visible and flight.puffins.riding < 0
 
 
 ## R is free for the doors: not on a console or map, not holding a part.

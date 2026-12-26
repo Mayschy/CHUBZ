@@ -376,6 +376,7 @@ func allowed() -> bool:
 	if not state.crew.has(me) or Navigation.page!="": return false
 	if hall: return not scene.console_open and scene.player.active
 	if scene.get("people") and scene.people.talking(): return false
+	if scene.puffins.seat==0: return false       # both hands on the bars
 	return not scene.chart.visible and (seated(me) or body(me)!=null or scene.boarding.eva.active)
 
 func _input(e):

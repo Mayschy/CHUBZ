@@ -406,8 +406,10 @@ func _hud(delta: float) -> void:
 	var info: Dictionary = sites[index].station
 	if goal == CareerJobs.HOME:
 		info = {"title": "Spaceport", "dir": Vector3.UP}
-	elif goal in [&"crater", &"beacon"]:
+	elif goal in [&"crater", &"beacon", &"camp"]:
 		info = Stations.place(goal)
+	var nearer: Dictionary = flight.puffins.field.target()
+	if not nearer.is_empty(): info = nearer
 	var metres := Stations.distance(info, p)
 	_point(p, Stations.direction(info))
 	var title: String = String(info.title).to_upper()
@@ -424,12 +426,12 @@ func _hud(delta: float) -> void:
 	goal_line.visible = line != ""
 	gauges.refresh(flight)
 	nav_line.visible = ours.get("kind", "") != "flight" or ours.station != &""
-	if metres <= Contracts.ZONE and Contracts.active() and not contract.need.is_empty() and goal == contract.station:
+	if nearer.is_empty() and metres <= float(ours.get("zone", Contracts.ZONE)) and Contracts.active() and not contract.need.is_empty() and goal == contract.station:
 		var parts := []
 		for kind in contract.need:
 			parts.append("%s %d/%d" % [Goods.title(kind), mini(int(zone_counts.get(kind, 0)), int(contract.need[kind])), int(contract.need[kind])])
 		nav_line.text = "AT %s   ·   crates in zone   %s" % [title, "   ".join(parts)]
-	elif info.get("id", &"") in [&"crater", &"beacon"]:
+	elif info.get("id", &"") in [&"crater", &"beacon", &"camp"]:
 		nav_line.text = "%s   %s   ·   bearing %03d°" % [title, _km(metres) if metres > 1000.0 else "%d m" % metres, roundi(bearing_deg) % 360]
 	elif metres <= Stations.PAD * 1.3:
 		nav_line.text = "AT %s   ·   on the pad   ·   free fuel at the pump, west edge" % title
@@ -437,7 +439,7 @@ func _hud(delta: float) -> void:
 		nav_line.text = "AT %s   ·   %.0f m to the pad" % [title, metres]
 	else:
 		nav_line.text = "%s   %s   ·   bearing %03d°" % [title, _km(metres), roundi(bearing_deg) % 360]
-	arrow.visible = metres > (25.0 if info.get("id", &"") in [&"crater", &"beacon"] else Contracts.ZONE * .5) and nav_line.visible
+	arrow.visible = metres > (25.0 if info.get("id", &"") in [&"crater", &"beacon", &"camp"] else Contracts.ZONE * .5) and nav_line.visible
 	arrow.queue_redraw()
 	# Halfway Station has no place on the ground.
 	var orbital = flight.orbital

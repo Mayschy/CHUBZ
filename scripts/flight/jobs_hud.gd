@@ -76,6 +76,13 @@ func refresh(flight) -> void:
 			var top: float = jobs.ALTITUDE[c.id]
 			var done: bool = run.top>=top
 			rows.append(["%s / %s km%s" % [km(minf(run.top,top)),km(top) if fmod(top,1000.)>0. else str(int(top/1000.)),"   ·   now land" if done else ""],run.top/top,GOOD if not done else SetDressing.PROMPT])
+		var field = flight.puffins.field
+		if c.id==&"polar_round" and field.built:
+			rows.append(["Gate %d of %d" % [mini(run.gate+1,field.GATES.size()),field.GATES.size()],float(run.gate)/field.GATES.size(),GOOD])
+			var rest: float = field.LAP-run.lap
+			rows.append(["%s left" % clock(rest),rest/field.LAP,GOOD if rest>35. else TIGHT if rest>15. else BAD])
+		if c.id==&"polar_air": rows.append(["Best jump  %.1f / %.0f s" % [run.air,field.AIR],run.air/field.AIR,GOOD])
+		if c.id==&"polar_breakfast": rows.append_array(_goods(flight))
 		if c.id==&"office_soft": rows.append(_speed(flight,jobs.SOFT))
 		if c.id==&"office_stage": rows.append(["Stage away   ·   now land" if run.staged else "Both stages attached",float(run.staged),GOOD])
 		if c.id==&"office_orbit": rows.append(["%d° of 360°" % int(rad_to_deg(run.turn)),run.turn/TAU,GOOD])
@@ -112,6 +119,8 @@ func _goods(flight) -> Array:
 	for id in flight.cargo.crates:
 		var crate = flight.cargo.crates[id]
 		if is_instance_valid(crate) and need.has(crate.kind): worst[crate.kind] = minf(worst.get(crate.kind,1.),crate.cond)
+	for v in flight.puffins.list.values():
+		if need.has(v.kind): worst[v.kind] = minf(worst.get(v.kind,1.),v.cond)
 	var rows := []
 	for kind in need:
 		var cond: float = worst.get(kind,1.)

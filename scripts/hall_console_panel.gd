@@ -223,6 +223,7 @@ const BUILT_INS := {
 	"Chubz Orbiter Mk.I":"res://data/orbiter.json",
 	"Hopper":"res://data/hopper.json",
 	"Hopper XL":"res://data/hopper_xl.json",
+	"Sherpa":"res://data/sherpa.json",
 	"Freighter":"res://data/freighter.json",
 	"Courier":"res://data/courier.json",
 	"Dune Express":"res://data/dune.json",

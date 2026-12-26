@@ -48,7 +48,7 @@ func ablative() -> bool:
 
 
 func diameter(top: bool) -> String:
-	if id in ["titan","quad","aurora","titan_ring","titan_shield","horizon","hold"] or (id in ["taper","shoulder"] and not top):
+	if id in ["titan","quad","aurora","titan_ring","titan_shield","horizon","hold","garage"] or (id in ["taper","shoulder"] and not top):
 		return "XL"
 	if id in ["wide","heavy","wide_ring","lounge","taper","big_booster"] or (id in ["adapter","collar","duo"] and not top):
 		return "Large"
@@ -112,7 +112,7 @@ func sockets(entry: Dictionary) -> Array:
 	var radial := id in RADIAL
 	if not radial:
 		# Plain cylindrical couplings are reversible. The adapter swaps diameters.
-		var reversed: bool = entry.get("flipped",false) and id in ["titan","taper","collar","wide","tank","adapter","shield","titan_shield","ring","wide_ring","titan_ring","capsule","duo","hold","passenger","lounge","horizon","shoulder","battery","cargo"]
+		var reversed: bool = entry.get("flipped",false) and id in ["titan","taper","collar","wide","tank","adapter","shield","titan_shield","ring","wide_ring","titan_ring","capsule","duo","hold","garage","passenger","lounge","horizon","shoulder","battery","cargo"]
 		var up := Vector3.DOWN if reversed else Vector3.UP
 		var bottom := "bell" if thrust else "base"
 		result.append(port(entry,"bottom",-up,height/2,bottom,diameter(reversed),
@@ -121,7 +121,7 @@ func sockets(entry: Dictionary) -> Array:
 			var kind := "release" if id in ["ring","wide_ring","titan_ring"] else "top"
 			result.append(port(entry,"top",up,height/2,kind,diameter(not reversed),
 				["base","bell"] if kind == "release" else ["base"]))
-	if solid or id in ["titan","wide","tank","capsule","duo","hold","passenger","lounge","horizon","shoulder","battery","cargo"]:
+	if solid or id in ["titan","wide","tank","capsule","duo","hold","garage","passenger","lounge","horizon","shoulder","battery","cargo"]:
 		var fittings := ["rung","utility","end"] if id in ["capsule","duo","passenger","lounge","horizon","shoulder","battery"] else ["foot","clamp","rung","utility","end"]
 		# The K-9 saddle needs a straight wall at least 2.1 m across.
 		if radius>1.0 and not id in ["shoulder","duo"]: fittings.append("saddle")

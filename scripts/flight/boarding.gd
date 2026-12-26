@@ -422,7 +422,9 @@ func _physics_process(dt: float) -> void:
 	if repack_hint:
 		label.text = repack_hint + "\n" + label.text
 	# v0.0.40: the whole spaceport may be walked, it used to end 56 m from the hatch.
-	if ground.agl(player.global_position)< -4.0 or player.position.distance_to(capsule)>PAD_ROAM:
+	var wheels = get_parent().get("puffins")
+	if wheels and wheels.riding>=0: return
+	if ground.agl(player.global_position)< -4.0 or player.position.distance_to(capsule)>PAD_ROAM and (not wheels or not wheels.within(player.global_position)):
 		place_player()
 
 
@@ -808,6 +810,8 @@ func _roam(list: Array, near: Dictionary) -> void:
 	label.text = prompt+"\n"+movement
 	var sunk: bool = ground.agl(player.global_position)< -4.0
 	# Never after a rocket that flies: see crew_watch.gd.
-	if sunk or (away>ROAM and rocket.on_ground):
+	var wheels = get_parent().get("puffins")      # beside a Puffin the whole planet is in reach
+	if wheels and wheels.riding>=0: return
+	if sunk or (away>ROAM and rocket.on_ground and (not wheels or not wheels.within(player.global_position))):
 		place_player()
 		label.text = "%s found the way back to the rocket.\n" % Session.nick + label.text

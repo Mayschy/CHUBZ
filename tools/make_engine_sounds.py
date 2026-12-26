@@ -148,8 +148,39 @@ def aurora_hum():
     return x
 
 
-SOUNDS = {name: globals()[name] for name in ["burn_light", "burn_heavy", "burn_solid", "burn_start", "burn_stop", "aurora_hum"]}
-LOOPS = ["burn_light", "burn_heavy", "burn_solid", "aurora_hum"]
+# --- H-3 Puffin ---------------------------------------------------------------------
+
+def fan_whirr():
+    """Seven wide blades in a cage: the blade beat, a purr of the hub and air torn by both.
+    Played at half to one and a half times this speed."""
+    t = clock(4.)
+    n = len(t)
+    spin = 21.
+    beat = spin*7
+    x = np.zeros(n)
+    for k, level in [(1, .55), (2, .34), (3, .2), (4, .1), (6, .05)]:
+        x += level*tone(t, beat*k, rng.uniform(0, TAU), .35*tone(t, spin, k))
+    x += .3*tone(t, spin*2, .4)+.16*tone(t, spin*3, 1.1)
+    chop = .62+.38*np.clip(tone(t, beat, .5), -1, 1)*(.8+.2*tone(t, spin, 2.))
+    air = noise(n, lambda f: band(220, 1900, 1.5)(f)*(300/f)**.5)*chop*wobble(n, 5., .1)
+    low = noise(n, band(50, 190))*wobble(n, 7., .15)
+    x = soft((.75*x+.42*air+.3*low)*.6)
+    return stereo(x, noise(n, band(700, 3200))*.12*chop, .5)
+
+
+def skirt_hiss():
+    """Air leaving under a rubber hem that flutters over snow."""
+    t = clock(4.)
+    n = len(t)
+    air = noise(n, lambda f: band(900, 6200, 1.5)(f)*(1200/f)**.4)*wobble(n, 9., .22)
+    rush = noise(n, band(170, 800, 1.5))*wobble(n, 4., .25)
+    flap = crackle(n, 26, 90, 700, .012)
+    x = soft((.5*air+.4*rush+.16*flap)*.6)
+    return stereo(x, noise(n, band(1500, 7000))*.4, .4)
+
+
+SOUNDS = {name: globals()[name] for name in ["burn_light", "burn_heavy", "burn_solid", "burn_start", "burn_stop", "aurora_hum", "fan_whirr", "skirt_hiss"]}
+LOOPS = ["burn_light", "burn_heavy", "burn_solid", "aurora_hum", "fan_whirr", "skirt_hiss"]
 
 
 def encode(x, path):

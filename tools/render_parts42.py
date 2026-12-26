@@ -249,6 +249,7 @@ def chubz(pose, at, turn=0., scale=.5):
         skin = flat("Jelly", (1, .5, .02), .34)
         n = skin.node_tree.nodes.new("ShaderNodeTexImage")
         n.image = face()
+        n.extension = "EXTEND"            # no second face on the back of the head
         b = skin.node_tree.nodes["Principled BSDF"]
         skin.node_tree.links.new(n.outputs[0], b.inputs["Base Color"])
         b.inputs["Subsurface Weight"].default_value = .12

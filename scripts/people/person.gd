@@ -17,7 +17,7 @@ const LOOKS := {
 		"head":Vector3(1.06,.90,1.06),"gear":Vector3.ZERO,"sway":1.15,"eyes":[.90,.52]},
 	&"ridge": {"suit":["5b6b80","b98d42","39424f"],"frame":Vector3(.92,1.05,.92),"hoist":.05,"legs":1.3,"splay":-.06,"foot":Vector3(.92,1.,.95),"stance":.2,
 		"sway":.9,"eyes":[1.12,1.]},
-	&"polar": {"suit":["84918f","6a7478","4d565c"],"frame":Vector3(1.10,.96,1.10),"hoist":-.02,"splay":.22,"foot":Vector3(1.15,1.05,1.15),"stance":.27,"socket":Vector3(.63,.79,0),"hold":Vector3(.72,.66,.80),
+	&"polar": {"suit":["267577","ed681d","39282a"],"frame":Vector3(1.10,.96,1.10),"hoist":-.02,"splay":.22,"foot":Vector3(1.15,1.05,1.15),"stance":.27,"socket":Vector3(.63,.79,0),"hold":Vector3(.72,.66,.80),
 		"gear":Vector3.ZERO,"sway":.35,"eyes":[.88,.62]},
 	&"volcano": {"suit":["454b52","d3682e","33383e"],"frame":Vector3(1.20,1.06,1.10),"hoist":.03,"legs":1.15,"splay":.16,"foot":Vector3(1.25,1.,1.2),"stance":.30,
 		"socket":Vector3(.655,.80,0),"gear":Vector3(4,0,6),"sway":.3,"eyes":[.92,.78]},
@@ -196,6 +196,9 @@ func animate(dt: float) -> void:
 		lips.y = maxf(lips.y*.4,.006+.030*say)
 		lips.x *= .86+.2*say
 		suit.face.set_instance_shader_parameter("lips",lips)
+	if client == &"polar" and mood == "IDLE" and chatter <= 0.0:
+		suit.face.set_instance_shader_parameter("brow",Vector4(-.28,.8,1.,0.))
+		suit.face.set_instance_shader_parameter("lips",Vector4(.031,0.,-.12,0.))
 	# Grown-ups: hardly any blush, and lids of their own.
 	var eye: Vector4 = suit.face.get_instance_shader_parameter("eye")
 	eye.y *= LOOKS[client].eyes[0]

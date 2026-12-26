@@ -19,7 +19,11 @@ static func dress(model: Node3D, row: Dictionary, rows: Array) -> void:
 		_rail_struts(model,row,rows)
 	if row.id in ["lamp","leg","rcs","solar","sunbook","drogue","side_chute"]:
 		cabin_bracket(model,row,rows)
-	if row.id in Cargo.BAYS:
+	if row.id=="garage":
+		var bay := preload("res://scripts/puffin/garage.gd").new()
+		bay.row = row
+		model.add_child(bay)
+	if row.id in Cargo.CRATES:
 		# v18 cargo: doors, tractor beams and the crates in both cells.
 		var rig := preload("res://scripts/cargo/cargo_bay.gd").new()
 		rig.row = row

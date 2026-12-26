@@ -162,7 +162,7 @@ func _candidates(phase := "coast") -> Array:
 		# Only while it coasts: there is a minute to put it out before it is needed.
 		if motor and not burning and phase!="descent" and b.altitude()>20000.: found.append(["fire",uid])
 		if motor and burning and phase=="climb" and b.throttle>.3 and _throttled(): found.append(["valve",uid])
-		if row.id in Cargo.BAYS: found.append(["door",uid])
+		if row.id in Cargo.CRATES: found.append(["door",uid])
 		if String(row.id) in ["chute","side_chute"] and spare and (phase!="climb" or not burning): found.append(["chute_jam",uid])
 		if String(row.id) in ["capsule","duo","passenger","lounge","horizon","battery"]: found.append(["wiring",uid])
 	var wings: Array = b.bus.panels
@@ -413,7 +413,7 @@ func nervous() -> Array:
 	var out := []
 	if not flight.launched or not flight.cargo: return out
 	for row in flight.rocket.stack.entries:
-		if not row.id in Cargo.BAYS: continue
+		if not row.id in Cargo.CRATES: continue
 		var cells := Cargo.contents(row)
 		var worst := 1.
 		for k in cells.size():

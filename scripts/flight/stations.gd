@@ -99,6 +99,10 @@ static func place(id: StringName) -> Dictionary:
 				var land := _meadow(d)
 				_beacon = {"id": id, "title": "Distress Beacon", "dir": d, "land": land, "level": Terrain.main().elevation_v(land), "seed": seed_now}
 			return _beacon
+		&"camp":
+			var field := load("res://scripts/puffin/puffin_field.gd")
+			var spot: Vector3 = field.dir(field.CAMP[0],field.CAMP[1])
+			return {"id": id, "title": "The Camp", "dir": spot, "land": spot, "level": Terrain.main().elevation_v(spot)}
 	return by_id(id)
 
 

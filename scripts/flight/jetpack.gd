@@ -146,6 +146,7 @@ func _sound() -> Node:
 ## Space as hall_player reads it for a jump (keyboard, or forced_jump for
 ## remote bodies and tests).
 func held() -> bool:
+	if player.puppet and not player.remote: return false     # on the Puffin Space is the slide
 	return player.active and (Input.is_physical_key_pressed(KEY_SPACE) or player.forced_jump) or player.remote and player.forced_jump
 
 
@@ -415,7 +416,7 @@ class Gauge extends Control:
 
 	func _process(delta: float) -> void:
 		var player: CharacterBody3D = pack.player
-		var resting: bool = player.is_on_floor() or player.climbing or player.swimming
+		var resting: bool = player.is_on_floor() or player.climbing or player.swimming or player.puppet
 		var want := 0.0 if pack.fuel>=.999 and resting and pack.hint_time<=0.0 else 1.0
 		shown = move_toward(shown,want,delta*(5.0 if want>shown else 2.0))
 		modulate.a = shown

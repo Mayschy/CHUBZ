@@ -77,6 +77,7 @@ var hanging: bool = false
 var net: Node = null
 ## v18 cargo: crates, the cargo corner and the G-01 doors and beams (scripts/cargo/cargo_yard.gd).
 var cargo: Node = null
+var puffin := preload("res://scripts/puffin/puffin_shop.gd").new()     # v0.0.43
 
 var grip := preload("res://scripts/hall_grip.gd").new()
 var crane := preload("res://scripts/hall_crane.gd").new()
@@ -147,6 +148,8 @@ func _ready() -> void:
 	cargo = preload("res://scripts/cargo/cargo_yard.gd").new()
 	cargo.hall = self
 	add_child(cargo)
+	puffin.hall = self
+	add_child(puffin)
 	capture()
 	if Session.online():
 		net = preload("res://scripts/net/hall_net.gd").new()

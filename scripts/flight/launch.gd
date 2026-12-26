@@ -88,6 +88,10 @@ var watch := preload("res://scripts/flight/crew_watch.gd").new()
 var chairs := preload("res://scripts/flight/crew_chairs.gd").new()
 ## Halfway Station: its orbit, the pull and docking (v0.0.41).
 var orbital := preload("res://scripts/flight/orbital.gd").new()
+## The hovercraft and the bays that carry it (v0.0.43).
+var puffins := preload("res://scripts/puffin/puffins.gd").new()
+## Footprints and trails in the snow (v0.0.43).
+var tracks := preload("res://scripts/flight/snow_tracks.gd").new()
 ## Career breakdowns and repairs (scripts/flight/faults.gd).
 var faults: Node = null
 var angles: Vector2 = Vector2(.51,.21)
@@ -133,7 +137,7 @@ func _ready() -> void:
 			express = route
 			break
 	polar = express == &"polar"
-	if not guided_design and (express != &"" or Workshop.matches_file("res://data/hopper.json",true) or Workshop.matches_file("res://data/hopper_xl.json",true) or Workshop.matches_file("res://data/freighter.json",true)):
+	if not guided_design and (express != &"" or Workshop.matches_file("res://data/hopper.json",true) or Workshop.matches_file("res://data/hopper_xl.json",true) or Workshop.matches_file("res://data/freighter.json",true) or Workshop.matches_file("res://data/sherpa.json",true)):
 		pilot = preload("res://scripts/flight/hop_pilot.gd").new()
 		guided_design = true
 		hopper = true
@@ -192,7 +196,7 @@ func _ready() -> void:
 		net = preload("res://scripts/net/flight_net.gd").new()
 		net.flight = self
 		add_child(net)
-	for part in [ignite_wait,watch,orbital]:
+	for part in [ignite_wait,watch,orbital,tracks,puffins]:
 		part.flight = self
 		add_child(part)
 	warp = preload("res://scripts/flight/warp.gd").new()   # v22 warp, after net (outside check)
@@ -291,7 +295,7 @@ func _physics_process(delta: float) -> void:
 		camera_target -= step
 	var bodies := [rocket]+detached
 	crash_fx.track(bodies)
-	ground.track(bodies+cargo.loose(),boarding.player if boarding.outside else null)
+	ground.track(bodies+cargo.loose()+puffins.loose(),boarding.player if boarding.outside else null)
 	for body in [rocket]+detached:
 		if is_instance_valid(body) and body.splash>0:
 			splash(body.global_position,body.splash,body.stack.height)

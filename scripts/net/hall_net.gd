@@ -366,6 +366,8 @@ func act(kind: String, args: Array) -> void:
 			var index := hall.assembly.index_of(uid)
 			if index >= 0 and hall.assembly.is_leaf(uid):
 				hall.assembly.detach(uid)
+		"puffin":
+			if hall.puffin.nearby(body.global_position): hall.puffin.swap()
 		"emote":
 			body.emote(clampi(int(args[0]), 1, 4))
 		"order":

@@ -9,6 +9,11 @@ const POSES := {
 	"carry": {"targets":[Vector3(-.60,.62,.72),Vector3(.60,.62,.72)]},
 	"fly": {"seated":true,"targets":[Vector3(-.27,.36,1.22),Vector3(.27,.36,1.22)]},
 	"wave": {"seated":true,"targets":[Vector3(-.27,.36,1.22),Vector3(.80,1.45,.45)]},
+	# On the Puffin: hands on the bars; one hand on the rail (Seat1 left, Seat2 right); the same with a wave.
+	"ride": {"seated":true,"targets":[Vector3(-.39,.70,.55),Vector3(.39,.70,.55)]},
+	"rail_l": {"seated":true,"targets":[Vector3(-.26,.42,.66),Vector3(.52,.36,.38)]},
+	"rail_r": {"seated":true,"targets":[Vector3(-.52,.36,.38),Vector3(.26,.42,.66)]},
+	"cheer": {"seated":true,"targets":[Vector3(-.52,.36,.38),Vector3(.62,1.62,.30)]},
 }
 
 

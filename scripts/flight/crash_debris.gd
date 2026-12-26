@@ -76,7 +76,7 @@ func _spill_cargo(body: RocketBody, index: int, kick: float) -> void:
 	var cells := Cargo.contents(body.stack.entries[index])
 	for slot in cells.size():
 		var kind: String = cells[slot]
-		if kind == "":
+		if kind == "" or kind == "puffin":      # that one finds its way home
 			continue
 		var crate := RigidBody3D.new()
 		crate.gravity_scale = 0

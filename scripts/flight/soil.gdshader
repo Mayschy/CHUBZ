@@ -20,6 +20,7 @@ uniform float pulse;
 uniform vec3 biome;
 uniform vec4 air = vec4(0.);          // haze seen from high up: colour, strength
 uniform float murk = .05;             // share of it straight below; Kryos hides in frost haze
+#include "res://scripts/flight/snow_press.gdshaderinc"
 varying vec3 local;
 varying vec3 weights;
 varying vec4 cover;
@@ -191,7 +192,13 @@ void fragment() {
 		float wall = snow*smoothstep(.05,.18,steep)*smoothstep(12.,40.,height_m)*(1.-UV.y)*(moon ? 0. : 1.);
 		float ice = max(bare,wall*.8);
 		if (ice>.01) {
-			float seam = abs(broad*.9+macro*.42+patch*.05-.06);
+			// The noise texture has 8 bits, far too few for a line a metre wide: smooth waves
+			// draw the cracks, they close over 8192 m like the tiles.
+			vec2 w = (abs(up.z)>.6 ? p.xy : (abs(up.y)>.6 ? p.xz : p.yz))*TAU/8192.;
+			float wave = sin(w.x*19.+w.y*7.+2.1*sin(w.y*23.+1.3*sin(w.x*11.))+.7*sin(w.y*71.-w.x*37.));
+			float weave = sin(w.y*17.-w.x*5.+1.8*sin(w.x*29.+sin(w.y*13.))+.6*sin(w.x*67.+w.y*43.));
+			float seam = min(abs(wave),abs(weave)+.12*(.5+.5*wave))*.2+patch*.03*(.5+.5*weave);
+			seam = abs(seam);
 			float width = .004+fwidth(seam);
 			float crack = (1.-smoothstep(width*.5,width*1.6,seam))*min(1.,.016/width);
 			vec3 blue = mix(vec3(.20,.50,.68),vec3(.46,.74,.86),clamp(.5+patch*2.+macro,0.,1.));
@@ -230,6 +237,22 @@ void fragment() {
 			albedo = mix(albedo,vec3(.90,.96,1.),rim*pack*.55);
 			albedo = mix(albedo,vec3(.02,.16,.25),lead*pack*.9*(1.-smoothstep(.25,.6,px)));
 		}
+	}
+
+	// Footprints and trails (snow_tracks.gd).
+	if (snow>.05 && press_levels>0 && dist<700.) {
+		vec3 from = local-press_at;
+		vec3 eye = (INV_VIEW_MATRIX*vec4(VIEW,0.)).xyz;
+		Press mark = press_sample(vec2(dot(from,press_east),dot(from,press_south)),
+			vec2(dot(dx,press_east),dot(dx,press_south)),vec2(dot(dy,press_east),dot(dy,press_south)),
+			vec3(dot(eye,press_east),dot(eye,press_south),dot(eye,n)),
+			vec3(dot(solar,press_east),dot(solar,press_south),dot(solar,n)),dist);
+		float day = 1.-dark;
+		float firm = smoothstep(.05,.6,snow);
+		albedo *= mix(vec3(1.),vec3(.60,.76,.93),clamp(mark.bed,0.,1.)*firm*.85);
+		albedo = mix(albedo,min(albedo*1.45+.012,vec3(.86,.90,.94)),clamp(mark.rim*2.6,0.,.7)*firm);
+		albedo *= mix(vec3(1.),vec3(.34,.50,.78),mark.shadow*firm*day*.8);
+		tilt += (press_east*mark.slope.x+press_south*mark.slope.y)*firm;
 	}
 
 	if (rock>.01) {

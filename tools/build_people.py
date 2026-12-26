@@ -385,87 +385,103 @@ def lens():
 
 
 def nobody():
-    """Polar Cap: fur up to the dome and a lantern. Officially an empty coat."""
+    """Nobody v2. Joint space, colour and shading use the station rig."""
     s = Wear("person_polar")
-    FUR, HIDE = ["#85776a", "#8c7e70", "#7c6f62", "#94877a"], "#4f3f33"
-    RUFF = ["#cfc6b4", "#e4ddcf", "#b3a896"]
-    prof = [(.93, .60), (.84, .625), (.70, .665), (.52, .700), (.34, .735), (.18, .770), (.105, .765)]
+    hide, cap, edge, wool = "#603d34", "#402b29", "#976343", "#efd2a8"
+    red, sea, rust, lens = "#ba341f", "#247a7b", "#e36b23", "#1564b1"
+    kit.FINISH.update({lens:(.11,.36), wool:(.93,0), hide:(.68,0), cap:(.59,0)})
     s.body("Cloth")
-    s.drape(prof, 0, 360, "#5d4f42", 56, 12, (7, .008), thick=.03, back=HIDE)
-    P = np.array(prof)
-    g = np.random.default_rng(8)
-    spots = []
-    rows = 15
-    for j in range(rows):
-        f = .01+.93*j/(rows-1)
-        y, r = np.interp(f, np.linspace(0, 1, len(P)), P[:, 0]), np.interp(f, np.linspace(0, 1, len(P)), P[:, 1])
-        n = int(62+j)
-        for i in range(n):
-            t = (i+(j % 2)*.5+g.uniform(-.4, .4))*math.tau/n
-            q = math.degrees(t) % 360
-            if min(q, 360-q) < 6.5 and y > .2: continue              # the front closing stays clean
-            o = np.array((math.sin(t), .12, math.cos(t)))
-            spots.append(((math.sin(t)*r, y+g.uniform(-.02, .02), math.cos(t)*r), o, (o[0]*.12, -1, o[2]*.12), 1))
-    s.tufts(spots, .17, .075, FUR, 2, .88)
-    s.body("Torso")
-    a = [(0, .90, .655), (0, .70, .700), (0, .50, .735), (0, .30, .765), (0, .13, .785)]
-    s.strap(a, .13, HIDE, .02, (1, 0, 0))
-    for y, z in ((.80, .695), (.62, .737), (.44, .764), (.27, .79)):   # toggles
-        s.tube([(-.085, y, z-.012), (.085, y+.006, z-.012)], .009, "#c9b78f", 6); s.tube([(-.05, y, z+.012), (.05, y, z+.012)], [.017, .017], WOOD, 9)
-    s.around(.58, -180, 180, .075, HIDE, .165, .545, .02, 30); s.box((.13, .58, .745), (.085, .095, .03), STEEL, .01, yaw=10)
-    with s.push((-.27, .77, .668), yaw=-22, pitch=-8):                # name tag, filled in by the owner
-        s.box((0, 0, 0), (.225, .135, .018), "#ece8db", .006); s.box((0, .046, .003), (.225, .042, .018), "#9c4536", .005)
-        s.text("STAFF", (0, .046, .015), .024, "#ece8db", depth=.006); s.text("nobody", (0, -.018, .012), .042, INK, depth=.006, roll=4)
-    s.tube([(-.36, .62, .60), (-.40, .52, .615), (-.33, .47, .655)], .012, "#b8553c", 6)
-    with s.push((.30, .47, .70), yaw=24): s.box((0, 0, 0), (.20, .17, .05), HIDE, .02); s.box((0, .06, .02), (.215, .08, .035), "#5d4a3c", .012); s.tube([(-.05, .10, 0), (-.045, .17, .01)], .016, "#3c6fa8", 8)
+    prof = [(.964,.566),(.82,.594),(.64,.619),(.46,.625),(.235,.619)]
+    s.drape(prof,23,337,hide,56,8,thick=.03)
+    def coat(a,h,d=0):
+        r = np.interp(h,*np.array(prof[::-1]).T)+d
+        return (r*np.sin(a),h,r*np.cos(a))
+    for k in (-1,1):
+        s.tube([coat(k*.402,h) for h,_ in prof],.012,edge,5)
+    s.tube([coat(t,.262) for t in np.linspace(.402,math.tau-.402,41)],.011,edge,5)
+    for h in (.38,.568,.76):
+        s.lathe(coat(-.529,h),[(.04,-.012),(.041,.015),(.03,.022),(0,.023)],BRASS,9,pitch=90,yaw=-30)
+    def sew(u,v,d):
+        return coat(.842+u*.175+v*.028,.449+v*.095-u*.009,d)
+    s.sheet(lambda u,v:np.stack(sew(2*u-1,1-2*v,.009),-1),9,4,"#b35b34",.014)
+    for k in (-1,1):
+        for j in np.linspace(-.8,.8,5):
+            for side in [0,1]:
+                def stitch(t,d):
+                    return sew(k*t,j+.09*(t-1),d) if side else sew(j+.09*(t-1),k*t,d)
+                s.tube([stitch(t,d) for t,d in [(.78,.005),(.84,.013),(1,.013),(1.21,-.008)]],.0045,wool,4)
+    s.body()
+    s.ring((0,.909,0),.568,.066,red,48,9)
+    for j in range(2):
+        def scarf(u,v):
+            x=-.23-u*(.81-.107*j)
+            return np.stack((x,.91+.045*np.sin(u*7)+(.1-j*.151)*u+.109*(.5-v),.502-u*.32+.024*np.sin(8*u+v)),-1)
+        s.sheet(scarf,16,5,red,.018)
+    s.box((0,.712,-.659),(.535,.344,.22),sea,.039)
+    s.box((0,.712,-.772),(.459,.266,.033),BRASS,.014)
+    s.box((0,.712,-.793),(.422,.228,.023),INK,.01)
+    for i in range(-2,3): s.box((.08,.712+.034*i,-.809),(.197-.014*i*i,.012,.014),SILVER,0)
+    for h,c in [(.656,rust),(.77,SILVER)]:
+        s.lathe((-.111,h,-.818),[(0,-.013),(.04,-.013),(.04,.023),(0,.023)],c,10,pitch=-90)
+    s.tube([(.19,.85,-.705),(.19,1.08,-.709),(.277,1.25,-.711)],.009,INK,6)
+    s.ball((.277,1.25,-.711),.028,wool,seg=8,rows=4)
+    s.lathe((0,.407,-.678),[(0,-.324),(.103,-.324),(.127,-.308),(.127,.308),(.103,.324),(0,.324)],wool,22,roll=90)
+    for k in [-1,1]:
+        s.lathe((k*.21,.407,-.678),[(.125,-.033),(.134,-.031),(.134,.031),(.125,.033)],cap,22,roll=90)
+        s.box((k*.21,.407,-.811),(.072,.046,.017),BRASS,0)
+    for k in (-1,1):
+        s.tube([(k*.215,.814,-.684),(k*.27,.901,-.53),(k*.43,.9,-.31)],.024,edge,6)
     s.body("Head")
-    s.lathe((0, 0, 0), [(.55, .88), (.64, .87), (.69, .91), (.69, .96), (.65, 1.0), (.565, 1.01)], "#8f8474", 48, sharp=70)
-    # Hood: hide outside, a ruff around the face.
-    def hood(u, v):
-        p = np.radians(128-256*u)
-        a = np.radians(103-103*np.clip(v, 0, 1.01))
-        r = .645
-        x, y, z = r*np.sin(a)*np.sin(p), 1.12+(r-.09)*np.sin(a)*np.cos(p), -r*np.cos(a)*.96-.02
-        return np.stack([x, y, z], -1)
-    s.sheet(hood, 44, 16, HIDE, .03, False, "#8f8474")
-    spots = []
-    mid = np.array((0, 1.12, 0))
-    for j in range(11):
-        v = .06+.86*j/10
-        n = max(6, int(58*math.sin(math.radians(103-103*v))))
-        for i in range(n):
-            u = np.array((i+.5+g.uniform(-.4, .4))/n)
-            p0, p1 = hood(u, np.array(v)), hood(u, np.array(v+.02))
-            o = p0-mid; o = o/np.linalg.norm(o)
-            d = p1-p0+np.array((0, -.004, 0)); d /= np.linalg.norm(d)
-            spots.append((p0, o, d, 1))
-    s.tufts(spots, .17, .08, FUR, 5, .9)
-    spots = []
-    for j, (v, out) in enumerate(((.0, 1.0), (.0, .55), (.02, .2), (.04, -.2), (.07, -.6))):
-        for i in range(66):                                       # the ruff stands around the opening
-            u = np.array((i+.5*(j % 2)+g.uniform(-.3, .3)+.25)/66)
-            p0 = hood(u, np.array(v))
-            o = p0-mid; o[2] = 0; o /= np.linalg.norm(o)
-            d = o*(1.0-.25*abs(out))+np.array((0, 0, out*.9)); d /= np.linalg.norm(d)
-            spots.append((p0-o*.02, np.array((0, 0, 1.))*(1 if out >= 0 else -1)+o*.3, d, 1.1))
-    for i in range(170):                                          # and all the way round the collar
-        t = i*math.tau/170
-        spots.append(((math.sin(t)*.675, .93+.05*(i % 2), math.cos(t)*.675), (math.sin(t), .3, math.cos(t)), (math.sin(t)*.75, -.8, math.cos(t)*.75), 1.))
-    s.tufts(spots, .165, .065, RUFF, 6, .85)
+    s.ring((0,.993,0),.567,.086,wool,58,11)
+    spots=[]
+    for j in range(3):
+        for t in (np.arange(90)+.5*j)*math.tau/90:
+            r=.649-.012*abs(j-1)
+            spots.append(((r*math.sin(t),1.045-.043*j,r*math.cos(t)),(math.sin(t),.1,math.cos(t)),(0,-1,0),1))
+    s.tufts(spots,.054,.045,["#ddbc96","#efd6b1","#e4c69e"],3,.97)
+    s.lathe((0,0,0),[(.45,1.332),(.555,1.342),(.572,1.406),(.555,1.509),(.503,1.594),(.414,1.654),(.24,1.7),(0,1.716)],cap,56,sharp=69)
+    s.drape([(1.45,.565),(1.22,.565),(1,.55)],76,284,cap,26,6,thick=.018)
+    s.lathe((0,0,0),[(.555,1.4),(.584,1.41),(.58,1.478),(.552,1.49)],edge,49)
+    s.tube([(.551*math.sin(t),1.37,.551*math.cos(t)) for t in np.linspace(-1,1,25)],.065,wool,9)
+    for k in [-1,1]:
+        s.ball((k*.512,1.209,.057),.16,wool,(.88,1.56,1.96),seg=18,rows=9,roll=k*11)
+        s.ball((k*.551,1.217,.028),.158,cap,(.84,1.51,1.858),seg=18,rows=9,roll=k*11)
+        s.lathe((k*.679,1.18,.06),[(.06,-.022),(.065,.012),(.05,.024),(0,.024)],BRASS,15,roll=-90*k)
+        s.lathe((k*.705,1.18,.06),[(.046,-.005),(.042,.012),(0,.012)],sea,13,roll=-90*k)
+    # Continuous snow visor, wrapped to the hat with a raised bridge.
+    def glass(t,r,d):
+        x=.457*r*math.cos(t)
+        y=.131*r*math.sin(t)+.093*r*max(0,-math.sin(t))*math.exp(-(x/.104)**2)
+        return (x,1.499+y-.22*x*x,.649-.954*x*x-1.6*y*y+d)
+    ts=np.linspace(0,math.tau,41)
+    for r,d,w,c in [(1.025,-.03,.047,INK),(1,0,.026,SILVER)]:
+        # A continuous radial frame avoids flips at vertical tangents.
+        ps=[]; ns=[]; fs=[]
+        for i,t in enumerate(ts):
+            p=np.array(glass(t,r,d))
+            normal=np.array((1.91*p[0],3.2*(p[1]-1.499+.22*p[0]**2),1))
+            normal/=np.linalg.norm(normal)
+            tangent=np.subtract(glass(t+.001,r,d),glass(t-.001,r,d))
+            axis=np.cross(normal,tangent)
+            axis/=np.linalg.norm(axis)
+            for k in range(8):
+                n=normal*math.cos(k*math.pi/4)+axis*math.sin(k*math.pi/4)
+                ps.append(p+w*n); ns.append(n)
+                if i:
+                    a=i*8+k; b=i*8+(k+1)%8
+                    fs.extend([[a-8,b-8,b],[a-8,b,a]])
+        s.add(ps,ns,fs,c)
+    for i in range(40):
+        for j in range(4):
+            def point(a,h): return glass(ts[a],h*.25,0)
+            p=np.array([point(i,j),point(i,j+1),point(i+1,j+1),point(i+1,j)])
+            n=np.array([(1.91*x,3.2*(y-1.499+.22*x*x),1) for x,y,z in p])
+            n/=np.linalg.norm(n,axis=1)[:,None]
+            s.add(p,n,np.array([[0,1,2],[0,2,3]] if j else [[0,1,2]]),lens)
     for side in "LR":
-        sleeve(s, side, HIDE, None, .185, .185, .02)
-        s.limb("Shoulder_"+side)
-        spots = []
-        for j in range(6):
-            y = .13-.055*j
-            r = np.interp(y, [-.2, -.06, .04, .112, .152], [.186, .186, .178, .135, .07])
-            for i in range(14+min(j, 3)*4):
-                t = (i+.5*(j % 2))*math.tau/(14+min(j, 3)*4)
-                spots.append(((math.sin(t)*r, y, math.cos(t)*r), (math.sin(t), .3, math.cos(t)), (math.sin(t)*.15, -1, math.cos(t)*.15), .8))
-        s.tufts(spots, .18, .085, FUR, 7, .88)
-        s.limb("Fore_"+side)
-        spots = [((math.sin(t)*.165, .055-.06*j, math.cos(t)*.165), (math.sin(t), 0, math.cos(t)), (math.sin(t)*.35, -1, math.cos(t)*.35), .62) for j in range(2) for t in (np.arange(26)+.5*j)*math.tau/26]
-        s.tufts(spots, .16, .075, RUFF, 9, .8)
+        sleeve(s,side,hide,sea,.182,.172,.003)
+        s.lathe((0,0,0),[(.151,.06),(.17,.064),(.17,.105),(.154,.109)],rust,22)
+
     s.limb("Hand_R")                                              # storm lantern
     a = np.linspace(-.1, math.pi+.1, 11)
     s.tube([(math.cos(t)*.105, -.14+math.sin(t)*.14, 0) for t in a], .008, STEEL, 6)
