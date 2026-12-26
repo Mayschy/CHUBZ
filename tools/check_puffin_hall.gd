@@ -17,10 +17,11 @@ func ticks(n: int):
 	for i in n: await process_frame
 
 
-func hall(design: String):
+func hall(design: String, change := Callable()):
 	var w = root.get_node("Workshop")
 	w.decode(FileAccess.get_file_as_string("res://data/%s.json" % design))
 	for r in w.layout: r.erase("cargo")
+	if change.is_valid(): change.call()
 	change_scene_to_file("res://scenes/hall.tscn")
 	await scene_changed
 	await ticks(20)
@@ -67,9 +68,38 @@ func run():
 	Contracts.reset()
 	session.career = false
 	h = await hall("sherpa")
-	h.puffin.swap()
+	h.puffin.swap(h.puffin.global_position)
 	await ticks(140)
 	check(h.puffin.full()!=null and h.puffin.model.visible,"Creative: free, and another one on the stand")
+	# v0.0.43.1: a second one, and a rocket with two bays.
+	session.career = true
+	Contracts.reset()
+	Contracts._own().money = 9000
+	Career.buy_puffin()
+	var next := func():
+		for r in w.layout.filter(func(r): return r.id=="ladder"): w.layout.erase(r)
+		var bay: Dictionary = w.layout.filter(func(r): return r.id=="garage")[0]
+		for r in w.layout: if r.pos.y>bay.pos.y: r.pos.y += 2.2
+		var two := bay.duplicate(true)
+		two.uid = 990
+		two.pos.y += 2.2
+		w.layout.append(two)
+	h = await hall("sherpa",next)
+	s = h.puffin
+	h.player.global_position = s.global_position+Vector3(0,.3,4.6)
+	await ticks(5)
+	check(s.bays().size()==2 and s.offer()[1].contains("G   Buy a second"),"Two bays: %s" % s.offer()[1].replace("\n"," | "))
+	check(s.second() and Career.puffins()==2 and Career.money()==4000 and not s.second(),"The second one, and no third")
+	s.press()
+	await ticks(120)
+	check(s.model.visible and s.left()==1,"One aboard, the other on the stand")
+	s.press()
+	await ticks(120)
+	check(not s.model.visible and s.empty()==null and s.left()==0,"Both aboard, the stand is empty")
+	s.press()
+	await ticks(120)
+	check(s.model.visible and s.left()==1,"One back again")
+	Contracts.reset()
 	w.restore(home)
 	print("Failures: ",failures)
 	quit(failures)

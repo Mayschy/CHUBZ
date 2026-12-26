@@ -251,9 +251,9 @@ func flight_stack(for_launch := false) -> RocketStack:
 	if for_launch:
 		var puffins := 0
 		for row in rows:
-			if row.id=="garage":      # the Puffin is no delivery; Career owns one of them at most
+			if row.id=="garage":      # the Puffin is no delivery; Career takes no more than it owns
 				if Cargo.contents(row)[0]=="puffin": puffins += 1
-				if not Career.has_puffin() or Career.on() and puffins>1: row.erase("cargo")
+				if Career.on() and puffins>Career.puffins(): row.erase("cargo")
 			elif Contracts.active(): row.erase("cargo")
 	rows.sort_custom(func(a,b): return a.pos.y < b.pos.y)
 	return RocketStack.from_rows(rows,CATALOG)

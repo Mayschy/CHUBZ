@@ -75,7 +75,7 @@ func _ready() -> void:
 	prompt.offset_right = 600
 	Session.roster_changed.connect(_roster)
 	if Session.is_client(): Session.to_host(self,"puffin_hello",[],8)
-	elif Career.has_puffin(): _at_home.call_deferred()
+	else: _at_home.call_deferred()
 
 
 ## News of the round: a gate was passed.
@@ -110,12 +110,15 @@ func host() -> bool:
 	return not Session.is_client()
 
 
-## The own Puffin waits beside the launch pad unless it is in the rocket.
+## Own Puffins wait beside the launch pad unless they are in the rocket.
 func _at_home() -> void:
-	if flight.launched or garages().any(func(g): return g.loaded()): return
-	var p: Vector3 = flight.rocket.global_position+Vector3(-14,0,9)
-	p -= flight.world.up(p)*flight.ground.clearance(p)
-	spawn(Transform3D(Basis(Vector3.UP,-.9),p+Vector3.UP*.2))
+	if flight.launched: return
+	var aboard := garages().filter(func(g): return g.loaded()).size()
+	var way := Basis(Vector3.UP,-.9)
+	for i in Career.puffins()-aboard:
+		var p: Vector3 = flight.rocket.global_position+Vector3(-14,0,9)-way.x*2.4*i
+		p -= flight.world.up(p)*flight.ground.clearance(p)
+		spawn(Transform3D(way,p+Vector3.UP*.2))
 
 
 func spawn(at: Transform3D, id := -1) -> Puffin:
@@ -272,6 +275,7 @@ func _deck(_peer: int, uid: int) -> String:
 		return ""
 	if g.want:
 		var v := on_deck(g)
+		if v and v.rental: return "The rental stays at the Polar Cap"
 		if v:
 			for i in 3: v.crew[i] = 0
 			g.row.towed = [v.kind,v.cond]
@@ -364,9 +368,13 @@ func _rental() -> void:
 		flight.add_child(post)
 	if post: post.global_transform = at
 	if not host(): return
-	for v: Puffin in list.values():
-		if flight.station.goal_distance(&"polar",v.global_position)<RENT*4.0: return
-	if garages().any(func(g): return g.loaded()): return
+	# One and only one, whatever the crew brought along. Left far away it comes back by itself.
+	for old: Puffin in list.values():
+		if not old.rental: continue
+		if not old.empty() or old.kind!="" or flight.station.goal_distance(&"polar",old.global_position)<RENT: return
+		for pair in flight.cargo.everyone():
+			if pair[1].global_position.distance_to(old.global_position)<400.0: return
+		remove(old)
 	var v := spawn(at*Transform3D(Basis(Vector3.UP,.4),Vector3(1.9,.2,0)))
 	v.rental = true
 	_share()
@@ -388,7 +396,7 @@ func _share() -> void:
 	var rows := []
 	var poses := []
 	for v: Puffin in list.values():
-		rows.append([v.id,v.crew[0],v.crew[1],v.crew[2],Cargo.code(v.kind),v.cond])
+		rows.append([v.id,v.crew[0],v.crew[1],v.crew[2],Cargo.code(v.kind),v.cond,v.rental])
 		poses.append(v.pack(Snapshots.now()))
 	var decks := []
 	for g: Garage in garages():
@@ -416,6 +424,7 @@ func puffin_state(rows: Array, poses: Array, decks: Array) -> void:
 		v.crew = [row[1],row[2],row[3]]
 		v.kind = Cargo.KINDS[clampi(row[4],0,Cargo.KINDS.size()-1)]
 		v.cond = row[5]
+		v.rental = row[6]
 	for id in list.keys():
 		if not there.has(id): remove(list[id])
 	for g: Garage in garages():
@@ -585,20 +594,22 @@ func _input(event: InputEvent) -> void:
 			KEY_SPACE, KEY_R: pass
 			_: return
 		get_viewport().set_input_as_handled()
-	elif not focus.is_empty() and (code==KEY_F and focus.act=="board" or code==KEY_E and focus.act in ["deck","stow","take"]):
-		if focus.act=="board": request("board",[focus.id])
+	elif code==KEY_F and focus.has("board") or code==KEY_E and focus.get("act","") in ["deck","stow","take"]:
+		if code==KEY_F: request("board",[focus.board])
 		elif focus.act=="deck": request("deck",[focus.uid])
 		else: request(focus.act,[focus.id])
 		get_viewport().set_input_as_handled()
 
 
-## What the walking (or driving) Chubz could do here.
+## What the walking (or driving) Chubz could do here: `act` on E, `board` on F. A Puffin on the
+## deck offers both.
 func _find() -> Dictionary:
 	var p := player()
 	if not p: return {}
 	var at := p.global_position
 	var rider: Puffin = list.get(riding)
 	if rider: at = rider.global_position
+	var bay := {}
 	for g: Garage in garages():
 		if not calm(g): continue
 		var spot := g.to_global(Vector3(0,Garage.REST,Garage.REACH))
@@ -609,12 +620,15 @@ func _find() -> Dictionary:
 		if rider and on_deck(g)!=rider: continue
 		var text := "E   Lower the deck"
 		if g.t>0.0 and g.t<1.0: text = "E   Stop" if false else ""
-		elif g.want: text = "E   Take the Puffin aboard" if on_deck(g) else "E   Raise the deck"
+		elif g.want:
+			var there := on_deck(g)
+			text = "E   Raise the deck" if not there else "The rental stays here" if there.rental else "E   Take the Puffin aboard"
 		elif g.loaded(): text = "E   Lower the Puffin"
 		if text=="" : continue
 		if not rider and flight.boarding.near_hatch(): continue
-		return {"act":"deck","uid":g.uid(),"text":text}
-	if rider: return {}
+		bay = {"act":"deck" if text.begins_with("E") else "","uid":g.uid(),"text":text}
+		break
+	if rider: return bay
 	var best := {}
 	var gap := NEAR
 	var held: CargoCrate = flight.cargo.carried_by(me)
@@ -625,10 +639,19 @@ func _find() -> Dictionary:
 		gap = d
 		if held:
 			best = {"act":"stow","id":v.id,"text":"E   Put it into the cradle"} if v.kind=="" else {}
-		elif v.kind!="" and q.z>.35: best = {"act":"take","id":v.id,"text":"E   Take the %s     F   Climb on" % Cargo.TITLE[v.kind].to_lower()}
-		elif v.crew.has(0): best = {"act":"board","id":v.id,"text":"F   %s" % ("Drive the Puffin" if v.crew[0]==0 else "Climb on")}
-		else: best = {"act":"","id":v.id,"text":"The Puffin is full"}
-	return best
+		elif v.kind!="" and q.z>.35: best = {"act":"take","id":v.id,"text":"E   Take the %s" % Cargo.TITLE[v.kind].to_lower()}
+		else: best = {"act":"board" if v.crew.has(0) else "","id":v.id,"text":""}
+		if not held:
+			if v.crew.has(0):
+				best.board = v.id
+				var sit := "F   %s" % ("Drive the Puffin" if v.crew[0]==0 else "Climb on")
+				best.text = sit if best.text=="" else sit+"     "+best.text
+			elif best.text=="": best.text = "The Puffin is full"
+	if bay.is_empty() or best.get("act","")=="stow": return best
+	if best.has("board"):
+		bay.board = best.board
+		bay.text = "F   %s     %s" % ["Drive the Puffin" if list[best.board].crew[0]==0 else "Climb on",bay.text]
+	return bay
 
 
 func _physics_process(dt: float) -> void:

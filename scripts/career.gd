@@ -108,20 +108,31 @@ static func locked_in(layout: Array) -> Array:
 # ---------------------------------------------------------------- the Puffin
 
 
-const PUFFIN := 2500          # once and for good: it cannot be lost
+const PUFFIN := 2500          # each, for good: it cannot be lost
+const PUFFINS := 2            # one for each of two friends (v0.0.43.1)
 
 
 static func has_puffin() -> bool:
-	return not on() or Contracts.state().get("puffin",false)
+	return puffins()>0
+
+
+## How many the crew owns. Creative always has two.
+static func puffins() -> int:
+	return puffin_count(Contracts.state().get("puffin",0)) if on() else PUFFINS
+
+
+## Careers of v0.0.43 kept a yes or no here.
+static func puffin_count(value: Variant) -> int:
+	return clampi(int(value),0,PUFFINS) if value is bool or value is int or value is float else 0
 
 
 ## Host or Solo. "" or why not.
 static func buy_puffin() -> String:
 	if Contracts._client(): return "The host pays."
-	if has_puffin(): return "You own it already."
+	if puffins()>=PUFFINS: return "You own two already."
 	if money()<PUFFIN: return "%s short." % cash(PUFFIN-money())
 	var s := Contracts._own()
-	s.puffin = true
+	s.puffin = puffins()+1
 	s.money = money()-PUFFIN
 	Contracts._changed()
 	return ""

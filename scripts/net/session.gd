@@ -9,8 +9,8 @@ signal status_changed(text: String)
 enum Mode {SOLO, HOST, CLIENT}
 
 const NetCode := preload("res://scripts/net/net_code.gd")
-const GAME_VERSION := "0.0.43"
-const PROTOCOL := 10                  # 10: Puffin, vehicle bay (v0.0.43); 9: six cells in a bay, Duo, contracts for two (v0.0.42); 8: lying parts, tools in hand, Halfway (v0.0.41); 7: jump seats and new breakdowns (v0.0.40); 6: goods with a condition (v0.0.39.5); 5: career jobs and people (v0.0.39); 4: scissor lift in the hangar (v0.0.38); 3: career and creative (v0.0.37)
+const GAME_VERSION := "0.0.43.1"
+const PROTOCOL := 11                  # 11: two Puffins, rented ones marked (v0.0.43.1); 10: Puffin, vehicle bay (v0.0.43); 9: six cells in a bay, Duo, contracts for two (v0.0.42); 8: lying parts, tools in hand, Halfway (v0.0.41); 7: jump seats and new breakdowns (v0.0.40); 6: goods with a condition (v0.0.39.5); 5: career jobs and people (v0.0.39); 4: scissor lift in the hangar (v0.0.38); 3: career and creative (v0.0.37)
 const PORT := 7777
 const MAX_PLAYERS := 3
 const PROFILE := "user://profile.cfg"

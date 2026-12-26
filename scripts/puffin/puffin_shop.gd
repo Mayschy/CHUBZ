@@ -1,7 +1,7 @@
 extends Node3D
-## The Puffin in the assembly hall: it stands on its turntable, E buys it (once and for good),
-## E sends it into the Vehicle Bay of the rocket and brings it back. A Puffin that stays here
-## waits beside the launch pad. Online the host pays; everybody may load it.
+## The Puffins in the assembly hall: one stands on the turntable, E buys it (once and for good),
+## G a second one. E sends one into a Vehicle Bay of the rocket and brings it back. Those that
+## stay here wait beside the launch pad. Online the host pays; everybody may load it.
 
 const Props := preload("res://scripts/props.gd")
 const SPOT := Vector3(22,0,22)
@@ -11,6 +11,7 @@ const FLY := 1.5                      # s from the stand to the bay
 
 var hall: HallSession
 var model: Node3D
+var spare: Node3D                     # holds the stand while the other one flies
 var shape: CollisionShape3D
 var turn := 0.0
 var flying := -1.0                    # 0..1 on the way, -1 at rest
@@ -48,6 +49,9 @@ func _ready() -> void:
 	add_child(plate)
 	model = load("res://assets/models/puffin.glb").instantiate()
 	add_child(model)
+	spare = load("res://assets/models/puffin.glb").instantiate()
+	spare.visible = false
+	add_child(spare)
 	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	prompt.add_theme_font_size_override("font_size",26)
 	prompt.add_theme_color_override("font_color",Color("#dffcf6"))
@@ -94,18 +98,43 @@ func nearby(at := hall.player.global_position) -> bool:
 	return false
 
 
-## What E does here, and the words for it. Creative has Puffins enough: one for every bay.
+## Puffins that are not in a bay. Creative has enough: one for every bay.
+func left() -> int:
+	if not Career.on(): return 9
+	return maxi(0,Career.puffins()-bays().filter(func(g): return g.loaded()).size())
+
+
+func beside(at := hall.player.global_position) -> bool:
+	return at.distance_to(global_position)<NEAR
+
+
+## The bay E is about: the one at hand, or from the stand the next empty one. Null: nothing to do.
+func pick(at := hall.player.global_position) -> Garage:
+	if not beside(at):
+		var near: Garage = null
+		for g: Garage in bays():
+			if at.distance_to(g.global_position)<BAY and (not near or at.distance_to(g.global_position)<at.distance_to(near.global_position)): near = g
+		if near and (near.loaded() or left()>0): return near
+		return null
+	return empty() if empty() and left()>0 else full()
+
+
+func _second() -> bool:
+	return Career.on() and not Session.is_client() and flying<0.0 and beside() and Career.puffins()==1
+
+
+## What E does here, and the words for it.
 func offer() -> Array:
 	if flying>=0.0 or not nearby(): return ["",""]
-	var beside := hall.player.global_position.distance_to(global_position)<NEAR
 	if not Career.has_puffin():
-		if not beside: return ["",""]
+		if not beside(): return ["",""]
 		if Session.is_client(): return ["","H-3 Puffin   %s\nThe host pays" % Career.cash(Career.PUFFIN)]
 		if Career.money()<Career.PUFFIN: return ["","H-3 Puffin   %s\n%s short" % [Career.cash(Career.PUFFIN),Career.cash(Career.PUFFIN-Career.money())]]
 		return ["buy","E   Buy the H-3 Puffin   %s\nYours for good" % Career.cash(Career.PUFFIN)]
-	if full(): return ["swap","E   Take the Puffin out of the bay"]
-	if empty(): return ["swap","E   Load the Puffin into the Vehicle Bay"]
-	return ["","The Puffin will wait at the launch pad\nTo take it along, build in a G-12 Vehicle Bay"] if beside else ["",""]
+	var more := "\nG   Buy a second one   %s" % Career.cash(Career.PUFFIN) if _second() else ""
+	var g := pick()
+	if g: return ["swap",("E   Take the Puffin out of the bay" if g.loaded() else "E   Load the Puffin into the Vehicle Bay")+more]
+	return ["","The Puffin will wait at the launch pad\nTo take it along, build in a G-12 Vehicle Bay"+more] if beside() else ["",""]
 
 
 func press() -> bool:
@@ -120,39 +149,39 @@ func press() -> bool:
 
 
 ## Host or Solo.
-func swap() -> void:
+func swap(at := hall.player.global_position) -> void:
 	if flying>=0.0 or not Career.has_puffin(): return
-	var g := full()
-	if g:
-		Cargo.set_slot(g.row,0,"")
-	else:
-		g = empty()
-		if not g: return
-		Cargo.set_slot(g.row,0,"puffin")
+	var g := pick(at)
+	if not g: return
+	Cargo.set_slot(g.row,0,"" if g.loaded() else "puffin")
 	hall.assembly.weigh()
 	hall.refresh()
 	if hall.cargo.net: hall.cargo.net.push()
 
 
+func second() -> bool:
+	if not _second(): return false
+	var no := Career.buy_puffin()
+	hall.show_notice(no if no else "Two Puffins, one for each of you",Color("#ffc36b") if no else Color("#7fe6d6"))
+	return true
+
+
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_E and hall.player.active \
-			and not hall.console_open and not hall.crane.on_gantry() and hall.cargo.prompt.text=="" and press():
-		get_viewport().set_input_as_handled()
+	if not event is InputEventKey or not event.pressed or event.echo or not hall.player.active \
+			or hall.console_open or hall.crane.on_gantry() or hall.cargo.prompt.text!="": return
+	var code: int = event.physical_keycode if event.physical_keycode else event.keycode
+	if code==KEY_E and press() or code==KEY_G and second(): get_viewport().set_input_as_handled()
 
 
-var was := -1                         # uid of the bay that had it a moment ago
+var was := {}                         # uids of the bays that had one a moment ago
 
 
 func _process(dt: float) -> void:
-	var g := full()
-	var uid := g.uid() if g else -1
-	if was== -1 and uid!=-1 and seen: _go(g,true)
-	elif was!=-1 and uid== -1:
-		var from: Garage = null
-		for other: Garage in bays():
-			if other.uid()==was: from = other
-		if from: _go(from,false)
-	was = uid
+	var now := {}
+	for g: Garage in bays():
+		if g.loaded(): now[g.uid()] = true
+		if seen and g.loaded()!=was.has(g.uid()): _go(g,g.loaded())
+	was = now
 	seen = true
 	turn += dt*.25
 	var stand := Transform3D(Basis(Vector3.UP,turn),Vector3(0,.22,0)).scaled_local(Vector3.ONE*2.0)
@@ -181,8 +210,10 @@ func _process(dt: float) -> void:
 		if other.load_model and flying<0.0: other.load_model.visible = true
 	if flying<0.0:
 		model.transform = stand
-		model.visible = g==null or not Career.on()
-	shape.disabled = not model.visible or flying>=0.0
+		model.visible = left()>0 or not Career.has_puffin()
+	spare.transform = stand
+	spare.visible = flying>=0.0 and left()>(0 if inward else 1)
+	shape.disabled = not (model.visible if flying<0.0 else spare.visible)
 	shape.rotation.y = turn
 	var blades := model.find_child("Fan",true,false) as Node3D
 	if blades and flying>=0.0: blades.rotate_object_local(Vector3.FORWARD,dt*25.0)
