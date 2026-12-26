@@ -51,6 +51,8 @@ var seated := false
 var phase := 0.0
 var stride := 0.0             # 0 standing .. 1 walking
 var swimming := false
+var skiing := false           # skis on: the feet slide, they do not step
+var crouch := 0.0             # 0..1 with speed
 var airborne := false
 var lean := 0.0
 var targets: Array = [null,null]     # fingertip points in this node's frame, or null
@@ -229,14 +231,15 @@ func animate(dt: float) -> void:
 	_inertia(dt)
 	# Torso: breathing, mood bounce, walk, landing squash.
 	var tempo := clock*float(_body[3])
-	var hop := absf(sin(phase))*stride*.06
+	var hop := absf(sin(phase))*stride*.06*float(not skiing)
 	_bounce = hop+float(_body[2])*(absf(sin(tempo)) if _body[2]>.02 else sin(tempo))
 	var twist := sin(phase)*stride*.10
 	var roll := sin(phase)*stride*.075+lean
 	var shake: float = float(_body[4])*sin(clock*61.0)
 	var squeeze := (_squash+_kick+.006*sin(clock*2.4))*(1.0-.035*stride*absf(cos(phase)))
 	var move := Vector3(shake,_bounce,0)
-	var pitch := .10*stride
+	var pitch := .10*stride+.20*crouch
+	move.y -= .075*crouch
 	if not dance.is_empty():
 		move += dance.shift*blend
 		roll += dance.roll*blend
@@ -338,6 +341,8 @@ func _walk(dance: Dictionary, blend: float) -> void:
 		elif swimming:
 			at += Vector3(0,.02,.12*sin(phase*1.6+i*PI))
 			turn.x = .5*sin(phase*1.6+i*PI)+.4
+		elif skiing:
+			at += Vector3(-side*.03,0,.17*side*sin(phase)*stride)
 		elif airborne:
 			at += Vector3(0,-.035,.03*side)
 			turn = Vector3(.32+.10*side,0,side*.06)

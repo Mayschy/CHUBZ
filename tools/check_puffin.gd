@@ -173,15 +173,28 @@ func _polar():
 	P.request("board",[v.id])
 	await ticks(3)
 	var r: Dictionary = await drive(v,1.,0.,5.)
-	check(r.top>30. and r.top<36.,"Snow: %.1f m/s, a Chubz runs 21" % r.top)
+	check(r.top>24. and r.top<29.,"Snow: %.1f m/s, a Chubz runs 14.7" % r.top)
 	r = await drive(v,1.,1.,2.5,true)
 	check(r.slip>15.,"It slides, %.0f m/s sideways" % r.slip)
-	check(Vector2(v.speed,v.slip).length()>27.,"and keeps its pace, %.0f m/s" % Vector2(v.speed,v.slip).length())
+	check(Vector2(v.speed,v.slip).length()>21.,"and keeps its pace, %.0f m/s" % Vector2(v.speed,v.slip).length())
 	check(v.charge>.95,"The slide fills the boosters")
 	r = await drive(v,1.,0.,1.2)
-	check(v.slip<4.,"Straight again after a second, %.1f m/s sideways" % v.slip)
+	check(v.slip<7.,"Straight again after a second, %.1f m/s sideways" % v.slip)
+	# The nose goes right round, the motion does not.
+	r = await drive(v,1.,0.,2.)
+	var way: Vector3 = v.linear_velocity.normalized()
+	var turned := false
+	v.wide = true
+	v.steer = 1.
+	v.gas = 0.
+	for i in 150:
+		await physics_frame
+		turned = turned or (-v.global_basis.z).dot(way)<-.9
+	check(turned and v.linear_velocity.normalized().dot(way)>.8 and v.linear_velocity.length()>16.,"Space: round by 180 degrees, still %.0f m/s the same way" % v.linear_velocity.length())
+	r = await drive(v,1.,0.,4.)
+	v.charge = 1.
 	r = await drive(v,1.,0.,2.5,false,true)
-	check(r.top>48.,"Boosters: %.0f m/s" % r.top)
+	check(r.top>33. and r.top<38.,"Boosters: %.0f m/s" % r.top)
 	r = await drive(v,-1.,0.,4.)
 	check(v.speed<-5.,"Stops and backs up, %.0f m/s" % v.speed)
 	r = await drive(v,0.,0.,5.)
@@ -226,7 +239,7 @@ func _kryos():
 	v.drive(true)
 	P.riding = -1
 	var r: Dictionary = await drive(v,1.,0.,5.)
-	check(r.top>30.,"Kryos: %.0f m/s as at home" % r.top)
+	check(r.top>24.,"Kryos: %.0f m/s as at home" % r.top)
 	r = await drive(v,1.,1.,2.,true)
 	check(r.slip>12.,"slides there too, %.0f m/s" % r.slip)
 	v.linear_velocity += f.world.up(v.global_position)*6.

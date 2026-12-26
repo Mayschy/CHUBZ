@@ -1,6 +1,6 @@
 extends RefCounted
 
-const ITEMS := ["Hands","Wrench","Flag","Snowball","Spyglass","Honk","Extinguisher"]
+const ITEMS := ["Hands","Wrench","Flag","Snowball","Spyglass","Honk","Extinguisher","Skis"]
 ## What everybody carries; 0 behind the snowball is a free pocket for the bench.
 const BAG := [0,1,2,3,0,0,6]
 const MOVES := ["Laugh","Sad","Joy","Angry","Wave","Salute","Thumbs up","Thumbs down","Facepalm","Push","High five","Buddy Bop"]
@@ -84,6 +84,7 @@ static func prop(id: int, tint := GOLD) -> Node3D:
 		4: p.add_child(model("Spyglass"))
 		5: p.add_child(model("Horn"))
 		6: p.add_child(model("Extinguisher"))
+		7: p.add_child(load("res://scripts/social/skis.gd").pair())
 	return p
 
 static func length(id: int) -> float:

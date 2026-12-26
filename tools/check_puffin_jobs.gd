@@ -8,16 +8,21 @@ var longest := 0.
 ## Drives at full speed to a point (scene frame is followed by the caller's callable).
 func steer_to(v,spot: Callable, reach := 8., limit := 60., slow := false) -> float:
 	var t := 0.
+	var stuck := 0.
 	while t<limit:
 		var p: Vector3 = v.to_local(spot.call())
 		p.y = 0.
 		if p.length()<reach: return t
 		var a := atan2(p.x,-p.z)
 		v.steer = clampf(a*2.6,-1.,1.)
-		v.wide = absf(a)>1.1 and v.speed>15.
+		v.wide = false      # since v0.0.43.5 Space lets the nose go right round
 		v.gas = 1. if absf(a)<1.5 or v.speed<12. else .2
 		if slow: v.gas = clampf((p.length()*.5+2.-v.speed)*.5,-1.,1.)
 		v.boost = absf(a)<.2 and v.charge>.3 and not slow or v.boost and v.charge>.02 and absf(a)<.3 and not slow
+		stuck = stuck+1./60. if absf(v.speed)<1. and not slow or stuck>1.5 and stuck<3.5 else 0.
+		if stuck>1.5:                        # nose against a hut: back out
+			v.gas = -1.
+			v.steer = .7
 		await physics_frame
 		t += 1./60.
 		longest = maxf(longest,v.air)
@@ -144,6 +149,7 @@ func _breakfast():
 	check(held!=null and held.cond>.3,"Eggs %.0f %%" % (held.cond*100. if held else 0.))
 	if held: held.release(held.global_transform,Vector3.ZERO)
 	await ticks(150)
+	print("  %.0f m from the camp" % v.global_position.distance_to(field.camp.global_position))
 	check(done(),"Job done, paid %s" % Contracts.last_reward)
 
 
@@ -174,4 +180,4 @@ func _air():
 			if longest>.8 and v.air==0.: break
 		print("  jump %d: %.1f s, %.0f m high, landed at %.0f m/s, %s" % [n,longest,top,v.speed,v.global_basis.y.dot(f.world.up(v.global_position))])
 		tried += int(longest>=field.AIR)
-	check(tried>0,"Three seconds in the air are possible")
+	check(tried>0,"Two seconds in the air are possible")

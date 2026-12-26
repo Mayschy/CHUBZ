@@ -248,6 +248,7 @@ func _physics_process(delta: float) -> void:
 		body.set("carry_jump", Goods.trait_of(crate.kind, "jump", 1.0) if crate else 1.0)
 		if not flight or not flight.puffins.sits(pair[0]):       # those hands are on the bars
 			body.set("cargo_hands", _hands(body, crate.global_transform, crate) if crate else [])
+			body.set("grips", [])
 	_doors()
 	if flight and authority():
 		supply_timer -= delta

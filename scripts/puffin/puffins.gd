@@ -44,6 +44,7 @@ var last_sent := ""
 var jumps: Array = []                 # host: [seconds, riders] of every landing, for the contracts
 var stray := {}
 var field := preload("res://scripts/puffin/puffin_field.gd").new()
+var tow := preload("res://scripts/puffin/tow.gd").new()
 
 
 func _ready() -> void:
@@ -61,6 +62,9 @@ func _ready() -> void:
 	field.flight = flight
 	field.puffins = self
 	add_child(field)
+	tow.puffins = self
+	tow.flight = flight
+	add_child(tow)
 	hud.add_child(gauge)
 	hud.add_child(prompt)
 	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -100,9 +104,10 @@ func within(p: Vector3) -> bool:
 	return false
 
 
+## On a seat or on the rope: his hands are taken.
 func sits(peer: int) -> bool:
 	for v: Puffin in list.values():
-		if peer and peer in v.crew: return true
+		if peer and (peer in v.crew or v.tow==peer): return true
 	return false
 
 
@@ -169,6 +174,7 @@ func _roster() -> void:
 	for v: Puffin in list.values():
 		for i in 3:
 			if v.crew[i] and v.crew[i]!=me and not Session.players.has(v.crew[i]): v.crew[i] = 0
+		if v.tow and v.tow!=me and not Session.players.has(v.tow): v.tow = 0
 	_share()
 
 
@@ -220,6 +226,8 @@ func run(peer: int, kind: String, args: Array) -> String:
 				var i := v.seat_of(peer)
 				if i>=0: v.crew[i] = 0
 		"deck": out = _deck(peer,int(args[0]))
+		"tow": out = _tow(peer,int(args[0]))
+		"untow": _untow(peer)
 		"stow": out = _stow(peer,int(args[0]))
 		"take": out = _take(peer,int(args[0]))
 		"right":
@@ -240,7 +248,27 @@ func _board(peer: int, id: int, wish: int) -> String:
 	if i<0 or i>2 or v.crew[i]!=0: return "All seats are taken" if wish<0 else "Somebody sits there"
 	if here>=0: v.crew[here] = 0
 	v.crew[i] = peer
+	_untow(peer)
 	return ""
+
+
+func _tow(peer: int, id: int) -> String:
+	var v: Puffin = list.get(id)
+	var body := body_of(peer)
+	if not v or not body or sits(peer): return ""
+	if v.tow: return "Somebody holds the rope already"
+	if flight.social.held(peer)!=tow.ID: return "Put on skis first"
+	if flight.cargo.carried_by(peer): return "Your hands are full"
+	if body.global_position.distance_to(v.global_position)>4.5*(2.0 if peer!=me else 1.0): return "Too far away"
+	v.tow = peer
+	return ""
+
+
+func _untow(peer: int) -> void:
+	for v: Puffin in list.values():
+		if v.tow==peer: v.tow = 0
+	tow.heard.erase(peer)
+	tow.shown.erase(peer)
 
 
 func _stow(peer: int, id: int) -> String:
@@ -396,7 +424,7 @@ func _share() -> void:
 	var rows := []
 	var poses := []
 	for v: Puffin in list.values():
-		rows.append([v.id,v.crew[0],v.crew[1],v.crew[2],Cargo.code(v.kind),v.cond,v.rental])
+		rows.append([v.id,v.crew[0],v.crew[1],v.crew[2],Cargo.code(v.kind),v.cond,v.rental,v.tow])
 		poses.append(v.pack(Snapshots.now()))
 	var decks := []
 	for g: Garage in garages():
@@ -425,6 +453,10 @@ func puffin_state(rows: Array, poses: Array, decks: Array) -> void:
 		v.kind = Cargo.KINDS[clampi(row[4],0,Cargo.KINDS.size()-1)]
 		v.cond = row[5]
 		v.rental = row[6]
+		if v.tow!=row[7]:
+			tow.heard.erase(v.tow)
+			tow.shown.erase(v.tow)
+		v.tow = row[7]
 	for id in list.keys():
 		if not there.has(id): remove(list[id])
 	for g: Garage in garages():
@@ -454,6 +486,20 @@ func puffin_moves(id: int, sample: Array) -> void:
 	if v and not v.mine and v.crew[0]!=me: v.hear(sample)
 
 
+## Where a skier is, seen from the Puffin that pulls him.
+@rpc("any_peer","unreliable_ordered")
+func puffin_hold(line: Array) -> void:
+	var peer := Session.caller(self)
+	if not list.values().any(func(v): return v.tow==peer) or line.size()!=2 or not line[0] is Vector3 or not line[0].is_finite() or not line[1] is bool: return
+	tow.heard[peer] = line
+	Session.to_peers(self,ready_peers,"puffin_line",[peer,line],40,peer)
+
+
+@rpc("authority","unreliable_ordered")
+func puffin_line(peer: int, line: Array) -> void:
+	if peer!=me: tow.heard[peer] = line
+
+
 static func _sound(s: Array) -> bool:
 	return s.size()==7 and s[0] is float and s[1] is PackedFloat64Array and s[1].size()==3 and s[2] is Quaternion and s[2].is_finite() \
 		and s[3] is float and s[4] is float and s[5] is int and s[6] is float
@@ -474,7 +520,9 @@ func _stream(dt: float) -> void:
 func _settle() -> void:
 	var mine := -1
 	var place := -1
+	var rope := -1
 	for v: Puffin in list.values():
+		if v.tow==me: rope = v.id
 		var i := v.seat_of(me)
 		if i>=0:
 			mine = v.id
@@ -482,6 +530,7 @@ func _settle() -> void:
 		var own: bool = v.crew[0]==me or v.crew[0]==0 and host()
 		if own!=v.mine: v.drive(own,v.shown_velocity())
 	if mine!=riding or place!=seat: _sit(mine,place)
+	tow.take(rope)
 
 
 # ---------------------------------------------------------------- this Chubz
@@ -521,6 +570,7 @@ func _off(p: CharacterBody3D, v: Puffin) -> void:
 	p.collision_layer = 8
 	p.suit.seated = false
 	p.cargo_hands = []
+	p.grips = []
 	p.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_INHERIT
 	var at := p.global_position
 	var push := Vector3.ZERO
@@ -566,7 +616,7 @@ func _look() -> void:
 
 func _input(event: InputEvent) -> void:
 	if not keys or flight.mission.open or flight.chart.visible: return
-	if riding>=0 and event is InputEventMouseMotion and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
+	if (riding>=0 or tow.towing>=0) and event is InputEventMouseMotion and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
 		if not eyes:
 			orbit.x = clampf(orbit.x-event.relative.x*.003,-2.6,2.6)
 			orbit.y = clampf(orbit.y-event.relative.y*.003,-.5,.9)
@@ -594,6 +644,14 @@ func _input(event: InputEvent) -> void:
 			KEY_SPACE, KEY_R: pass
 			_: return
 		get_viewport().set_input_as_handled()
+	elif tow.towing>=0:
+		if code==KEY_R: request("untow")
+		elif code==KEY_C: eyes = not eyes
+		else: return
+		get_viewport().set_input_as_handled()
+	elif code==KEY_R and focus.has("tow"):
+		request("tow",[focus.tow])
+		get_viewport().set_input_as_handled()
 	elif code==KEY_F and focus.has("board") or code==KEY_E and focus.get("act","") in ["deck","stow","take"]:
 		if code==KEY_F: request("board",[focus.board])
 		elif focus.act=="deck": request("deck",[focus.uid])
@@ -604,8 +662,20 @@ func _input(event: InputEvent) -> void:
 ## What the walking (or driving) Chubz could do here: `act` on E, `board` on F. A Puffin on the
 ## deck offers both.
 func _find() -> Dictionary:
+	var out := _near()
 	var p := player()
-	if not p: return {}
+	if not tow.worn(p) or riding>=0 or tow.towing>=0 or flight.cargo.carried_by(me): return out
+	for v: Puffin in list.values():
+		if v.tow or p.global_position.distance_to(v.global_position)>3.4: continue
+		out.tow = v.id
+		out.text = out.get("text","")+("     " if out.get("text","") else "")+"R   Grab the tow rope"
+		break
+	return out
+
+
+func _near() -> Dictionary:
+	var p := player()
+	if not p or tow.towing>=0: return {}
 	var at := p.global_position
 	var rider: Puffin = list.get(riding)
 	if rider: at = rider.global_position
@@ -715,7 +785,7 @@ func _landed(v: Puffin, seconds: float) -> void:
 ## Every machine looks after its own Chubz: a fast hull sends him flying.
 func _bump(v: Puffin) -> void:
 	var p := player()
-	if not p or riding>=0 or absf(v.speed)+v.slip<BUMP: return
+	if not p or riding>=0 or tow.towing==v.id or absf(v.speed)+v.slip<BUMP: return
 	var q := v.to_local(p.global_position)
 	if absf(q.x)>.85 or absf(q.z)>1.4 or q.y< -.8 or q.y>1.1: return
 	if p.toss>0.0 or p.velocity.length()>25.0: return
@@ -745,6 +815,9 @@ func _process(dt: float) -> void:
 			idle_hint -= dt
 			text = (text+"\n" if text else "")+line+"\nF   Get off     C   Camera"
 	else: idle_hint = 7.0
+	if tow.towing>=0 and p:
+		flight.boarding.label.text = ""
+		if tow.hint>0.0: text = "A / D   Swing     Space   Jump     R   Let go     C   Camera"
 	if notice_time>0.0: text = notice+("\n"+text if text else "")
 	if not _may(): text = ""
 	prompt.text = text
@@ -769,11 +842,19 @@ func _seat(body: Node3D, v: Puffin, i: int) -> void:
 	body.set("velocity",Vector3.ZERO)
 	if body.has_method("equip"): body.swimming = false
 	if i==0 and v.part("Bars"):
-		var bars: Transform3D = v.part("Bars").global_transform
-		body.cargo_hands = [bars*Vector3(-.2,.17,.05),bars*Vector3(.2,.17,.05)]
+		var bars := hull*v.model.transform*v.spot("Bars")
+		hold(body,bars*Vector3(.2,.17,.05),bars*Vector3(-.2,.17,.05),body.global_transform)
 	elif i>0:
 		var grip := spot*Vector3(0,.12,-.3)
-		body.cargo_hands = [grip-spot.basis.x*.17,grip+spot.basis.x*.17]
+		hold(body,grip+spot.basis.x*.17,grip-spot.basis.x*.17,body.global_transform)
+
+
+## Both hands on something that moves with the body. Kept in the body's own frame: a point of the
+## world is a tick old when the arms reach for it, and at 30 m/s they shook half a metre.
+func hold(body: Node3D, right: Vector3, left: Vector3, pose: Transform3D) -> void:
+	var back := pose.affine_inverse()
+	body.cargo_hands = [right,left]
+	body.grips = [back*right,back*left]
 
 
 const SIT := .30                      # m from the seat down to the soles' height
@@ -790,6 +871,8 @@ func _walkers() -> void:
 			if body:
 				body.suit.seated = false
 				body.cargo_hands = []
+				body.grips = []
+				body.transform = Transform3D(Basis.from_scale(Vector3.ONE*.5),Vector3.ZERO)      # his own frame carries him again
 	stray.seated = seated
 
 
@@ -810,23 +893,33 @@ func _crate(v: Puffin) -> void:
 ## Behind it, a little late: the nose swings first, the view follows the motion.
 func _chase(v: Puffin, dt: float) -> void:
 	var hull := v.get_global_transform_interpolated() if v.mine else v.global_transform
-	var up: Vector3 = flight.world.up(hull.origin)
-	var way := v.linear_velocity if v.mine else v.shown_velocity()
-	var nose := (-hull.basis.z).slide(up).normalized()
+	chase(hull.origin,-hull.basis.z,v.linear_velocity if v.mine else v.shown_velocity(),absf(v.speed),v.burning,4.3,dt)
+
+
+## The same view for a skier on the rope (tow.gd).
+func chase(origin: Vector3, ahead: Vector3, way: Vector3, pace: float, burning: bool, reach: float, dt: float) -> void:
+	var up: Vector3 = flight.world.up(origin)
+	var nose := ahead.slide(up).normalized()
 	var goal := nose
-	if way.slide(up).length()>5.0 and way.dot(nose)>0.0: goal = (nose+way.slide(up).normalized()*.55).normalized()
+	var flat := way.slide(up)
+	if flat.length()>5.0:
+		# In a drift the view stays with the motion while the nose swings round.
+		var ahead_by := flat.dot(nose)
+		var loose := maxf(clampf((flat-nose*ahead_by).length()/14.0,0.0,1.0),float(ahead_by< -11.0))
+		goal = nose.lerp(flat.normalized(),.35+.5*loose)
+		goal = goal.normalized() if goal.length()>.15 else flat.normalized()
 	heading = heading.slide(up).normalized().slerp(goal,1.0-exp(-5.5*dt)).normalized() if heading.slide(up).length()>.1 and heading.slide(up).normalized().dot(goal)>-.98 else goal
 	idle_look += dt
 	if idle_look>1.6: orbit = orbit.lerp(Vector2.ZERO,1.0-exp(-2.5*dt))
-	var fast := clampf(absf(v.speed)/50.0,0.0,1.0)
+	var fast := clampf(pace/50.0,0.0,1.0)
 	var back := heading.rotated(up,orbit.x)
 	var side := back.cross(up).normalized()
 	var tall := clampf(.30+orbit.y,-.1,1.2)
-	var arm := (back*-cos(tall)+up*sin(tall))*(4.3+1.5*fast)
-	var from := hull.origin+up*.85
+	var arm := (back*-cos(tall)+up*sin(tall))*(reach+1.5*fast)
+	var from := origin+up*.85
 	var at := from+arm
 	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from,at,1))
 	if hit: at = from+arm*clampf((hit.position-from).length()/arm.length()*.92,.2,1.0)
 	at += up*maxf(0.0,.45-flight.ground.clearance(at))
 	camera.global_transform = Transform3D(Basis.looking_at((from+back*1.6-at).normalized(),up),at)
-	camera.fov = lerpf(camera.fov,72.0+20.0*fast+(6.0 if v.burning else 0.0),1.0-exp(-4.0*dt))
+	camera.fov = lerpf(camera.fov,72.0+20.0*fast+(6.0 if burning else 0.0),1.0-exp(-4.0*dt))

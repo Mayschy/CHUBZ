@@ -146,6 +146,12 @@ func item(at:Vector2,id:int):
 			stroke(-9,-20,5,-22,4,AMBER)
 			stroke(1,-17,16,-14,4,WHITE)
 			stroke(14,-14,18,-13,8,INK)
+		7:
+			for x in [-7,7]:
+				stroke(x,18,x,-14,7,INK)
+				stroke(x,18,x,-14,4.5,AMBER)
+				stroke(x,-14,x+4,-20,5,AMBER)
+				stroke(x-3,3,x+3,3,5,WHITE)
 		_:
 			stroke(-8,0,8,0,2,Color("cbe8eea0"))
 			stroke(0,-8,0,8,2,Color("cbe8eea0"))

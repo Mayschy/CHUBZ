@@ -151,7 +151,7 @@ func host_run():
 	g=await ask(a,"puffins")
 	check(apart(f,g.me,f.world.local(g.list[0].at))<1.3,"on the guest's screen too")
 	await ask(a,"wheel",[v.id,1.,1.,true,false])
-	await seconds(1.5)
+	await seconds(.7)
 	check(v.slip>8.,"The slide is seen: %.0f m/s"%v.slip)
 
 	# A jump for two, seen by the host, driven by the guest.
@@ -195,7 +195,7 @@ func host_run():
 	crate.hold(a)
 	await seconds(1.)
 	g=await ask(a,"puffins")
-	check(g.held and g.focus=="stow","Eggs in Alfa's hands: %s"%g.text)
+	check(g.held and g.focus=="stow","Eggs in Alfa's hands: %s, %.1f m from the Puffin"%[g.text,apart(f,g.me,v.global_position)])
 	await ask(a,"wish",["stow",[v.id]])
 	await seconds(.8)
 	g=await ask(a,"puffins")
@@ -204,6 +204,48 @@ func host_run():
 	await seconds(1.)
 	g=await ask(a,"puffins")
 	check(v.kind=="" and g.held and g.list[0].kind=="","and out again")
+
+	# v0.0.43.5: Alfa on skis behind the Puffin of the host.
+	f.cargo.remove(f.cargo.carried_by(a))
+	f.social.state.crew[a].bag[4]=7
+	f.social.decide(a,"slot",4)
+	await ask(a,"stand",[v.id,Vector3(0,.3,2.6)])
+	await seconds(1.)
+	g=await ask(a,"puffins")
+	check(g.text.contains("tow rope"),"Skis on: %s"%g.text)
+	await ask(a,"wish",["tow",[v.id]])
+	check(await until(func(): return v.tow==a,3),"Alfa holds the rope")
+	P.stand(f.boarding.player,ground_beside(v,Vector3(-1.3,.3,0)),Vector3.FORWARD)
+	await seconds(.3)
+	P.request("board",[v.id])
+	await seconds(.4)
+	P.keys=false
+	v.gas=1.
+	await seconds(3.)
+	var far:=0.
+	var jump:=0.
+	var from:Vector3=avatar(f,a).global_position-v.global_position
+	for i in 120:
+		await process_frame
+		var off:Vector3=avatar(f,a).global_position-v.global_position
+		far=maxf(far,off.length())
+		jump=maxf(jump,off.distance_to(from))
+		from=off
+	check(v.speed>15. and v.tow==a and far<11.,"He follows on the host's screen, %.0f m/s, at most %.1f m behind"%[v.speed,far])
+	check(jump<1.2,"smoothly, longest step %.2f m"%jump)
+	check(avatar(f,a).skis.size()==2 and avatar(f,a).cargo_hands.size()==2 and P.tow.lines.size()==1,"with skis and the rope")
+	v.gas=0.
+	await ask(a,"wish",["untow",[]])
+	check(await until(func(): return v.tow==0,3),"and lets go")
+	P.request("leave")
+	f.social.decide(a,"slot",0)
+	v.linear_velocity=Vector3.ZERO
+	await seconds(3.)
+	await ask(a,"stand",[v.id,Vector3(-1.3,.3,0)])
+	await seconds(.8)
+	var egg=f.cargo.spawn("eggs",v.global_transform.translated_local(Vector3(-2,1,.6)))
+	egg.hold(a)
+	await seconds(.5)
 
 	# Whoever leaves the session leaves the seat.
 	await ask(a,"wish",["board",[v.id]])

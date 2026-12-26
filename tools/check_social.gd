@@ -21,7 +21,7 @@ func run():
 	h.tests=true
 	var s=h.social
 	await process_frame
-	check(s.props.size()==6,"Six tools")
+	check(s.props.size()==9,"Nine tools")
 	for i in 12:
 		key(KEY_B)
 		var mouse:=InputEventMouseMotion.new()

@@ -56,7 +56,7 @@ func _ready() -> void:
 	still.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(still)
 	var share: float = [.4,.7,1.0,1.0][quality]
-	cloud = _emitter(int(640*share),1.7,1.25,true)
+	cloud = _emitter(int(1500*share),1.7,1.25,true)      # a long drift used up 640 and went bare
 	flakes = _emitter(int(260*share),.8,.06,false)
 	for id in NOZZLES: _nozzle(id)
 	fit(get_parent())
@@ -274,9 +274,10 @@ func _powder(speed: float, push: float, on: StringName, skid: float, dt: float) 
 		_throw(cloud,from,back*randf_range(2.0,5.5)+up*randf_range(.5,1.9)+side*randf_range(-1.3,1.3))
 	# Drifting: the leading side ploughs.
 	var aside := side*signf(velocity.dot(side))
-	for i in _due("skid",90.0*slip*much,dt):
+	var fan := clampf((skid-4.0)/14.0,0,1)
+	for i in _due("skid",(90.0*slip+230.0*fan)*much,dt):
 		var from := pose.origin+aside*HALF.x*1.02+back*randf_range(-1.,1.)*HALF.y+up*.05
-		_throw(cloud,from,aside*randf_range(1.2,3.2)*(.5+slip)+up*randf_range(.5,1.7)+drag)
+		_throw(cloud,from,aside*randf_range(1.2,3.2)*(.5+slip+1.1*fan)+up*randf_range(.5,1.7)*(1.0+1.3*fan)+drag*(1.0+1.2*fan))
 	if falls:
 		# Clods and flakes in short arcs: what makes the plume read as snow, not as smoke.
 		for i in _due("flakes",(95.0*fast+120.0*slip+50.0*burn)*much,dt):

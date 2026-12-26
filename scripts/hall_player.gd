@@ -48,6 +48,7 @@ var carry_jump: float = 1.0
 var toss: float = 0.0          # m/s straight up: something went off nearby
 var tow_slow: float = 1.0         # v0.0.38: pulling the scissor lift with its deck up
 var cargo_hands: Array = []
+var grips: Array = []             # the same two points in this body's frame, for what rides along with it
 var holding_rail := false
 
 
@@ -83,12 +84,16 @@ func _ready() -> void:
 
 
 const Kit = preload("res://scripts/social/kit.gd")
+const Skis = preload("res://scripts/social/skis.gd")
 var action := 0
 var played := 3.
 var equipped := 0
 var prop: Node3D
 var shove := Vector3.ZERO
 var partner:Node3D
+var skis: Array = []       # on the feet while they are the chosen item
+var glide: Node            # flight only, scripts/puffin/tow.gd: moves whoever wears them
+var tumble := 0.0          # s left of a fall on skis
 var buddy_cam := 0.0       # 0 own eyes .. 1 in front, watching the dance
 
 func equip(id: int) -> void:
@@ -96,7 +101,12 @@ func equip(id: int) -> void:
 	equipped=id
 	if is_instance_valid(prop): prop.queue_free()
 	prop=null
-	if id:
+	if skis:
+		Skis.off(suit,skis)
+		skis=[]
+		tumble=0.
+	if id==7: skis=Skis.wear(suit)
+	elif id:
 		prop=Kit.prop(id)
 		gloves[1].add_child(prop)
 		prop.position=Vector3(0,-.135,-.03)
@@ -116,11 +126,13 @@ func emote(index: int) -> void:
 func _process(dt: float) -> void:
 	played += dt/maxf(1.,Engine.time_scale)
 	mood_time = maxf(0,mood_time-dt)
+	tumble = maxf(0.0,tumble-dt)
 	if mood_time<=0: emotion = 0
 	var level := level_basis().transposed()*velocity
 	var speed := Vector2(level.x,level.z).length()
 	var grounded := is_on_floor() or puppet
 	var step := minf(1,speed/WALK) if grounded else minf(1,absf(level.y)*.5) if climbing else 0.0
+	if skis and not swimming: step = minf(1.0,speed/4.0)*(1.0-smoothstep(6.0,10.0,speed))
 	if swimming:
 		step = clampf(speed*.35,.25,1.0)
 	phase = fmod(phase+dt*(6+speed*1.12),TAU)
@@ -131,7 +143,7 @@ func _process(dt: float) -> void:
 	suit.phase = phase
 	suit.stride = lerpf(suit.stride,step,1-exp(-14*dt))
 	suit.swimming = swimming
-	suit.airborne = not grounded and not climbing and not swimming and not hugging and absf(level.y)>.6
+	suit.airborne = not skis and not grounded and not climbing and not swimming and not hugging and absf(level.y)>.6
 	suit.mood = Chubz.WALK_MOODS[emotion]
 	suit.action = action
 	suit.played = played
@@ -145,7 +157,7 @@ func _process(dt: float) -> void:
 			# world-space grip across network updates or origin shifts.
 			suit.targets[i] = into*(Vector3.RIGHT*(.154 if i==0 else -.154))
 		elif hugging or pulling:
-			suit.targets[i] = suit.to_local(cargo_hands[i] if hugging else grip.hand_point(i))
+			suit.targets[i] = suit.transform.affine_inverse()*grips[i] if hugging and grips.size()==2 else suit.to_local(cargo_hands[i] if hugging else grip.hand_point(i))
 		else:
 			suit.targets[i] = null
 	suit.partner_hand = null
@@ -247,6 +259,7 @@ func slide(level: Basis) -> void:
 func _physics_process(delta: float) -> void:
 	if puppet:
 		return
+	if skis and is_instance_valid(glide) and glide.ride(self,delta): return
 	var level := level_basis()
 	velocity = level.transposed()*velocity
 	if jetpack: jetpack.step(delta)   # v18 jetpack: thrust before walk, jump and gravity
@@ -284,8 +297,8 @@ func _move(delta: float, level: Basis) -> void:
 		ladder_cooldown = .28
 		if jump: velocity = level.transposed()*global_basis.z*3.0+Vector3.UP*JUMP*unit
 	var run := active and Input.is_physical_key_pressed(KEY_SHIFT) or remote and forced_run
-	# v0.0.21: on the planet (half speed scale) Shift runs twice as fast as before.
-	var wish := (transform.basis * Vector3(d.x,0,d.y)) * ((RUN*(1.0 if hall_mode else 2.0)) if run else WALK) * carry_slow * tow_slow   # v18 cargo
+	# On the planet (half speed scale) Shift runs 14.7 m/s; it was 21 until v0.0.43.5.
+	var wish := (transform.basis * Vector3(d.x,0,d.y)) * ((RUN*(1.0 if hall_mode else 1.4)) if run else WALK) * carry_slow * tow_slow   # v18 cargo
 	var flat := Vector2(velocity.x,velocity.z)
 	var goal := Vector2(wish.x,wish.z)
 	if swimming:

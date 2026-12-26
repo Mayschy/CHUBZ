@@ -95,6 +95,9 @@ func _physics_process(delta: float) -> void:
 			if a.frame.visible and not a.has("rail"): here[peer] = a.body
 	for id in here:
 		var body: CharacterBody3D = here[id]
+		if body.equipped==7:                  # two thin lines instead of prints
+			_skis(id,body)
+			continue
 		var w := _walker(id)
 		w.suit = body.suit
 		var gap := _height(body.global_position)
@@ -102,6 +105,24 @@ func _physics_process(delta: float) -> void:
 		feet(id,body.global_transform,grounded and not body.swimming and not body.climbing)
 	for id in walkers.keys():
 		if walkers[id].suit!=null and not here.has(id): walkers.erase(id)
+
+
+func _skis(id: int, body: CharacterBody3D) -> void:
+	walkers.erase(id)
+	var at := body.global_transform.orthonormalized()
+	var down: bool = _height(at.origin)<.2 and not body.swimming
+	for i in 2:
+		var pose := at.translated_local(Vector3((i*2-1)*.10,0,0))
+		if down: trail(-10-id*2-i,pose,.075,true)
+		else: pens.erase(-10-id*2-i)
+	var pace: float = body.velocity.length()
+	ski_dust -= get_physics_process_delta_time()
+	if down and pace>6.0 and ski_dust<=0.0 and snowy(world.planet(at.origin)):
+		ski_dust = .035
+		for i in 2: _kick(body.global_transform,world.up(at.origin),i,pace*.35)
+
+
+var ski_dust := 0.0
 
 
 func _walker(id: int) -> Dictionary:

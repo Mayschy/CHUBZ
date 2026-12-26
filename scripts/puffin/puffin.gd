@@ -14,27 +14,31 @@ const LAYER := 4
 const HOVER := .16                    # m under the skirt
 const HUG := .85                      # m: below this the cushion still holds it down
 const POINTS := [Vector3(-.48,0,-.95),Vector3(.48,0,-.95),Vector3(-.48,0,.95),Vector3(.48,0,.95)]
-const TOP := {&"snow": 34.0, &"water": 24.0, &"sand": 13.0, &"grass": 6.5}
+const TOP := {&"snow": 27.0, &"water": 19.0, &"sand": 10.5, &"grass": 5.2}
 const BACK := 10.0                    # m/s in reverse
 const PUSH := 15.0                    # m/s2
 const BRAKE := 20.0
-const BOOST := 1.6                    # of the top speed
-const BOOST_PUSH := 30.0
+const BOOST := 1.3                    # of the top speed
+const BOOST_PUSH := 20.0
 const TURN := 2.1                     # rad/s
-const GRIP := 2.7                     # 1/s: how fast the motion follows the nose
-const SLIDE := .8                     # the same while it slides
+const GRIP := 2.2                     # 1/s: how fast the motion follows the nose
+const SLIDE := 1.2                    # the same in a hard turn
+const DRIFT := .16                    # and with Space held: hardly any, it is a cushion of air
+const SPIN := 7.5                     # rad/s2 of the nose in a drift; it keeps turning by itself
+const CALM := 2.0                     # 1/s that stop it with the rudder over, less without
 const KEPT := .94                     # of the speed that survives a second of sliding under power
 const SIDEWAYS := .72                 # rad: past this angle the nose waits for the motion
 const SLIP := 5.0                     # m/s sideways that count as a drift
 const FILL := .42                     # booster charge per second of a full drift
 const TRICKLE := .06
-const BURN := .36
+const BURN := .72
 const START := .15                    # least charge that lights them
 const SEATS := 3
 
 var flight: Node3D
 var id := 0
 var crew := [0,0,0]                   # peers: driver, left, right
+var tow := 0                          # peer on skis at the end of the rope (tow.gd)
 var kind := ""                        # the crate in the cradle
 var cond := 1.0
 var docked := -1                      # uid of the bay it stands in, -1 outside
@@ -203,7 +207,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		if burning and v.dot(f)<TOP[&"snow"]*BOOST: v += f*BOOST_PUSH*.55*dt
 		slip = 0.0
 		charge = minf(1.0,charge+TRICKLE*dt)
-		_yaw = lerpf(_yaw,-steer*TURN*.7,1.0-exp(-2.5*dt))
+		_yaw = lerpf(_yaw,-steer*TURN*(1.6 if wide else .7),1.0-exp(-2.5*dt))
 	if on and low<.05: at.origin += n*(.05-low)*.6
 	if low< -1.0: at.origin += up*(-low+HOVER)     # through a seam of the ground
 	# The body follows the ground, in the air it slowly levels itself.
@@ -231,7 +235,7 @@ func _slide(v: Vector3, n: Vector3, dt: float) -> Vector3:
 	_boost(dt)
 	var top: float = TOP[surface]*(BOOST if burning else 1.0)
 	if crew[0]==0 or gas==0.0 and not burning:
-		along -= along*(.38 if absf(along)>2.5 else 2.6)*dt
+		along -= along*(.04 if wide else .38 if absf(along)>2.5 else 2.6)*dt
 	elif gas>0.0 or burning:
 		var push := BOOST_PUSH if burning else PUSH*gas
 		if along<0.0: push += BRAKE
@@ -241,11 +245,16 @@ func _slide(v: Vector3, n: Vector3, dt: float) -> Vector3:
 	if absf(along)>top: along = lerpf(along,signf(along)*top,1.0-exp(-(1.2 if surface==&"snow" else 2.6)*dt))
 	# Sideways: grip comes back slowly after a slide, that is the fun of it.
 	var loose := wide or absf(steer)>.8 and along>TOP[&"snow"]*.62
-	_grip = move_toward(_grip,SLIDE if loose else GRIP,(9.0 if loose else 2.4)*dt)
+	_grip = move_toward(_grip,DRIFT if wide else SLIDE if loose else GRIP,(14.0 if wide else 6.0 if loose else 2.6)*dt)
 	var whole := Vector2(along,aside).length()
 	aside *= exp(-_grip*dt)
 	if along>0.0 and (gas>0.0 or burning): along = maxf(along,sqrt(maxf(0.0,whole*whole-aside*aside))*pow(KEPT,dt))
-	elif wide and gas<=0.0: along -= signf(along)*minf(absf(along),7.0*dt)
+	if wide:
+		# The fan pushes where the nose points, but a drift gives no speed for nothing.
+		var now := Vector2(along,aside)
+		now = now.limit_length(maxf(whole,top)*pow(KEPT,dt))
+		along = now.x
+		aside = now.y
 	slip = absf(aside)
 	charge = clampf(charge+(TRICKLE+(FILL*clampf(slip/16.0,0.0,1.0) if slip>SLIP else 0.0))*dt,0.0,1.0)
 	var quick := clampf(absf(along)/TOP[&"snow"],0.0,1.0)
@@ -255,11 +264,15 @@ func _slide(v: Vector3, n: Vector3, dt: float) -> Vector3:
 	var angle := atan2(aside,absf(along)+.01)
 	if whole>6.0 and along>-1.0 and want*angle>0.0:
 		want *= clampf((SIDEWAYS-absf(angle))/.3,0.0,1.0)
-	_yaw = lerpf(_yaw,want,1.0-exp(-7.5*dt))
+	if wide:
+		_yaw += -steer*SPIN*dt
+		_yaw *= exp(-(CALM if steer!=0.0 else CALM*.55)*dt)
+	else: _yaw = lerpf(_yaw,want,1.0-exp(-4.8*dt))
 	# Downhill it creeps only when somebody lets it; a parked one stays.
 	var slope := (-n).slide(flight.world.up(global_position))
 	var pull: float = (Vector3.ZERO-flight.world.up(global_position)).slide(n).length()
-	if pull>.12 and (gas!=0.0 or pull>.3 or absf(along)>2.5):
+	if empty() and absf(along)<2.5: aside *= exp(-6.0*dt)      # nobody aboard: it waits where it was left
+	elif pull>.12 and (gas!=0.0 or pull>.3 or absf(along)>2.5):
 		var down: Vector3 = (-flight.world.up(global_position)).slide(n)
 		along += down.dot(f)*5.0*dt
 		aside += down.dot(r)*5.0*dt
@@ -325,7 +338,9 @@ func _process(dt: float) -> void:
 		if part(tag): part(tag).rotation.y = lerpf(part(tag).rotation.y,-steer*.6,1.0-exp(-10.0*dt))
 	if part("Bars"): part("Bars").rotation.y = lerpf(part("Bars").rotation.y,-steer*.45,1.0-exp(-10.0*dt))
 	# It leans into the turn and squats under power.
-	var tilt := Vector3(-.035*gas-.05*float(burning),0,clampf(steer*absf(speed)*.006,-.16,.16))
+	# Sideways the leading edge of the skirt rides up.
+	var aside := (linear_velocity if mine else shown_velocity()).dot(global_basis.x)
+	var tilt := Vector3(-.035*gas-.05*float(burning),0,clampf(steer*absf(speed)*.006,-.13,.13)+clampf(aside*.011,-.24,.24))
 	model.rotation = model.rotation.lerp(tilt*_puff,1.0-exp(-6.0*dt))
 	model.position.y = lerpf(-HOVER,.0,_puff)+.012*sin(Time.get_ticks_msec()*.006)*_puff
 	if fx and docked<0: fx.drive(speed,_spin/35.0,burning,surface if air<.12 else &"air",slip)

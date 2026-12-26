@@ -48,6 +48,7 @@ const TEAL := Color("#42d3c4")
 const FLAG_BURN := 1
 const FLAG_SNEEZE := 2
 const FLAG_LOW := 4
+const FLAG_TUMBLE := 8                # not the pack: a fall on skis (v0.0.43.5)
 
 var player: CharacterBody3D
 var local := true             # false: puppet of another player, visuals only
@@ -216,6 +217,7 @@ func net_flags() -> int:
 	if burning: flags |= FLAG_BURN
 	if sneeze_time>0.0: flags |= FLAG_SNEEZE
 	if locked or fuel<LOW: flags |= FLAG_LOW
+	if player.tumble>0.0: flags |= FLAG_TUMBLE
 	return flags
 
 
@@ -226,6 +228,7 @@ func show_flags(flags: int) -> void:
 	if flags&FLAG_SNEEZE and not remote_flags&FLAG_SNEEZE:
 		sneeze_time = SNEEZE_TIME
 		_cough_fx(true)
+	if flags&FLAG_TUMBLE and not remote_flags&FLAG_TUMBLE: player.tumble = 1.3
 	remote_flags = flags
 
 

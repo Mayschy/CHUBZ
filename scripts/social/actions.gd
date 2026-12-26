@@ -92,11 +92,12 @@ func table():
 	if not hall: desk.scale=Vector3.ONE*.5
 	Props.collider(desk,Vector3(3.6,.9,1.1),Vector3(0,.45,0))
 	desk.add_child(Kit.model("Bench"))
-	for i in 6:
-		var obj := Kit.prop(4 if i<3 else 5)
+	for i in 9:                       # three of each: spyglasses, horns, skis in the middle
+		var id := goods(i)
+		var obj := Kit.prop(id)
 		desk.add_child(obj)
-		obj.position=Vector3((i-2.5)*.56,1.045 if i<3 else 1.10,0)
-		obj.rotation.y=PI+.22
+		obj.position=Vector3((i%3-1)*.36,.955,0) if id==7 else Vector3((-1.5 if id==4 else .82)+(i%3)*.34,1.045 if id==4 else 1.10,0)
+		obj.rotation.y=PI+.22 if id!=7 else 0.
 		props.append(obj)
 	var label := sign_label
 	label.text="FIELD KIT    /    Y     TAKE  •  RETURN"
@@ -105,6 +106,8 @@ func table():
 	label.modulate=Kit.ICE
 	label.position=Vector3(0,1.48,-.41)
 	desk.add_child(label)
+
+static func goods(i: int) -> int: return [4,5,7][i/3]
 
 func body(peer):
 	if peer==me:
@@ -150,12 +153,12 @@ func near_table(p) -> int:
 	if not is_instance_valid(p) or not desk or not desk.visible: return 0
 	var offset:Vector3=desk.to_local(p.global_position)
 	if absf(offset.x)>2.43 or absf(offset.z)>1.65 or absf(offset.y)>1.6: return 0
-	return 4 if offset.x<0 else 5
+	return 7 if absf(offset.x)<.55 else 4 if offset.x<0 else 5
 
 func refresh():
 	for i in props.size():
 		var count:=0
-		for row in state.crew.values(): count+=row.bag.count(4 if i<3 else 5)
+		for row in state.crew.values(): count+=row.bag.count(goods(i))
 		props[i].visible=i%3>=count
 	while markers.size()<state.flags.size():
 		var data=state.flags[markers.size()]
@@ -294,7 +297,7 @@ func decide(peer:int,kind:String,n:int):
 			publish(["move",peer,12 if item==1 else 1])
 			publish(["sound",peer,item])
 			return
-		if item in [0,4,6]: return
+		if item in [0,4,6,7]: return
 		if hall:
 			publish(["note",peer,"Use outside on the planet"],peer)
 			return
@@ -563,5 +566,6 @@ func usage(row:Dictionary,sat:bool) -> String:
 	if near: return "Y   "+("Return " if row.bag.has(near) else "Take ")+Kit.ITEMS[near]
 	var id:int=row.bag[row.slot]
 	if not row.slot or not id: return "B  Gestures     •     1–7  Kit"
-	if sat and id in [2,3]: return "On foot only    •    B  Gestures"
+	if id==7 and not sat: return "W  Push     A / D  Turn     S  Brake     •     R  Tow rope behind a Puffin" if not hall else "Skis    •    Snow is outside"
+	if sat and id in [2,3,7]: return "On foot only    •    B  Gestures"
 	return ("LMB   " if handy() else "Z   ")+["","Swing","Plant flag","Throw" if row.packed else "Pack snow","Zoom","Honk","Spray"][id]+"    •    B  Gestures"

@@ -97,8 +97,10 @@ func update_sky() -> void:
 			work_light = OmniLight3D.new()
 			work_light.light_color = Color("#ffdaae")
 			work_light.omni_range = 21
+			work_light.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
 			add_child(work_light)
-		work_light.global_position = flight.rocket.global_position+flight.rocket.global_basis*Vector3(2,3,1)
+		# The drawn pose: from the pose of the tick it hung up to 20 m beside a fast rocket and blinked.
+		work_light.global_position = flight.rocket.get_global_transform_interpolated()*Vector3(2,3,1)
 		work_light.light_energy = 5.0*flight.site.artificial*(1.0-blend)
 		work_light.visible = work_light.light_energy>.01 and not flight.rocket.broken
 		var horizon := -sqrt(maxf(0,1-1/maxf(1,observer.length_squared())))
