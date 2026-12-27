@@ -90,6 +90,7 @@ var chairs := preload("res://scripts/flight/crew_chairs.gd").new()
 var orbital := preload("res://scripts/flight/orbital.gd").new()
 ## The hovercraft and the bays that carry it (v0.0.43).
 var puffins := preload("res://scripts/puffin/puffins.gd").new()
+var lands := preload("res://scripts/flight/kryos_field.gd").new()
 ## Footprints and trails in the snow (v0.0.43).
 var tracks := preload("res://scripts/flight/snow_tracks.gd").new()
 ## Career breakdowns and repairs (scripts/flight/faults.gd).
@@ -145,7 +146,7 @@ func _ready() -> void:
 		pilot = preload("res://scripts/flight/dock_pilot.gd").new()
 		guided_design = true
 		hopper = true
-	if Workshop.matches_file("res://data/kryos_express.json",true):
+	if Workshop.matches_file("res://data/kryos_express.json",true) or Workshop.matches_file("res://data/husky.json",true):
 		pilot = preload("res://scripts/flight/kryos_pilot.gd").new()
 		guided_design = true
 		hopper = true
@@ -196,7 +197,7 @@ func _ready() -> void:
 		net = preload("res://scripts/net/flight_net.gd").new()
 		net.flight = self
 		add_child(net)
-	for part in [ignite_wait,watch,orbital,tracks,puffins]:
+	for part in [ignite_wait,watch,orbital,tracks,puffins,lands]:
 		part.flight = self
 		add_child(part)
 	warp = preload("res://scripts/flight/warp.gd").new()   # v22 warp, after net (outside check)

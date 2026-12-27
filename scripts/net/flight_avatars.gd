@@ -186,7 +186,7 @@ func _process(delta: float) -> void:
 			if speed.length()>60: speed = Vector3.ZERO      # a teleport, not a walk
 		a.speed = a.speed.lerp(speed,1.0-exp(-12.0*delta))
 		chubz.velocity = Vector3.ZERO if a.has("rail") else a.speed
-		chubz.swimming = not a.has("rail") and Terrain.SEA-world.altitude(pos)>Avatar.FLOAT_DEPTH-.04
+		chubz.swimming = not a.has("rail") and Terrain.tide()-world.altitude(pos)>Avatar.FLOAT_DEPTH-.04
 		if a.emotion>0:
 			chubz.emotion = a.emotion
 			chubz.mood_time = maxf(chubz.mood_time,.5)

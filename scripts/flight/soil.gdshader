@@ -21,6 +21,16 @@ uniform vec3 biome;
 uniform vec4 air = vec4(0.);          // haze seen from high up: colour, strength
 uniform float murk = .05;             // share of it straight below; Kryos hides in frost haze
 #include "res://scripts/flight/snow_press.gdshaderinc"
+// Kryos, east of the flag (kryos_lands.gd): the frame there, the vents, the lake, the crystals.
+uniform vec3 land_up = vec3(0.);
+uniform vec3 land_x;
+uniform vec3 land_y;
+uniform vec2 vents[12];
+uniform vec2 lake_at;
+uniform float lake_r = 460.;
+uniform vec4 valley;                  // middle, axis
+uniform vec2 valley_size = vec2(1.);
+uniform vec3 crystals;                // middle, radius
 varying vec3 local;
 varying vec3 weights;
 varying vec4 cover;
@@ -220,7 +230,7 @@ void fragment() {
 		}
 		// Pack ice: chunky floes, dark leads, bright broken rims.
 		float pack = snow*smoothstep(-6.6,-5.6,height_m)*(1.-smoothstep(1.,5.,height_m))*(1.-smoothstep(3500.,9000.,dist));
-		if (pack>.01 && biome.y+biome.z<.9 && dot(biome,vec3(1.))>.0) {
+		if (pack>.01 && !moon && biome.y+biome.z<.9 && dot(biome,vec3(1.))>.0) {
 			vec2 plane = abs(up.z)>.6 ? p.xy : (abs(up.y)>.6 ? p.xz : p.yz);
 			vec2 floe = plates(plane/256.+vec2(macro,-macro)*.55+patch*.05,32.);
 			float px = max(length(dx),length(dy))/256.;
@@ -275,8 +285,70 @@ void fragment() {
 		albedo *= mix(vec3(1.),mix(vec3(1.04,1.,.97),vec3(.52,.70,1.),shade*.7),white*rock);
 	}
 
+	float lake = 0.;
+	if (moon && dot(zenith,land_up)>.9982) {
+		vec2 q = vec2(dot(zenith,land_x),dot(zenith,land_y))*radius/dot(zenith,land_up);
+		float day = 1.-dark;
+		vec3 eye = (INV_VIEW_MATRIX*vec4(VIEW,0.)).xyz;
+		// The crack: dark towards the floor, with old light in its seams.
+		float deep = smoothstep(36.,-110.,height_m)*step(2800.,q.x);
+		if (deep>0.) {
+			// A few long seams from smooth waves, not the net of a noise.
+			vec2 w = vec2(q.y+q.x*.35,height_m*1.6+q.x*.5);
+			float seam = abs(sin(w.x*.021+1.7*sin(w.y*.017+.8*sin(w.x*.009)))+.55*sin(w.y*.043+2.*sin(w.x*.013)))+abs(patch)*.25;
+			float line = 1.-smoothstep(.015,.10+dist*.00008,seam);
+			line = max(line,.35*(1.-smoothstep(.0,.55,seam)));
+			albedo *= mix(vec3(1.),vec3(.16,.24,.36),deep);
+			glow += vec3(.010,.17,.29)*(line*1.2+.07)*deep*deep*(1.-.6*smoothstep(400.,1800.,dist));
+		}
+		// Sinter: every vent has its rings, warm outside, blue-green where it stays wet.
+		vec2 v = q-valley.xy;
+		float bowl = length(vec2(dot(v,valley.zw)/valley_size.x,dot(v,vec2(-valley.w,valley.z))/valley_size.y));
+		if (bowl<1.3) {
+			float crusty = (1.-smoothstep(.55,1.05,bowl+macro*.35))*.75;
+			albedo = mix(albedo,mix(vec3(.62,.56,.46),vec3(.40,.35,.31),smoothstep(-.1,.12,patch))*(.85+clods),crusty);
+			for (int i=0;i<12;i++) {
+				float r = length(q-vents[i])+patch*7.+macro*4.;
+				if (r>30.) continue;
+				vec3 ring = vec3(.52,.36,.20);
+				ring = mix(ring,vec3(.66,.25,.06),smoothstep(24.,17.,r));
+				ring = mix(ring,vec3(.74,.55,.12),smoothstep(15.,11.5,r));
+				ring = mix(ring,vec3(.12,.44,.40),smoothstep(9.5,7.,r));
+				ring = mix(ring,vec3(.03,.22,.34),smoothstep(5.5,2.5,r));
+				albedo = mix(albedo,ring*(.8+clods*.8),smoothstep(29.,21.,r)*.92);
+			}
+		}
+		// A breath of violet over the crystal fields.
+		float field = 1.-smoothstep(crystals.z*.55,crystals.z*1.1,length(q-crystals.xy)+macro*160.);
+		albedo = mix(albedo,albedo*vec3(.86,.74,1.12)+vec3(.02,.008,.035),field*.8);
+		// The lake: black ice, swept by the wind.
+		vec2 l = q-lake_at;
+		float turn = atan(l.y,l.x);
+		float shore = lake_r*(1.+.09*sin(3.*turn+1.)+.05*sin(7.*turn)+.02*sin(17.*turn));
+		lake = 1.-smoothstep(shore-5.,shore+3.,length(l)+patch*8.);
+		if (lake>0.) {
+			vec3 below = p-eye/max(dot(eye,n),.2)*2.2;
+			vec2 at = abs(up.z)>.6 ? below.xy : (abs(up.y)>.6 ? below.xz : below.yz);
+			vec2 slab = plates(q/74.+vec2(macro,-macro)*.5+400.,800.);
+			vec2 shard = plates(at/16.+vec2(patch,-patch)*.7,512.);
+			float px = max(length(dx),length(dy));
+			float crack = (1.-smoothstep(.003+px*.003,.012+px*.014,slab.x))*min(1.,.035/(.012+px*.014));
+			float hair = (1.-smoothstep(.01,.035+dist*.0012,shard.x))*(1.-smoothstep(60.,260.,dist));
+			vec3 ice = mix(vec3(.006,.035,.070),vec3(.018,.105,.165),clamp(slab.y*.7+patch*1.5+.2,0.,1.));
+			ice = mix(ice,vec3(.42,.66,.78),hair*.45);
+			ice = mix(ice,vec3(.42,.64,.76),crack*.75);
+			// Snow blown into long tongues.
+			float blown = smoothstep(.11,.21,macro+broad*.5+patch*.25)*.7;
+			ice = mix(ice,albedo*1.05,blown);
+			float mirror = pow(1.-clamp(dot(eye,n),0.,1.),4.)*(1.-blown);
+			glow += lake*mirror*mix(vec3(.025,.05,.075),vec3(.06,.115,.15),day);
+			glow += lake*(1.-blown)*vec3(1.,.93,.8)*pow(clamp(dot(reflect(-eye,n),solar),0.,1.),420.)*4.*day;
+			albedo = mix(albedo,ice,lake);
+		}
+	}
+
 	// Sun glints on snow and quartz: one tiny mirror per cell, near the camera only.
-	float spark = max(snow*.9,sand*.42)*(1.-smoothstep(9.,38.,dist));
+	float spark = max(snow*.9,sand*.42)*(1.-lake)*(1.-smoothstep(9.,38.,dist));
 	if (spark>.01 && sun>0.) {
 		vec3 cell = floor(p*13.);
 		vec3 q = fract(cell*vec3(.1031,.1030,.0973));
@@ -365,6 +437,8 @@ void fragment() {
 	float det = dot(vx,a);
 	vec3 slope = (dFdx(height)*a+dFdy(height)*b)*sign(det)/max(abs(det),.0000001);
 	tilt -= n*dot(tilt,n);
+	slope *= 1.-lake*.9;
+	tilt *= 1.-lake;
 	NORMAL = normalize(NORMAL-slope-(VIEW_MATRIX*vec4(tilt,0.)).xyz);
 	if (air.a>0.) {
 		// The same veil as horizon.gdshader draws over the globe.

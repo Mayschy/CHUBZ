@@ -55,7 +55,15 @@ func agl(p: Vector3) -> float:
 
 ## Height above whichever is higher, the ground or the lake surface.
 func clearance(p: Vector3) -> float:
-	return world.altitude(p)-maxf(elevation_at(p),Terrain.SEA)
+	return world.altitude(p)-maxf(elevation_at(p),Terrain.tide())
+
+
+## Level direction out of a cliff at `p`: down the slope of the heights around it, as long as the
+## slope is steep (metres of fall per metre).
+func away(p: Vector3) -> Vector3:
+	var b := World.tangent(world.planet(p))
+	var out := b.x*(elevation_at(p-b.x*6.0)-elevation_at(p+b.x*6.0))+b.z*(elevation_at(p-b.z*6.0)-elevation_at(p+b.z*6.0))
+	return out/12.0
 
 
 ## Call every physics tick with all bodies that may touch the ground.

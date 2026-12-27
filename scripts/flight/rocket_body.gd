@@ -268,7 +268,7 @@ func _water(state: PhysicsDirectBodyState3D) -> bool:
 	var origin := state.transform.origin
 	var height := world.altitude(origin)
 	var reach := stack.height+4.0
-	if height>Terrain.SEA+reach or shaper.elevation_v(world.radial(origin))>=Terrain.SEA:
+	if height>Terrain.tide()+reach or shaper.elevation_v(world.radial(origin))>=Terrain.tide():
 		wet = 0.0
 		return false
 	var up := world.up(origin)
@@ -281,7 +281,7 @@ func _water(state: PhysicsDirectBodyState3D) -> bool:
 		var lean := absf(axis.dot(up))
 		var half := lean*part.height*.5+sqrt(maxf(0,1-lean*lean))*part.radius
 		var at := state.transform.basis*stack.positions[i]
-		var depth := Terrain.SEA-(height+at.dot(up))
+		var depth := Terrain.tide()-(height+at.dot(up))
 		var share := clampf((depth+half)/maxf(.05,2*half),0,1)
 		var volume := PI*part.radius*part.radius*part.height
 		total += volume

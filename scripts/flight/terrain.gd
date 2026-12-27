@@ -312,6 +312,10 @@ static func pad_distance(x: float, y: float, z: float) -> float:
 ## v0.0.20: station plateaus (Stations.flatten) are levelled on top.
 static var icy := false
 
+## Level of the water here. Kryos has none, however deep one falls.
+static func tide() -> float:
+	return -1.0e6 if icy else SEA
+
 ## Broad ice plains between folded ridges. Sample the same unit direction
 ## for collision tiles and the concentric render meshes.
 static func frost(p: Vector3) -> float:
@@ -319,7 +323,8 @@ static func frost(p: Vector3) -> float:
 	var a := sin(n.x*24+n.z*14)*cos(32*n.y-8*n.x)
 	var b := sin(n.z*91+n.x*47)*sin(n.y*76-n.z*34)
 	var crags := absf(sin(n.z*370+n.y*80)*cos(n.x*210))
-	return 45.0+pow(maxf(0,a+.28*b),2)*(620+48*crags)+4*b
+	var e := 45.0+pow(maxf(0,a+.28*b),2)*(620+48*crags)+4*b
+	return KryosLands.shape(n,e) if n.dot(KryosLands.UP)>KryosLands.NEAR else e
 
 func elevation(x: float, y: float, z: float) -> float:
 	if icy: return frost(Vector3(x,y,z))

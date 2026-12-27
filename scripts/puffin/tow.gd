@@ -31,7 +31,7 @@ const TOP := 75.0
 const STICKY := 26.0                  # m/s2 that keep the skis on a crest
 const MASK := 1 | 2 | 4 | 16 | 32
 # Per surface: share of the speed lost in a second, m/s2 lost anyway, top speed of pushing off.
-const DRAG := {&"snow": [.05,.35,9.0], &"water": [.30,1.0,0.0], &"sand": [.7,3.0,4.0], &"grass": [.45,2.2,4.5]}
+const DRAG := {&"ice": [.012,.12,9.0], &"snow": [.05,.35,9.0], &"water": [.30,1.0,0.0], &"sand": [.7,3.0,4.0], &"grass": [.45,2.2,4.5]}
 
 var puffins
 var flight: Node3D
@@ -105,7 +105,7 @@ func _below(p: Vector3, up: Vector3, skip: Array) -> float:
 
 
 func _kind(at: Vector3) -> StringName:
-	if flight.world.icy: return &"snow"
+	if flight.world.icy: return &"ice" if KryosLands.on_lake(flight.world.up(at)) else &"snow"
 	var q: PackedFloat64Array = flight.world.planet(at)
 	var t := Terrain.main()
 	if t.elevation(q[0],q[1],q[2])<Terrain.SEA: return &"water"
@@ -141,6 +141,7 @@ func ride(p: CharacterBody3D, dt: float) -> bool:
 	for q in [face*.45,face*-.45,side*.3,side*-.3]: marks.append(at+q-up*_below(at+q,up,skip))
 	var n: Vector3 = (marks[0]-marks[1]).cross(marks[2]-marks[3]).normalized()
 	if n.dot(up)<0.0: n = -n
+	var cliff: bool = n.dot(up)<.45 or world.icy and flight.ground.away(at).length()>1.7
 	if n.dot(up)<.5: n = up
 	if p.shove!=Vector3.ZERO:
 		v += level*p.shove
@@ -153,7 +154,7 @@ func ride(p: CharacterBody3D, dt: float) -> bool:
 	var rise := v.dot(n)
 	var free: bool = p.tumble<=0.0
 	var was := on
-	on = h<.06 or was and h<.4 and not (h>.08 and rise>2.5)
+	on = not cliff and (h<.06 or was and h<.4 and not (h>.08 and rise>2.5))
 	var g := 11.0 if not world.icy else 2.1
 	if on:
 		if not was and rise< -FALL: _crash(p)
@@ -177,7 +178,14 @@ func ride(p: CharacterBody3D, dt: float) -> bool:
 	at = _walls(p,at,v,up,dt,skip)
 	v = _speed_left
 	var sunk: float = flight.ground.clearance(at)
-	if sunk<0.0: at -= up*sunk
+	var fall: Vector3 = flight.ground.away(at) if sunk< -.4 else Vector3.ZERO
+	if fall.length()>1.2:                      # a cliff, see puffin.gd
+		var wall := fall.normalized()
+		at += wall*minf(-sunk/fall.length()+.05,2.0)
+		var into := -v.dot(wall)
+		v += wall*maxf(0.0,into)*1.3
+		if into>HARD: _crash(p)
+	elif sunk<0.0: at -= up*sunk
 	p.global_position = at
 	p.velocity = v
 	p.last_step = at-before
@@ -208,7 +216,7 @@ func _glide(p: Node3D, v: Vector3, n: Vector3, up: Vector3, d: Vector2, dt: floa
 	else:
 		p.rotation.y -= d.x*TURN*dt
 		# The edges turn the speed into the new direction and cost a little of it.
-		var kept := aside*exp(-3.0*dt)
+		var kept := aside*exp(-(.8 if surface==&"ice" else 3.0)*dt)
 		if absf(along)>1.0: along = signf(along)*sqrt(along*along+(aside*aside-kept*kept)*.8)
 		aside = kept
 		if d.y<0.0 and along<row[2]: along = minf(row[2],along+8.0*dt)

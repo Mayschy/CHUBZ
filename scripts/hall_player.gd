@@ -92,6 +92,7 @@ var prop: Node3D
 var shove := Vector3.ZERO
 var partner:Node3D
 var skis: Array = []       # on the feet while they are the chosen item
+var slick := 1.0           # 1 firm ground .. .1 the frozen lake of Kryos
 var glide: Node            # flight only, scripts/puffin/tow.gd: moves whoever wears them
 var tumble := 0.0          # s left of a fall on skis
 var buddy_cam := 0.0       # 0 own eyes .. 1 in front, watching the dance
@@ -277,7 +278,7 @@ func _move(delta: float, level: Basis) -> void:
 	ladder_cooldown = maxf(0,ladder_cooldown-delta)
 	var jump := active and (Input.is_physical_key_pressed(KEY_SPACE) or forced_jump) or remote and forced_jump
 	var rail := reachable_ladder() if climbing or d.y!=0 else null
-	var depth: float = Terrain.SEA-lake_world.altitude(global_position) if lake_world else 0.0
+	var depth: float = Terrain.tide()-lake_world.altitude(global_position) if lake_world else 0.0
 	swimming = depth>FLOAT_DEPTH-.04 and (not is_on_floor() or depth>FLOAT_DEPTH)
 	if lake_world:
 		floor_snap_length = 0.0 if swimming else .4
@@ -305,7 +306,7 @@ func _move(delta: float, level: Basis) -> void:
 		goal = goal.limit_length(SWIM_SPEED)
 	# Loose feel: lazy acceleration, a bit more slide when stopping than when starting.
 	var rate := 9.0 if d != Vector2.ZERO else 5.0
-	flat = flat.lerp(goal,1.0 - exp(-rate * delta))
+	flat = flat.lerp(goal,1.0 - exp(-rate * slick * delta))
 	flat += Vector2(shove.x,shove.z)
 	shove=Vector3.ZERO
 	velocity.x = flat.x

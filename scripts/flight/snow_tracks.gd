@@ -270,7 +270,7 @@ static func _shift(p: PackedFloat64Array, by: Vector3) -> PackedFloat64Array:
 
 ## Is there snow or ice to press at a planet point?
 func snowy(p: PackedFloat64Array) -> bool:
-	if world.icy: return true
+	if world.icy: return not KryosLands.on_lake(Vector3(p[0],p[1],p[2]).normalized())
 	var t := Terrain.main()
 	return t.biome_weights(p[0],p[1],p[2]).x>.3 and t.elevation(p[0],p[1],p[2])>Terrain.SEA
 

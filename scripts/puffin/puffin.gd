@@ -14,7 +14,7 @@ const LAYER := 4
 const HOVER := .16                    # m under the skirt
 const HUG := .85                      # m: below this the cushion still holds it down
 const POINTS := [Vector3(-.48,0,-.95),Vector3(.48,0,-.95),Vector3(-.48,0,.95),Vector3(.48,0,.95)]
-const TOP := {&"snow": 20.0, &"water": 14.5, &"sand": 8.0, &"grass": 4.2}
+const TOP := {&"snow": 20.0, &"water": 14.5, &"sand": 8.0, &"grass": 4.2, &"ice": 22.0}
 const BACK := 10.0                    # m/s in reverse
 const PUSH := 15.0                    # m/s2
 const BRAKE := 20.0
@@ -148,7 +148,7 @@ func drive(on: bool, velocity := Vector3.ZERO) -> void:
 
 func ground_kind(p: Vector3) -> StringName:
 	var world = flight.world
-	if world.icy: return &"snow"
+	if world.icy: return &"ice" if KryosLands.on_lake(world.up(p)) else &"snow"
 	var q: PackedFloat64Array = world.planet(p)
 	var t := Terrain.main()
 	if t.elevation(q[0],q[1],q[2])<Terrain.SEA: return &"water"
@@ -182,10 +182,12 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		mean += h*.25
 	var n: Vector3 = (feet[1]-feet[2]).cross(feet[0]-feet[3]).normalized()
 	if n.dot(up)<0: n = -n
+	# Nothing to hover on. The heights tell, the four feelers can all stand on one ledge.
+	var cliff: bool = n.dot(up)<.45 or flight.world.icy and flight.ground.away(at.origin).length()>1.7
 	if n.dot(up)<.5: n = up
 	var v := state.linear_velocity
 	surface = ground_kind(at.origin)
-	var on: bool = low<HUG and mean<HUG*1.3
+	var on: bool = low<HUG and mean<HUG*1.3 and not cliff
 	var rise := v.dot(n)
 	# Leaving a crest fast enough is a jump: the cushion lets go.
 	if on and low>HOVER*1.8 and rise>3.0: on = false
@@ -210,7 +212,13 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		charge = minf(1.0,charge+TRICKLE*dt)
 		_yaw = lerpf(_yaw,-steer*TURN*(1.6 if wide else .7),1.0-exp(-2.5*dt))
 	if on and low<.05: at.origin += n*(.05-low)*.6
-	if low< -1.0: at.origin += up*(-low+HOVER)     # through a seam of the ground
+	var fall: Vector3 = flight.ground.away(at.origin) if cliff or low< -2.0 else Vector3.ZERO
+	if low< -.1 and fall.length()>1.2:
+		# Into a cliff: sideways out of it, by as much as its slope says, and on down.
+		var wall := fall.normalized()
+		at.origin += wall*minf(-low/fall.length()+.05,2.0)
+		v -= wall*minf(0.0,v.dot(wall))*1.35
+	elif low< -1.0: at.origin += up*(-low+HOVER)     # through a seam of the ground
 	# The body follows the ground, in the air it slowly levels itself.
 	var goal := n if on else up
 	var axis := at.basis.y.cross(goal)
@@ -243,12 +251,12 @@ func _slide(v: Vector3, n: Vector3, dt: float) -> Vector3:
 		if along<top: along = minf(top,along+push*clampf(1.35-along/top,.12,1.0)*dt)
 	elif along>.6: along = maxf(0.0,along-BRAKE*dt)
 	else: along = maxf(-minf(BACK,top),along-PUSH*.7*dt)
-	if absf(along)>top: along = lerpf(along,signf(along)*top,1.0-exp(-(COAST if surface==&"snow" else 2.6)*dt))
+	if absf(along)>top: along = lerpf(along,signf(along)*top,1.0-exp(-(COAST if surface in [&"snow",&"ice"] else 2.6)*dt))
 	# Sideways: grip comes back slowly after a slide, that is the fun of it.
 	var loose := wide or absf(steer)>.8 and along>TOP[&"snow"]*.62
 	_grip = move_toward(_grip,DRIFT if wide else SLIDE if loose else GRIP,(14.0 if wide else 6.0 if loose else 2.6)*dt)
 	var whole := Vector2(along,aside).length()
-	aside *= exp(-_grip*dt)
+	aside *= exp(-_grip*(.3 if surface==&"ice" else 1.0)*dt)
 	if along>0.0 and (gas>0.0 or burning): along = maxf(along,sqrt(maxf(0.0,whole*whole-aside*aside))*pow(KEPT,dt))
 	if wide:
 		# The fan pushes where the nose points, but a drift gives no speed for nothing.

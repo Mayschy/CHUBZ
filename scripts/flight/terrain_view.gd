@@ -2,7 +2,7 @@ extends Node3D
 ## Displays terrain rings, water and local vegetation around the active camera.
 ## Worker-built geometry uses a tangent anchor so origin shifts do not require a rebuild.
 
-const N := 32                 # cells per level side, must be divisible by 4
+var N := 32                   # cells per level side, must be divisible by 4; Kryos has cliffs and cheap heights: 64
 const LEVELS := 11
 const BASE := 6.0             # metres per cell on the finest level
 var R := Terrain.RADIUS
@@ -51,6 +51,15 @@ func _ready() -> void:
 	noise.seed = 275
 	grit.noise = noise
 	ground.set_shader_parameter("grit",grit)
+	ground.set_shader_parameter("land_up",KryosLands.UP.normalized())
+	ground.set_shader_parameter("land_x",KryosLands.X)
+	ground.set_shader_parameter("land_y",KryosLands.Y)
+	ground.set_shader_parameter("vents",PackedVector2Array(KryosLands.VENTS.map(func(v): return v[0])))
+	ground.set_shader_parameter("lake_at",KryosLands.LAKE)
+	ground.set_shader_parameter("lake_r",KryosLands.LAKE_R)
+	ground.set_shader_parameter("valley",Vector4(KryosLands.VALLEY.x,KryosLands.VALLEY.y,KryosLands.VALLEY_AXIS.x,KryosLands.VALLEY_AXIS.y))
+	ground.set_shader_parameter("valley_size",KryosLands.VALLEY_SIZE)
+	ground.set_shader_parameter("crystals",Vector3(KryosLands.CRYSTALS.x,KryosLands.CRYSTALS.y,KryosLands.CRYSTALS_R))
 	for k in LEVELS:
 		var mesh := MeshInstance3D.new()
 		mesh.material_override = ground
@@ -123,6 +132,9 @@ func follow(eye: Vector3) -> void:
 		R = world.radius
 		patch.radius = R
 		centers.clear()
+		N = 64 if world.icy else 32
+		faces.clear()
+		lowest = 0
 		anchor = PackedFloat64Array([0.0,R,0.0])
 		water.visible = not world.icy
 	var p := world.planet(eye)

@@ -278,7 +278,7 @@ func _discharge(thrust: float, delta: float) -> void:
 
 ## Metres from the nozzle to the ground along the flame.
 func _to_ground(body: RocketBody) -> float:
-	var h := body.world.altitude(global_position)-maxf(body.shaper.elevation_v(body.world.radial(global_position)),Terrain.SEA)
+	var h := body.world.altitude(global_position)-maxf(body.shaper.elevation_v(body.world.radial(global_position)),Terrain.tide())
 	var size := maxf(global_basis.y.length(),.01)
 	var aim := global_basis.y.dot(body.up())/size
 	return h/aim/size if aim>.25 and h>0 else 1000.0
@@ -416,8 +416,8 @@ func drive(thrust: float, delta: float) -> void:
 	var h := global_position.y
 	if body:
 		var ground: float = body.shaper.elevation_v(body.world.radial(global_position))
-		wet = ground<Terrain.SEA
-		h = altitude-maxf(ground,Terrain.SEA)
+		wet = ground<Terrain.tide()
+		h = altitude-maxf(ground,Terrain.tide())
 	# Distance from the nozzle to the ground along the flame, in local metres.
 	var axis := global_basis.y
 	var size := maxf(axis.length(),.01)

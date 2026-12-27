@@ -37,6 +37,7 @@ func build(id: String, dust := Color("#8f8a72"), cover := Color.WHITE, amount :=
 			if key=="Paint":
 				mesh.set_surface_override_material(i,skin)
 				continue
+			if key.ends_with(" baked"): continue      # brings its own painted atlas
 			if not own.has(key): own[key] = _glow(key)
 			mesh.set_surface_override_material(i,own[key])
 	add_child(solid)

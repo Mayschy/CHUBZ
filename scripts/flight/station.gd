@@ -513,6 +513,12 @@ func _flag_hud() -> void:
 	else:
 		nav_line.text = "KRYOS FLAG   %s   ·   bearing %03d°" % [_km(metres), roundi(bearing_deg) % 360]
 	arrow.visible = metres > 12.0
+	# Nobody told them what is out here: past the flag the arrow turns to what is still unseen.
+	var next: Dictionary = flight.lands.target() if not ours else {}
+	if not next.is_empty() and flight.boarding.outside:
+		_point(p, next.dir)
+		nav_line.text = "%s   %s   ·   bearing %03d°" % [next.title.to_upper(), _km(next.metres) if next.metres > 1000.0 else "%d m" % next.metres, roundi(bearing_deg) % 360]
+		arrow.visible = true
 	arrow.queue_redraw()
 	chip.visible = (flight.boarding.outside or ours) and not flight.mission.open and not flight.chart.visible
 

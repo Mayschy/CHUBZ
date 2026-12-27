@@ -772,7 +772,7 @@ func _place_frame() -> void:
 			side = dir
 			foot = hit.position if not hit.is_empty() and hit.collider!=body else candidate-up*ground.clearance(candidate)
 	# A ray through water hits the lake bed. Start at the surface instead.
-	foot += up*maxf(0.0,Terrain.SEA-rocket.world.altitude(foot))
+	foot += up*maxf(0.0,Terrain.tide()-rocket.world.altitude(foot))
 	frame.global_transform = Transform3D(Basis(side,up,side.cross(up)),foot)
 
 
@@ -808,10 +808,11 @@ func _roam(list: Array, near: Dictionary) -> void:
 	if not get_tree().get_nodes_in_group("chubz_ladder").is_empty():
 		movement += "     W / S   Climb"
 	label.text = prompt+"\n"+movement
-	var sunk: bool = ground.agl(player.global_position)< -4.0
+	# At a cliff the height under his feet and the wall beside him differ by metres.
+	var sunk: bool = ground.agl(player.global_position)<(-14.0 if rocket.world.icy else -4.0)
 	# Never after a rocket that flies: see crew_watch.gd.
 	var wheels = get_parent().get("puffins")      # beside a Puffin the whole planet is in reach
 	if wheels and wheels.riding>=0: return
-	if sunk or (away>ROAM and rocket.on_ground and (not wheels or not wheels.within(player.global_position))):
+	if sunk or (away>(6000.0 if rocket.world.icy else ROAM) and rocket.on_ground and (not wheels or not wheels.within(player.global_position))):
 		place_player()
 		label.text = "%s found the way back to the rocket.\n" % Session.nick + label.text

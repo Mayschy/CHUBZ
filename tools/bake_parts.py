@@ -33,7 +33,7 @@ SMALL = ("adapter aurora battery brace chute collar crate_large crate_small disp
          "heavy_cover hoist jetpack ladder lamp leaf leg rcs ring shield shoulder solar sunbook sunframe sunleaf taper titan_ring titan_shield wide_ring wing").split()
 # Lights, glass, solar cells and printed labels keep their own materials: code
 # switches some of them by name (worklight.gd, daylight.gd).
-KEEP = re.compile(r"LED|Nav(Port|Starboard)|LampLens|lamp$|screen$|[Gg]lazing|silicon|indicator|Discharge|Dial face|beacon|Crate code|Hazard|Ready|Standby|status|Tractor|Stencil")
+KEEP = re.compile(r"LED|Nav(Port|Starboard)|LampLens|lamp$|screen$|[Gg]lazing|silicon|indicator|Discharge|Dial face|beacon|^Beacon|^Glass$|Crate code|Hazard|Ready|Standby|status|Tractor|Stencil")
 WHITE, TEAL, ORANGE = "#ece8db", "#2ba39a", "#f0692a"
 RECIPES = {
     "Painted aluminium": dict(color=WHITE, rough=.40, chips=.55, grime=.62, tone=.12),
@@ -114,6 +114,9 @@ FINE = {"puffin": dict(gap=.0011, lift=.0018, most=.0032), "garage": dict(gap=.0
 REACH = {"snow_kicker": (.9, .035), "race_gate": (.6, .02), "drop_marker": (.5, .018), "polar_camp": (.8, .025)}
 # The nozzle lip hugs a sloped liner: growing it would only chase the liner.
 SINK = {"booster"}
+# Set by the script that built the model: its own weather, and no hunt for hidden or touching faces
+# (rooms one can walk into have no outside).
+EXTRA = {}
 FONT = next((f for f in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "C:/Windows/Fonts/arialbd.ttf") if Path(f).exists()), None)
 
 
@@ -517,6 +520,9 @@ def details(part):
         out = (N[:, 0]*P[:, 0]+N[:, 1]*P[:, 1])/np.maximum(r, 1e-6)
         enamel = np.isin(ctx["ids"], [i for i, n in enumerate(names) if n in ("Painted aluminium", "Service enamel", "Lagoon enamel", "Ceramic", "Deep lagoon")])
         skin = enamel & (out > .86) & (r > .30)
+        if part in EXTRA:
+            EXTRA[part](ctx, P, N)
+            return
         if part in PANELS and skin.any():
             count, step = PANELS[part]
             pitch = math.tau/count
@@ -721,7 +727,7 @@ def use_swatches(bits, swatches):
                 lay[l].uv = c+u*(at[0]+(t[0]-lo[0])*k)+v*(at[1]+(t[1]-lo[1])*k)
 
 
-def bake(name, size):
+def bake(name, size, folder=MODELS, samples=32):
     start = time.time()
     SOURCE.mkdir(parents=True, exist_ok=True)
     TEXTURES.mkdir(parents=True, exist_ok=True)
@@ -740,7 +746,7 @@ def bake(name, size):
         bmesh.ops.triangulate(b, faces=b.faces)
         b.to_mesh(o.data)
         b.free()
-    total, gone = strip_hidden(objects)
+    total, gone = strip_hidden(objects) if name not in EXTRA else (sum(len(o.data.polygons) for o in objects), 0)
     # Bolts, wires and thread (materials ending in ~) share one swatch per material:
     # they are too small for islands of their own and may not be moved apart.
     bits = split_bits(objects)
@@ -752,12 +758,12 @@ def bake(name, size):
             separate([o], sink=True)
             for v in o.data.vertices:
                 v.co.z += TELESCOPE[name].get(o.name, 0)
-    else:
+    elif name not in EXTRA:
         separate(objects, sink=name in SINK, **FINE.get(name, {}))
     objects += swatches
     kept = {o: kept_loops(o) for o in objects}
     labels = {o: read_uv(o)[kept[o]] for o in objects if o.data.uv_layers}
-    unwrap(objects, .003 if size > 1024 else .005)
+    unwrap(objects, .0012 if size > 2048 else .003 if size > 1024 else .005)
     for o in objects:
         write_uv(o, kept[o], 20.0)      # out of the way of the atlas
     recipes = dict(RECIPES)
@@ -768,7 +774,7 @@ def bake(name, size):
             elif m.name not in recipes and not KEEP.search(m.name):
                 recipes[m.name] = dict(color=mean_colour(m), rough=.45, chips=.55, grime=.6, metal=.05)
                 print("  no recipe:", m.name)
-    f = kit.facts(objects, size, *REACH.get(name, (.45, .014)), 32)
+    f = kit.facts(objects, size, *REACH.get(name, (.45, .014)), samples)
     maps = kit.paint(f, recipes, 34+len(name), details(name))
     for o in labels:
         write_uv(o, kept[o], labels[o])
@@ -798,8 +804,8 @@ def bake(name, size):
             if i not in used:
                 me.materials.pop(index=i)
     bpy.ops.object.select_all(action="SELECT")
-    bpy.ops.export_scene.gltf(filepath=str(MODELS/(name+".glb")), use_selection=True, export_tangents=False)
-    link_material(MODELS/(name+".glb"), name, TEXTURES)
+    bpy.ops.export_scene.gltf(filepath=str(folder/(name+".glb")), use_selection=True, export_tangents=False)
+    link_material(folder/(name+".glb"), name, TEXTURES)
     print("BAKED %s %d faces -%d hidden, %d s" % (name, total, gone, time.time()-start), flush=True)
 
 

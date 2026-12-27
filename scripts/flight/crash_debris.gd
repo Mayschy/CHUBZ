@@ -21,7 +21,7 @@ func shatter(body: RocketBody) -> void:
 	body.hide()
 	var stack := body.stack
 	var up := flight.world.up(body.impact_point)
-	var wet := flight.world.altitude(body.impact_point)<Terrain.SEA+1.5 and flight.ground.elevation_at(body.impact_point)<Terrain.SEA
+	var wet := flight.world.altitude(body.impact_point)<Terrain.tide()+1.5 and flight.ground.elevation_at(body.impact_point)<Terrain.tide()
 	var spilled := 0.0
 	var capacity := 0.0
 	var pieces: Array[RigidBody3D] = []
@@ -102,7 +102,7 @@ func _spill_cargo(body: RocketBody, index: int, kick: float) -> void:
 ## Loose debris sinks slowly through lakes and throws a small splash on entry.
 func _sink(piece: RigidBody3D) -> void:
 	var height := flight.world.altitude(piece.position)
-	var flooded := height<Terrain.SEA and flight.ground.elevation_at(piece.position)<Terrain.SEA
+	var flooded := height<Terrain.tide() and flight.ground.elevation_at(piece.position)<Terrain.tide()
 	var was: bool = piece.get_meta("wet",false)
 	if flooded:
 		var up := flight.world.up(piece.position)
