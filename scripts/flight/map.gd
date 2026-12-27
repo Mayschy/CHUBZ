@@ -68,11 +68,18 @@ func _ready() -> void:
 
 
 func _opened() -> void:
+	# The map covers everything: the planet behind it was drawn for nobody and cost a slow
+	# graphics card most of its frames.
+	if is_inside_tree(): get_viewport().disable_3d = is_visible_in_tree()
 	if visible:
 		_find_sun()
 		fit_scale = 0
 		chart_auto = true
 		refresh()
+
+
+func _exit_tree() -> void:
+	if get_viewport(): get_viewport().disable_3d = false
 
 
 func _process(dt: float) -> void:

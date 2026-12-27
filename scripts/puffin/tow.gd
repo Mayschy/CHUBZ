@@ -356,7 +356,7 @@ func _line(v: Puffin, dt: float) -> void:
 	line.rope.visible = body!=null and body.is_visible_in_tree()
 	line.bar.visible = line.rope.visible
 	if not line.rope.visible: return
-	var hull := v.get_global_transform_interpolated() if v.mine else v.global_transform
+	var hull := v.get_global_transform_interpolated()
 	if v.tow!=puffins.me: _place(body,v.tow,hull,dt)
 	var pose := body.get_global_transform_interpolated() if v.tow==puffins.me else body.global_transform
 	var at := pose.origin

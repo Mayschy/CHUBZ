@@ -397,6 +397,107 @@ func to_hook(hand: Vector3) -> float:
 	return best
 
 
+## EVA: `belt` (scene) moved out of the station. The boxes and drums of its collision are read
+## here by hand: at 23 m a tick no query of the physics engine finds them where they are drawn.
+func outside(belt: Vector3, grow: float) -> Vector3:
+	var at := here()
+	if belt.distance_to(at.origin)>300.0: return belt
+	if walls.is_empty():
+		for c in model.solid.get_children():
+			if c is CollisionShape3D and c.shape and not c.has_meta("rim"): walls.append([c.transform,c.transform.affine_inverse(),c.shape,_span(c.shape)])
+	var p := at.affine_inverse()*belt
+	for turn in 3:
+		var moved := false
+		var wheel := _off_wheel(p,grow)
+		if wheel!=p:
+			p = wheel
+			moved = true
+		for w in walls:
+			var q: Vector3 = w[1]*p
+			if q.length()>w[3]+grow: continue
+			var way := _way_out(q,w[2],grow)
+			if way==Vector3.ZERO: continue
+			p = w[0]*(q+way)
+			moved = true
+		if not moved: break
+	return at*p
+
+
+## The turning wheel: the rim is a ring with a square section, the rest boxes that go round with it.
+func _off_wheel(p: Vector3, grow: float) -> Vector3:
+	var y := p.y-HUB
+	if absf(y)>4.0+grow: return p
+	var flat := Vector2(p.x,p.z)
+	var far := flat.length()
+	if far>66.0: return p
+	var way := _way_out(Vector3(far-37.8,y,0),RIM,grow)
+	if way!=Vector3.ZERO:
+		var n := flat/far
+		return p+Vector3(n.x*way.x,way.y,n.y*way.x)
+	var pose := Transform3D(model.ring.basis.orthonormalized(),Vector3(0,HUB,0))
+	var q := pose.affine_inverse()*p
+	for i in 4:
+		var turn := Basis(Vector3.UP,i*PI*.5)
+		for row in SPARS:
+			if row[3]>=0 and row[3]!=i%2: continue
+			var arm := Transform3D(turn*Basis(Vector3.UP,deg_to_rad(row[2])),Vector3.ZERO)
+			var box := BoxShape3D.new() if not _boxes.has(row) else _boxes[row] as BoxShape3D
+			box.size = row[1]
+			_boxes[row] = box
+			var off := _way_out(arm.affine_inverse()*q-row[0],box,grow)
+			if off!=Vector3.ZERO: return p+pose.basis*(arm.basis*off)
+	return p
+
+
+const HUB := 9.5                 # height of the wheel, build_orbital.py
+## Middle and size before the turn by so many degrees; on every spoke (-1), the tall or the slim ones.
+const SPARS := [[Vector3(0,0,22.3),Vector3(5.9,4.4,26.5),0.0,-1],[Vector3(0,0,43.2),Vector3(6.0,4.8,4.8),0.0,0],[Vector3(0,0,49.5),Vector3(5.6,5.6,8.4),0.0,0],
+	[Vector3(0,0,47.0),Vector3(3.7,3.7,12.0),0.0,1],[Vector3(0,0,57.0),Vector3(4.3,4.3,8.0),0.0,1],
+	[Vector3(0,0,34.0),Vector3(8.6,4.7,3.2),33.0,-1],[Vector3(0,0,34.0),Vector3(8.6,4.7,3.2),57.0,-1]]
+static var RIM: BoxShape3D = _rim()
+var _boxes := {}
+
+
+static func _rim() -> BoxShape3D:
+	var s := BoxShape3D.new()
+	s.size = Vector3(5.2,6.3,1000)
+	return s
+
+
+var walls: Array = []            # [pose, its inverse, shape, reach] of the model's colliders
+
+
+static func _span(s: Shape3D) -> float:
+	return s.size.length()*.5 if s is BoxShape3D else Vector2(s.radius,s.height*.5).length()
+
+
+## The shortest shift that takes a ball of radius `grow` out of a box or an upright drum.
+static func _way_out(q: Vector3, s: Shape3D, grow: float) -> Vector3:
+	var near: Vector3
+	if s is BoxShape3D:
+		var h: Vector3 = s.size*.5
+		near = q.clamp(-h,h)
+		if near==q:
+			var gap := h-q.abs()
+			var axis := gap.min_axis_index()
+			var out := Vector3.ZERO
+			out[axis] = (gap[axis]+grow)*(1.0 if q[axis]>=0.0 else -1.0)
+			return out
+	else:
+		var flat := Vector2(q.x,q.z)
+		var rim := flat.limit_length(s.radius)
+		near = Vector3(rim.x,clampf(q.y,-s.height*.5,s.height*.5),rim.y)
+		if near==q:
+			var beside: float = s.radius-flat.length()
+			var above: float = s.height*.5-absf(q.y)
+			if above<beside: return Vector3(0,(above+grow)*(1.0 if q.y>=0.0 else -1.0),0)
+			var n := flat.normalized() if flat.length()>.001 else Vector2.RIGHT
+			return Vector3(n.x,0,n.y)*(beside+grow)
+	var off := q-near
+	var far := off.length()
+	return Vector3.ZERO if far>=grow or far<.00001 else off/far*(grow-far)
+
+
 ## For the EVA: hook in reach of `hand` (scene), -1 without one.
 func hook_near(hand: Vector3) -> int:
 	if state!=PULLED or line: return -1

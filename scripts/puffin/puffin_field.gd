@@ -15,11 +15,11 @@ const KICKERS := [[190,-210,150,1.0],[-60,-420,175,1.3],[330,-260,95,.7],[-420,-
 	[640,-760,140,1.15],[770,95,41,.85],[640,770,302,1.0],[-140,835,291,.85],[-770,390,195,1.0],[-150,-105,80,.55],
 	[-120,-101,80,.55],[-90,-97,80,.55],[1450,900,60,1.2],[-1300,1250,310,1.2],[180,1500,10,1.3]]
 const GATES := [[230,-120],[600,-70],[900,240],[830,640],[470,870],[60,750],[-330,900],[-700,620],[-830,170],[-470,-130],[-90,-140]]
-const LAP := 170.0
+const LAP := 220.0
 const WIDE := 9.0                     # half width of a gate, with some mercy
 const DROPS := [[1500,-700],[-600,1750],[-1650,-350]]
 const CAMP := [-1750,2050]
-const AIR := 2.0                      # s in the air with two aboard
+const AIR := 1.5                      # s in the air with two aboard
 
 var flight: FlightSession
 var puffins: Node
@@ -388,5 +388,5 @@ func task() -> String:
 			return "Take the Puffin through the first gate" if run.gate==0 else "Gate %d of %d" % [run.gate+1,GATES.size()]
 		&"polar_drops": return "Bring the three crates to the station"
 		&"polar_breakfast": return "Bring the eggs to the camp, in one piece" if run.picked else "Put the eggs into the cradle of the Puffin"
-		&"polar_air": return "Two aboard, one jump of %d seconds" % int(AIR)
+		&"polar_air": return "Two aboard, one jump of %.1f seconds" % AIR
 	return ""

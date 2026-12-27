@@ -30,6 +30,7 @@ var camera := Camera3D.new()
 var eyes := false                     # C: through his own eyes
 var orbit := Vector2.ZERO
 var idle_look := 9.0
+var neck := 0.0                       # rad the head is turned in the seat
 var heading := Vector3.FORWARD
 var hud := CanvasLayer.new()
 var prompt := Label.new()
@@ -571,6 +572,8 @@ func _off(p: CharacterBody3D, v: Puffin) -> void:
 	p.suit.seated = false
 	p.cargo_hands = []
 	p.grips = []
+	p.head.rotation.y = 0.0
+	neck = 0.0
 	p.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_INHERIT
 	var at := p.global_position
 	var push := Vector3.ZERO
@@ -617,7 +620,8 @@ func _look() -> void:
 func _input(event: InputEvent) -> void:
 	if not keys or flight.mission.open or flight.chart.visible: return
 	if (riding>=0 or tow.towing>=0) and event is InputEventMouseMotion and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
-		if not eyes:
+		if eyes: neck = clampf(neck-event.relative.x*.003,-2.4,2.4)      # the seat turns the body, the head is free
+		else:
 			orbit.x = clampf(orbit.x-event.relative.x*.003,-2.6,2.6)
 			orbit.y = clampf(orbit.y-event.relative.y*.003,-.5,.9)
 			idle_look = 0.0
@@ -806,6 +810,7 @@ func _process(dt: float) -> void:
 	gauge.visible = v!=null and p!=null
 	if v and p:
 		_seat(p,v,seat)
+		p.head.rotation.y = neck if eyes else 0.0
 		flight.boarding.label.text = ""
 		if not eyes: _chase(v,dt)
 	var text: String = focus.get("text","")
@@ -834,7 +839,7 @@ func _may() -> bool:
 ## A Chubz on his seat, on every screen alike.
 func _seat(body: Node3D, v: Puffin, i: int) -> void:
 	if not body: return
-	var hull := v.get_global_transform_interpolated() if v.mine else v.global_transform
+	var hull := v.get_global_transform_interpolated()
 	var spot := hull*v.model.transform*v.spot("Seat%d" % i)
 	var s := .5
 	body.global_transform = Transform3D(spot.basis.orthonormalized().scaled_local(Vector3.ONE*s),spot.origin-spot.basis.y.normalized()*SIT)
@@ -845,8 +850,32 @@ func _seat(body: Node3D, v: Puffin, i: int) -> void:
 		var bars := hull*v.model.transform*v.spot("Bars")
 		hold(body,bars*Vector3(.2,.17,.05),bars*Vector3(-.2,.17,.05),body.global_transform)
 	elif i>0:
+		# A passenger holds on only while he has nothing better to do with his hands.
+		if flight.social.chosen(v.crew[i])!=0 or body.action!=0:
+			body.cargo_hands = []
+			body.grips = []
+			return
 		var grip := spot*Vector3(0,.12,-.3)
 		hold(body,grip+spot.basis.x*.17,grip-spot.basis.x*.17,body.global_transform)
+
+
+## m/s of whoever sits on a Puffin: what he throws takes it along.
+func pace_of(peer: int) -> Vector3:
+	for v: Puffin in list.values():
+		if v.seat_of(peer)>=0: return v.linear_velocity if v.mine else v.shown_velocity()
+	return Vector3.ZERO
+
+
+func passenger(peer: int) -> bool:
+	for v: Puffin in list.values():
+		if v.seat_of(peer)>0: return true
+	return false
+
+
+func mates(a: int, b: int) -> bool:
+	for v: Puffin in list.values():
+		if v.seat_of(a)>=0 and v.seat_of(b)>=0: return true
+	return false
 
 
 ## Both hands on something that moves with the body. Kept in the body's own frame: a point of the
@@ -892,7 +921,7 @@ func _crate(v: Puffin) -> void:
 
 ## Behind it, a little late: the nose swings first, the view follows the motion.
 func _chase(v: Puffin, dt: float) -> void:
-	var hull := v.get_global_transform_interpolated() if v.mine else v.global_transform
+	var hull := v.get_global_transform_interpolated()
 	chase(hull.origin,-hull.basis.z,v.linear_velocity if v.mine else v.shown_velocity(),absf(v.speed),v.burning,4.3,dt)
 
 
@@ -903,12 +932,13 @@ func chase(origin: Vector3, ahead: Vector3, way: Vector3, pace: float, burning: 
 	var goal := nose
 	var flat := way.slide(up)
 	if flat.length()>5.0:
-		# In a drift the view stays with the motion while the nose swings round.
+		# The view turns with the nose. Only a real drift holds it back towards the motion, so that
+		# the hull is seen swinging round.
 		var ahead_by := flat.dot(nose)
-		var loose := maxf(clampf((flat-nose*ahead_by).length()/14.0,0.0,1.0),float(ahead_by< -11.0))
-		goal = nose.lerp(flat.normalized(),.35+.5*loose)
+		var loose := maxf(smoothstep(5.0,14.0,(flat-nose*ahead_by).length()),float(ahead_by< -11.0))
+		goal = nose.lerp(flat.normalized(),.6*loose)
 		goal = goal.normalized() if goal.length()>.15 else flat.normalized()
-	heading = heading.slide(up).normalized().slerp(goal,1.0-exp(-5.5*dt)).normalized() if heading.slide(up).length()>.1 and heading.slide(up).normalized().dot(goal)>-.98 else goal
+	heading = heading.slide(up).normalized().slerp(goal,1.0-exp(-9.0*dt)).normalized() if heading.slide(up).length()>.1 and heading.slide(up).normalized().dot(goal)>-.98 else goal
 	idle_look += dt
 	if idle_look>1.6: orbit = orbit.lerp(Vector2.ZERO,1.0-exp(-2.5*dt))
 	var fast := clampf(pace/50.0,0.0,1.0)

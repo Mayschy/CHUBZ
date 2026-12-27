@@ -71,7 +71,7 @@ func _pad():
 	await process_frame
 	check(P.riding==v.id and P.seat==0 and v.mine and f.boarding.player.suit.seated and P.camera.is_current(),"At the bars")
 	var r: Dictionary = await drive(v,1.,0.,3.)
-	check(r.top>5. and r.top<7.5,"Grass: %.1f m/s" % r.top)
+	check(r.top>3.5 and r.top<5.5,"Grass: %.1f m/s" % r.top)
 	P.request("board",[v.id,1])
 	await ticks(3)
 	check(P.seat==1 and v.crew==[0,1,0],"Moved to the back seat")
@@ -173,10 +173,10 @@ func _polar():
 	P.request("board",[v.id])
 	await ticks(3)
 	var r: Dictionary = await drive(v,1.,0.,5.)
-	check(r.top>24. and r.top<29.,"Snow: %.1f m/s, a Chubz runs 14.7" % r.top)
+	check(r.top>18. and r.top<22.,"Snow: %.1f m/s, a Chubz runs 14.7" % r.top)
 	r = await drive(v,1.,1.,2.5,true)
-	check(r.slip>15.,"It slides, %.0f m/s sideways" % r.slip)
-	check(Vector2(v.speed,v.slip).length()>21.,"and keeps its pace, %.0f m/s" % Vector2(v.speed,v.slip).length())
+	check(r.slip>11.,"It slides, %.0f m/s sideways" % r.slip)
+	check(Vector2(v.speed,v.slip).length()>14.,"and keeps its pace, %.0f m/s" % Vector2(v.speed,v.slip).length())
 	check(v.charge>.95,"The slide fills the boosters")
 	r = await drive(v,1.,0.,1.2)
 	check(v.slip<7.,"Straight again after a second, %.1f m/s sideways" % v.slip)
@@ -190,11 +190,16 @@ func _polar():
 	for i in 150:
 		await physics_frame
 		turned = turned or (-v.global_basis.z).dot(way)<-.9
-	check(turned and v.linear_velocity.normalized().dot(way)>.8 and v.linear_velocity.length()>16.,"Space: round by 180 degrees, still %.0f m/s the same way" % v.linear_velocity.length())
+	check(turned and v.linear_velocity.normalized().dot(way)>.8 and v.linear_velocity.length()>10.,"Space: round by 180 degrees, still %.0f m/s the same way" % v.linear_velocity.length())
+	# The rudder let go: the nose comes to rest by itself.
+	v.wide = true
+	v.steer = 0.
+	await ticks(45)
+	check(absf(v._yaw)<.15,"and stops turning without the rudder, %.2f rad/s" % v._yaw)
 	r = await drive(v,1.,0.,4.)
 	v.charge = 1.
 	r = await drive(v,1.,0.,2.5,false,true)
-	check(r.top>33. and r.top<38.,"Boosters: %.0f m/s" % r.top)
+	check(r.top>26. and r.top<31.,"Boosters: %.0f m/s" % r.top)
 	r = await drive(v,-1.,0.,4.)
 	check(v.speed<-5.,"Stops and backs up, %.0f m/s" % v.speed)
 	r = await drive(v,0.,0.,5.)
@@ -239,7 +244,7 @@ func _kryos():
 	v.drive(true)
 	P.riding = -1
 	var r: Dictionary = await drive(v,1.,0.,5.)
-	check(r.top>24.,"Kryos: %.0f m/s as at home" % r.top)
+	check(r.top>18.,"Kryos: %.0f m/s as at home" % r.top)
 	r = await drive(v,1.,1.,2.,true)
 	check(r.slip>12.,"slides there too, %.0f m/s" % r.slip)
 	v.linear_velocity += f.world.up(v.global_position)*6.

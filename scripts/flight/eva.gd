@@ -36,6 +36,7 @@ var best := INF              # shortest cable of this pull, and the time without
 var stall := 0.0
 var rescues := 0
 var direct := false
+var station: Node3D           # Halfway, solid for the suit too
 var test_thrust := Vector3.ZERO    # checks: a push along the hull's axes instead of the keys
 
 
@@ -254,8 +255,20 @@ func move(p, dt: float, thrust: Vector3) -> void:
 			# Slide along the hull: only the speed into it is lost.
 			var n := (free-next).normalized()
 			drift -= n*minf(0.,drift.dot(n))
-		p.position = free-BELT
+		p.position = _off_station(p,free)-BELT
 	cable.step(p.position+BELT,dt,winding,held)
+
+
+## Halfway is as solid for the suit as the ship is. `belt` in the rail's frame.
+func _off_station(p, belt: Vector3) -> Vector3:
+	if not is_instance_valid(station) or not station.visible: return belt
+	var pose: Transform3D = p.get_parent_node_3d().global_transform
+	var there: Vector3 = station.outside(pose*belt,Rope.Hull.GIRTH+.2)
+	var way := (pose.affine_inverse()*there-belt).limit_length(1.)
+	if way.length()<.0001: return belt
+	var n := way.normalized()
+	drift -= n*minf(0.,drift.dot(n))
+	return belt+way
 
 
 ## Reels Chubz in along the cable as it lies around the ship.
@@ -276,7 +289,8 @@ func _wind(p, dt: float) -> void:
 		p.position = p.position.move_toward(REST,pace*dt)
 		if p.position.is_equal_approx(REST): grip(p)
 	else:
-		p.position = cable.hull.body(cable.haul(pace*dt))-BELT
+		var to: Vector3 = cable.hull.body(cable.haul(pace*dt))
+		p.position = (_off_station(p,to) if stall<1. else to)-BELT      # the winch wins in the end
 
 
 func tick(b, dt: float) -> void:
@@ -291,6 +305,7 @@ func tick(b, dt: float) -> void:
 	var p = b.player
 	cable.hull.refresh(b.rocket,rail)
 	var orbital = b.get_parent().orbital
+	station = orbital
 	cable.drum = REACH if orbital.state==orbital.PULLED else maxf(Rope.DRUM,minf(cable.drum,cable.length))
 	var thrust := Vector3.ZERO
 	if not b.mission.open and not b.get_parent().people.talking():

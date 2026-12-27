@@ -14,18 +14,19 @@ const LAYER := 4
 const HOVER := .16                    # m under the skirt
 const HUG := .85                      # m: below this the cushion still holds it down
 const POINTS := [Vector3(-.48,0,-.95),Vector3(.48,0,-.95),Vector3(-.48,0,.95),Vector3(.48,0,.95)]
-const TOP := {&"snow": 27.0, &"water": 19.0, &"sand": 10.5, &"grass": 5.2}
+const TOP := {&"snow": 20.0, &"water": 14.5, &"sand": 8.0, &"grass": 4.2}
 const BACK := 10.0                    # m/s in reverse
 const PUSH := 15.0                    # m/s2
 const BRAKE := 20.0
-const BOOST := 1.3                    # of the top speed
+const BOOST := 1.45                   # of the top speed
 const BOOST_PUSH := 20.0
 const TURN := 2.1                     # rad/s
 const GRIP := 2.2                     # 1/s: how fast the motion follows the nose
 const SLIDE := 1.2                    # the same in a hard turn
-const DRIFT := .16                    # and with Space held: hardly any, it is a cushion of air
-const SPIN := 7.5                     # rad/s2 of the nose in a drift; it keeps turning by itself
-const CALM := 2.0                     # 1/s that stop it with the rudder over, less without
+const DRIFT := .38                    # and with Space held: hardly any, it is a cushion of air
+const SPIN := 7.0                     # rad/s2 of the nose in a drift; with the rudder over
+const CALM := 2.7                     # 1/s that hold it back; without the rudder twice as much
+const COAST := .35                    # 1/s: speed above the top (boosters just out, a slope) fades slowly on snow
 const KEPT := .94                     # of the speed that survives a second of sliding under power
 const SIDEWAYS := .72                 # rad: past this angle the nose waits for the motion
 const SLIP := 5.0                     # m/s sideways that count as a drift
@@ -242,7 +243,7 @@ func _slide(v: Vector3, n: Vector3, dt: float) -> Vector3:
 		if along<top: along = minf(top,along+push*clampf(1.35-along/top,.12,1.0)*dt)
 	elif along>.6: along = maxf(0.0,along-BRAKE*dt)
 	else: along = maxf(-minf(BACK,top),along-PUSH*.7*dt)
-	if absf(along)>top: along = lerpf(along,signf(along)*top,1.0-exp(-(1.2 if surface==&"snow" else 2.6)*dt))
+	if absf(along)>top: along = lerpf(along,signf(along)*top,1.0-exp(-(COAST if surface==&"snow" else 2.6)*dt))
 	# Sideways: grip comes back slowly after a slide, that is the fun of it.
 	var loose := wide or absf(steer)>.8 and along>TOP[&"snow"]*.62
 	_grip = move_toward(_grip,DRIFT if wide else SLIDE if loose else GRIP,(14.0 if wide else 6.0 if loose else 2.6)*dt)
@@ -252,7 +253,7 @@ func _slide(v: Vector3, n: Vector3, dt: float) -> Vector3:
 	if wide:
 		# The fan pushes where the nose points, but a drift gives no speed for nothing.
 		var now := Vector2(along,aside)
-		now = now.limit_length(maxf(whole,top)*pow(KEPT,dt))
+		now = now.limit_length(maxf(whole,top)*pow(KEPT-.10,dt))
 		along = now.x
 		aside = now.y
 	slip = absf(aside)
@@ -266,7 +267,7 @@ func _slide(v: Vector3, n: Vector3, dt: float) -> Vector3:
 		want *= clampf((SIDEWAYS-absf(angle))/.3,0.0,1.0)
 	if wide:
 		_yaw += -steer*SPIN*dt
-		_yaw *= exp(-(CALM if steer!=0.0 else CALM*.55)*dt)
+		_yaw *= exp(-(CALM if steer!=0.0 else CALM*2.0)*dt)
 	else: _yaw = lerpf(_yaw,want,1.0-exp(-4.8*dt))
 	# Downhill it creeps only when somebody lets it; a parked one stays.
 	var slope := (-n).slide(flight.world.up(global_position))

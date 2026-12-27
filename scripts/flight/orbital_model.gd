@@ -42,6 +42,14 @@ func assemble() -> OrbitalModel:
 	ring = find_child("Ring",true,false)
 	var turning := find_child("RingBlink",true,false)
 	if turning: turning.reparent(ring)
+	# The rim for ships. It turns, but a ring of boxes is the same wherever it stands.
+	for i in 40:
+		var part := CollisionShape3D.new()
+		part.shape = BoxShape3D.new()
+		part.shape.size = Vector3(6.3,6.0,4.4)
+		part.transform = Transform3D(Basis(Vector3.UP,TAU*i/40.0),Vector3.ZERO)*Transform3D(Basis(),Vector3(0,9.5,37.8))
+		part.set_meta("rim",true)
+		solid.add_child(part)
 	far = _distant(skin)
 	add_child(far)
 	light(1.)

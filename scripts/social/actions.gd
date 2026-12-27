@@ -144,6 +144,10 @@ func held(peer) -> int:
 	var id:int=row.bag[row.slot]
 	return 0 if id==3 and not row.packed else id
 
+## The item of the slot, a snowball not yet made included.
+func chosen(peer) -> int:
+	return state.crew[peer].bag[state.crew[peer].slot] if state.crew.has(peer) else 0
+
 ## On the EVA cable: gestures, the wrench, the horn and the extinguisher.
 func floating(peer) -> bool:
 	if hall: return false
@@ -307,11 +311,13 @@ func decide(peer:int,kind:String,n:int):
 		if item==3 and row.packed:
 			var dir:Vector3=-p.global_basis.z.normalized()
 			dir=dir*cos(p.look_x)+up*sin(p.look_x)
+			if n and scene.puffins.passenger(peer): dir=aimed(n)
 			publish(["move",peer,13])
-			publish(["ball",peer,world.planet(at+up*.7+dir*.36),dir*12.+up*1.1])
+			publish(["ball",peer,world.planet(at+up*.7+dir*.36),dir*12.+up*1.1+scene.puffins.pace_of(peer)])
 			row.packed=false
 		else:
-			if p.swimming or absf(scene.ground.agl(at))>1. or (peer==me and not p.is_on_floor()):
+			var aboard:bool=scene.puffins.passenger(peer)      # snow is scooped up on the way
+			if p.swimming or absf(scene.ground.agl(at))>(1.6 if aboard else 1.) or (peer==me and not aboard and not p.is_on_floor()) or aboard and item==2:
 				publish(["note",peer,"Stand on solid ground"],peer)
 				return
 			if item==3:
@@ -422,7 +428,20 @@ func use():
 	if held(me)==4:
 		if sees(): zoom=not zoom
 		else: note("I   Switch to cabin view")
-	else: request("use",0)
+	else: request("use",aim() if not hall and scene.puffins.passenger(me) else 0)
+
+## Where the middle of the screen points, for a throw from a moving seat: he sits as the seat turns
+## him, so the pose the others know is no help. Ten bits an axis, never 0.
+func aim() -> int:
+	var cam=get_viewport().get_camera_3d()
+	var p=body(me)
+	if not cam or not is_instance_valid(p): return 0
+	var far:Vector3=cam.global_position-cam.global_basis.z*28.
+	var d:Vector3=(far-p.global_position-scene.world.up(p.global_position)*.5).normalized()
+	return 1<<30|roundi((d.x+1.)*511.)<<20|roundi((d.y+1.)*511.)<<10|roundi((d.z+1.)*511.)
+
+static func aimed(n: int) -> Vector3:
+	return (Vector3(n>>20&1023,n>>10&1023,n&1023)/511.-Vector3.ONE).normalized()
 
 ## Through its own eyes, so a spyglass helps.
 func sees() -> bool:
@@ -497,8 +516,9 @@ func _process(dt):
 	play_tune()
 	dial.growth=move_toward(dial.growth,1.,dt*7.)
 	show_plate()
-	if wheel or zoom or flash>0 or busy: overlay.queue_redraw()
-	busy=wheel or zoom or flash>0
+	var now:=wheel or zoom or flash>0 or sighting()
+	if now or busy: overlay.queue_redraw()
+	busy=now
 
 ## Loudness of the dance tune here and the time inside it.
 func play_tune():
@@ -523,12 +543,17 @@ func play_tune():
 	tune.volume_linear=gain*.55*Navigation.sound.effects*.01
 	if not tune.playing and not Navigation.sound.muted_driver: tune.play(fmod(at,tune.stream.get_length()))
 
+## A dot to aim the throw from the seat of a Puffin.
+func sighting() -> bool:
+	return not hall and held(me)==3 and scene.puffins.passenger(me)
+
 func draw_ui():
 	if not state.crew.has(me): return
 	var mid:=overlay.size*.5
 	if flash>0:
 		for i in 12:
 			overlay.draw_circle(mid+Vector2.from_angle(i*2.4)*i*16.,65.-3*i,Color(1,1,1,flash))
+	if sighting(): overlay.draw_circle(mid,3.,Color(1,1,1,.8))
 	if zoom:
 		overlay.draw_arc(mid,mid.y*.76,0,TAU,120,Color("051420"),13,true)
 		for i in 4:

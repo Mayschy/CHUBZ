@@ -50,7 +50,7 @@ func _fly(b: Dictionary, dt: float, targets: Dictionary) -> bool:
 	b.speed += world.gravity(from)*dt
 	var to: Vector3 = from+b.speed*dt
 	for peer in targets:
-		if peer==b.by: continue
+		if peer==b.by or b.age<.4 and scene.get("puffins") and scene.puffins.mates(peer,b.by): continue
 		var core := _core(targets[peer],from,to)
 		if core==Vector3.INF: continue
 		var push: Vector3 = b.speed.normalized()

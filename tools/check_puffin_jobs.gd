@@ -180,4 +180,4 @@ func _air():
 			if longest>.8 and v.air==0.: break
 		print("  jump %d: %.1f s, %.0f m high, landed at %.0f m/s, %s" % [n,longest,top,v.speed,v.global_basis.y.dot(f.world.up(v.global_position))])
 		tried += int(longest>=field.AIR)
-	check(tried>0,"Two seconds in the air are possible")
+	check(tried>0,"A second and a half in the air is possible")
