@@ -38,12 +38,23 @@ const LIST := [
 		"goal": "Deliver 1 L + 1 S to the flag on Kryos",
 		"brief": "There is a flag on Kryos. Nobody remembers planting it. The office wants a proper camp next to it one day, so somebody has to bring the first two crates. Kryos Express knows the way and lands beside the flag by itself.",
 		"client": "Kryos Flag"},
+	{"id": &"kryos_probes", "title": "Eyes on Kryos", "station": &"kryos", "map": true,
+		"need": {"probes": 1},
+		"goal": "Map Kryos with probes from orbit",
+		"brief": "One rack, six probes. Wait in orbit of Kryos, go outside, open the bay, take one and push it where you want to see something. It flies there by itself. Push the next one another way. The computer does not need all of it to guess the rest.",
+		"client": "Halfway Station"},
 ]
 ## Crates count when they rest within this many metres of the station centre.
 const ZONE := 800.0             # the hop autopilot may come down half a kilometre away
 const IDLE := ""
 const ACTIVE := "active"
 const COMPLETE := "complete"
+
+## The map of Kryos (scripts/flight/probes.gd): what one probe sees, how much is enough.
+const POINTS := 720
+const CAP := .309                 # cosine of 72 degrees
+const ENOUGH := .8
+static var _cover := {}           # {rev, share, done}
 
 ## What the last completed career contract brought: Career.reward() plus {id, title}.
 static var last_reward: Dictionary = {}
@@ -160,6 +171,64 @@ static func _vista() -> bool:
 	return rocket == null or rocket.stack.entries.any(func(row): return row.id == "lounge")
 
 
+# ---------------------------------------------------------------- the map of Kryos
+
+
+## Directions in which a probe has looked, for the whole crew.
+static func scan() -> Array:
+	var list: Variant = state().get("scan", [])
+	return list if list is Array else []
+
+
+static func point(i: int) -> Vector3:
+	var z := 1.0 - 2.0 * (i + .5) / POINTS
+	var a := i * 2.399963229728653
+	var r := sqrt(1.0 - z * z)
+	return Vector3(cos(a) * r, sin(a) * r, z)
+
+
+static func _covering() -> Dictionary:
+	if _cover.get("rev", -1) != revision:
+		var done := PackedByteArray()
+		done.resize(POINTS)
+		var n := 0
+		for i in POINTS:
+			var p := point(i)
+			for d in scan():
+				if p.dot(Vector3(d[0], d[1], d[2])) > CAP:
+					done[i] = 1
+					n += 1
+					break
+		_cover = {"rev": revision, "share": float(n) / POINTS, "done": done}
+	return _cover
+
+
+## Share of Kryos that is mapped, with one more look at `more` if given.
+static func coverage(more := Vector3.ZERO) -> float:
+	var c := _covering()
+	if more == Vector3.ZERO: return c.share
+	var n := 0
+	for i in POINTS: n += int(c.done[i] == 0 and point(i).dot(more) > CAP)
+	return c.share + float(n) / POINTS
+
+
+static func covered(i: int) -> bool:
+	return _covering().done[i] == 1
+
+
+static func mapped() -> bool:
+	return coverage() >= ENOUGH
+
+
+static func add_scan(d: Vector3) -> void:
+	if _client(): return
+	var list: Array = _own().get("scan", [])
+	list.append([snappedf(d.x, .0001), snappedf(d.y, .0001), snappedf(d.z, .0001)])
+	if list.size() > 40: list = list.slice(-40)
+	_own().scan = list
+	_changed()
+
+
 ## Somebody of the crew has been at this client's station.
 static func met(client: StringName) -> bool:
 	return client == &"office" or String(client) in state().get("met", [])
@@ -174,7 +243,7 @@ static func visit(client: StringName) -> void:
 
 static func blank() -> Dictionary:
 	return {"id": "", "status": IDLE, "done": {}, "log": [], "repairs": 0,
-		"money": Career.START, "rep": {}, "bill": {}, "earned": 0, "receipt": {}, "met": [], "rocket": "", "puffin": 0}
+		"money": Career.START, "rep": {}, "bill": {}, "earned": 0, "receipt": {}, "met": [], "rocket": "", "puffin": 0, "scan": []}
 
 
 ## The save of the mode this machine plays (a guest writes into the host's mode).
@@ -260,6 +329,8 @@ static func _own() -> Dictionary:
 			if data.get("met") is Array:
 				_state.met = data.met
 			_state.puffin = Career.puffin_count(data.get("puffin"))
+			if data.get("scan") is Array:
+				_state.scan = data.scan.filter(func(d): return d is Array and d.size() == 3 and d.all(func(v): return v is float or v is int))
 			if data.get("rocket") is String:
 				_state.rocket = data.rocket
 			# Careers before v0.0.39 flew Creative's contracts.
@@ -331,6 +402,8 @@ static func accept(id: StringName) -> String:
 		if why != "":
 			return why
 		takes += 1
+		# Creative starts the map over, a career has one.
+		if by_id(id).get("map", false) and not Career.on(): _own().scan = []
 	var s := _own()
 	s.id = String(id)
 	s.status = ACTIVE
@@ -392,14 +465,14 @@ static func mirrored(data: Dictionary) -> void:
 		"done": data.get("done", {}) if data.get("done") is Dictionary else {}, "log": [],
 		"met": data.get("met", []) if data.get("met") is Array else [],
 		"money": int(data.get("money", Career.START)), "rep": data.get("rep", {}) if data.get("rep") is Dictionary else {},
-		"puffin": Career.puffin_count(data.get("puffin"))}
+		"puffin": Career.puffin_count(data.get("puffin")), "scan": data.get("scan", []) if data.get("scan") is Array else []}
 	revision += 1
 
 
 ## What goes over the network (no history).
 static func packed() -> Dictionary:
 	var s := _own()
-	return {"id": s.id, "status": s.status, "done": s.done, "money": s.money, "rep": s.rep, "met": s.met, "puffin": s.get("puffin", 0)}
+	return {"id": s.id, "status": s.status, "done": s.done, "money": s.money, "rep": s.rep, "met": s.met, "puffin": s.get("puffin", 0), "scan": s.get("scan", [])}
 
 
 static func save() -> void:

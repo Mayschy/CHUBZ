@@ -134,6 +134,12 @@ func step(f: FlightSession) -> void:
 					hold_until = f.duration+90
 		"Kryos orbit":
 			_burn(f,Vector3.ZERO)
+			if Contracts.active() and Contracts.current().get("map",false) and not Contracts.mapped():
+				# The probes go out from here: the engine off, the way out free, until somebody presses G.
+				b.angular_velocity = Vector3.ZERO
+				mode = ""
+				status = "In orbit   Time for the probes   G lands"
+				return
 			if stranded(f):
 				hold_until = maxf(hold_until,f.duration+10)
 				return

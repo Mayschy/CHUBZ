@@ -60,6 +60,11 @@ func _ready() -> void:
 	ground.set_shader_parameter("valley",Vector4(KryosLands.VALLEY.x,KryosLands.VALLEY.y,KryosLands.VALLEY_AXIS.x,KryosLands.VALLEY_AXIS.y))
 	ground.set_shader_parameter("valley_size",KryosLands.VALLEY_SIZE)
 	ground.set_shader_parameter("crystals",Vector3(KryosLands.CRYSTALS.x,KryosLands.CRYSTALS.y,KryosLands.CRYSTALS_R))
+	var basin := KryosRegions.frame(KryosRegions.site(&"steam").dir)
+	ground.set_shader_parameter("basin_up",basin.y)
+	ground.set_shader_parameter("basin_x",basin.x)
+	ground.set_shader_parameter("basin_y",basin.z)
+	ground.set_shader_parameter("basin_vents",PackedVector2Array(KryosRegions.VENTS.map(func(v): return v[0])))
 	for k in LEVELS:
 		var mesh := MeshInstance3D.new()
 		mesh.material_override = ground

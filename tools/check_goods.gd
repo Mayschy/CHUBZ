@@ -55,7 +55,8 @@ func models():
 		root.add_child(node)
 		var box := AABB()
 		for mesh: MeshInstance3D in node.find_children("*","MeshInstance3D",true,false):
-			box = box.merge(mesh.global_transform*mesh.get_aabb())
+			for i in mesh.mesh.get_surface_count():       # turned parts: their points, not the box round them
+				for v in mesh.mesh.surface_get_arrays(i)[Mesh.ARRAY_VERTEX]: box = box.expand(mesh.global_transform*v)
 		var most: float = Cargo.SIZE[kind]*.5+.035
 		check(box.position[box.position.min_axis_index()]>-most and box.end[box.end.max_axis_index()]<most and box.size.y>Cargo.SIZE[kind]*.6,"%s fits %.2f m (%s)" % [kind,Cargo.SIZE[kind],box.size.snappedf(.01)])
 		check(Cargo.KINDS.has(kind) and Cargo.TITLE.has(kind) and Cargo.SLOW.has(kind) and Cargo.MASS.has(kind),"%s is in the tables" % kind)

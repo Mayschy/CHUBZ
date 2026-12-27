@@ -300,6 +300,9 @@ func _judge() -> void:
 	_count(c)
 	if Career.on(): _greet()
 	if not Contracts.active() or c.is_empty(): return
+	if c.get("map",false):
+		if Contracts.mapped(): _complete()
+		return
 	if not c.has("client_id"):
 		if _enough(flight.station.zone_counts): _complete()
 		return
@@ -621,6 +624,7 @@ func receive_event(what: String, args: Array) -> void:
 		"spool": flight.ignite_wait.show(args[0])
 		"gate": flight.puffins.gate(args[0])
 		"lap": flight.social.note("Too slow   •   back to the first gate")
+		"probe": flight.probes.receive(args)
 		"key": _pressed(args[0],args[1],args[2])
 		"orbital": flight.orbital.receive_event(args[0],args.slice(1))
 		"crew_lost": flight.watch.show(args[0],args[1])

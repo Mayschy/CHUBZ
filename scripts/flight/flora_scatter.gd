@@ -58,6 +58,7 @@ func scatter(a: PackedFloat64Array, f: Basis, center: Vector2i) -> Dictionary:
 		for ci in range(center.x-SPAN,center.x+SPAN+1):
 			rng.seed = hash(Vector3i(ci,cj,int(a[0])^int(a[2])))
 			look.seed = rng.seed+7919
+			if ground.radius<100000 and _frozen_cell(a,f,ci,cj,rng,look,buffers): continue
 			if ground.radius<100000:
 				for i in 12:
 					var s := ground.point(a,f,(ci+rng.randf())*CELL,(cj+rng.randf())*CELL,0.0)
@@ -78,6 +79,53 @@ func scatter(a: PackedFloat64Array, f: Basis, center: Vector2i) -> Dictionary:
 			else:
 				_wild_cell(a,f,ci,cj,rng,look,buffers)
 	return {"buffers":buffers,"cell":center,"legacy":legacy}
+
+
+## Kryos beyond the plain of the flag: every country has its own small things. False: not such a country.
+func _frozen_cell(a: PackedFloat64Array, f: Basis, ci: int, cj: int, rng: RandomNumberGenerator, look: RandomNumberGenerator, buffers: Dictionary) -> bool:
+	var u0 := (ci+.5)*CELL
+	var v0 := (cj+.5)*CELL
+	var mid := Vector3(a[0]+f.x.x*u0+f.z.x*v0,a[1]+f.x.y*u0+f.z.y*v0,a[2]+f.x.z*u0+f.z.z*v0).normalized()
+	var land := KryosRegions.at(mid)
+	if land<0: return false
+	var near: Dictionary = KryosRegions.LIST[KryosRegions.nearest(mid)]
+	var clear: float = near.flat if mid.distance_to(near.dir)*75000.0<near.flat+CELL else 0.0
+	var clump := clampf(grove_noise.get_noise_3d(mid.x*75000.0,mid.y*75000.0,mid.z*75000.0)*1.4+.5,0.0,1.0)
+	var count: int = [22,13,6,24,19,24][land]
+	for i in int(count*(.35+1.3*clump)):
+		var s := ground.point(a,f,(ci+rng.randf())*CELL,(cj+rng.randf())*CELL,0.0)
+		var place := Vector3(s[0]-a[0],s[1]-a[1],s[2]-a[2])
+		var pick := rng.randf()
+		var size := .22+pow(rng.randf(),2.6)*2.9
+		var turn := f*Basis(Vector3.UP,rng.randf()*TAU)
+		if clear>0.0 and Vector3(s[0],s[1],s[2]).normalized().distance_to(near.dir)*75000.0<clear: continue
+		match land:
+			0:      # splintered dark rock, snow in its lee
+				if pick<.72: _push(buffers.rock_snow,turn.scaled_local(Vector3(.8,look.randf_range(.7,1.9),.9)*size*1.5),place,Color("#7c8494"))
+				else: _push(buffers.drift,turn.scaled_local(Vector3(1.4,.6,1.0)*size),place,Color("#e4edf6"))
+			1:      # plates that froze on edge, blown snow
+				if pick<.6:
+					var tilt := Basis(Vector3.RIGHT,look.randf_range(-.5,.5))
+					_push(buffers.ice,(turn*tilt).scaled_local(Vector3(2.4,look.randf_range(.5,1.3),.5)*size),place,Color("#8fc4dc"))
+				else: _push(buffers.drift,turn.scaled_local(Vector3(2.6,.32,.9)*size),place,Color("#e8f2fa"))
+			2:      # low drifts, now and then a stone that fell from somewhere
+				if pick<.8: _push(buffers.drift,turn.scaled_local(Vector3(2.2,.45,1.1)*size),place,Color("#f4f4f0"))
+				else: _push(buffers.rock,turn.scaled_local(Vector3.ONE*size*.7),place,Color("#5e5a5c"))
+			3:      # rubble and towers of old ice
+				if pick<.55: _push(buffers.rock_snow,turn.scaled_local(Vector3(1.0,.8,1.2)*size*1.6),place,Color("#8b929e"))
+				elif pick<.85: _push(buffers.ice,turn.scaled_local(Vector3(1.0,look.randf_range(1.0,2.6),1.0)*size*1.3),place,Color("#7fbdd8"))
+				else: _push(buffers.drift,turn.scaled_local(Vector3(1.3,.7,1.0)*size),place,Color("#dce9f3"))
+			4:      # crusts and warm stones
+				if pick<.7: _push(buffers.rock,turn.scaled_local(Vector3(1.4,.5,1.2)*size),place,Color("#c98a58") if look.randf()<.6 else Color("#b8a45e"))
+				else: _push(buffers.rock_snow,turn.scaled_local(Vector3(1.0,.7,1.0)*size),place,Color("#c7a88a"))
+			5:      # shards
+				if pick<.8:
+					for k in 3:
+						var lean_ := Basis(Vector3(look.randf()-.5,0,look.randf()-.5).normalized(),look.randf_range(.1,.7))
+						var aside := (f.x*look.randf_range(-.8,.8)+f.z*look.randf_range(-.8,.8))*size
+						_push(buffers.ice,(turn*lean_).scaled_local(Vector3(.36,look.randf_range(.8,2.0),.36)*size),place+aside-f.y*.1*size,[Color("#a884ff"),Color("#d59bff"),Color("#86c8ff")][look.randi()%3])
+				else: _push(buffers.rock_snow,turn.scaled_local(Vector3(1.1,.7,1.0)*size),place,Color("#8f7fb0"))
+	return true
 
 
 ## Placement for tests: the pre-v22 rows (trunk, cone, crown, shrub, rock).

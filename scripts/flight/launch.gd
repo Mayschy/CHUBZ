@@ -91,6 +91,7 @@ var orbital := preload("res://scripts/flight/orbital.gd").new()
 ## The hovercraft and the bays that carry it (v0.0.43).
 var puffins := preload("res://scripts/puffin/puffins.gd").new()
 var lands := preload("res://scripts/flight/kryos_field.gd").new()
+var probes := preload("res://scripts/flight/probes.gd").new()
 ## Footprints and trails in the snow (v0.0.43).
 var tracks := preload("res://scripts/flight/snow_tracks.gd").new()
 ## Career breakdowns and repairs (scripts/flight/faults.gd).
@@ -197,7 +198,7 @@ func _ready() -> void:
 		net = preload("res://scripts/net/flight_net.gd").new()
 		net.flight = self
 		add_child(net)
-	for part in [ignite_wait,watch,orbital,tracks,puffins,lands]:
+	for part in [ignite_wait,watch,orbital,tracks,puffins,lands,probes]:
 		part.flight = self
 		add_child(part)
 	warp = preload("res://scripts/flight/warp.gd").new()   # v22 warp, after net (outside check)

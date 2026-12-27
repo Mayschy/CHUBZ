@@ -9,6 +9,10 @@ uniform bool has_albedo = false;
 uniform bool has_clouds = false;
 uniform sampler2D kryos_map : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool has_kryos = false;
+uniform vec3 looks[40];             // directions the scan probes looked in (contracts.gd)
+uniform int look_count = 0;
+uniform bool mapped = false;
+#include "res://scripts/flight/kryos_regions.gdshaderinc"
 uniform float cap = 0.56;             // colatitude radius of each polar cap sheet
 uniform mat3 inv_view = mat3(1.0);   // view space -> planet frame
 uniform vec3 sun = vec3(0.0, 0.8, 0.6);
@@ -92,9 +96,26 @@ void fragment() {
 	if (icy && has_kryos) {
 		vec4 s = textureGrad(kryos_map, uv, dx, dy);
 		base = mix(mix(vec3(.07, .10, .15), vec3(.36, .48, .60), smoothstep(.05, .5, s.b)), vec3(.80, .89, .96), smoothstep(.45, .92, s.b));
+		base = kryos_tint(d, base, s.b);
 		base = mix(base, vec3(.05, .28, .45), clamp((s.a - .25) / .75, 0.0, 1.0) * .8);
 		vec3 e = normalize(vec3(d.y + 1e-5, -d.x, 0.0));
 		base *= clamp(1.0 + dot(e * (s.r - .5) + cross(d, e) * (s.g - .5), sun) * -2.2, .45, 1.35);
+		if (!mapped) {
+			// What no probe has seen is only a pale guess under a grid of dots.
+			float seen = 0.;
+			float edge_ = 0.;
+			for (int i = 0; i < look_count; i++) {
+				float k = dot(d, looks[i]);
+				seen = max(seen, smoothstep(.300, .318, k));
+				edge_ = max(edge_, 1.0 - smoothstep(.004, .016, abs(k - .309)));
+			}
+			float grey = dot(base, vec3(.33));
+			vec3 fog = vec3(.055, .095, .14) + vec3(.10, .13, .16) * smoothstep(.35, .8, grey) * .5;
+			vec2 cell = fract(vec2(lon * cos(lat), lat) * 22.0) - .5;
+			fog += vec3(.05, .09, .11) * (1.0 - smoothstep(.05, .11, length(cell)));
+			base = mix(fog, base, seen);
+			base += vec3(.10, .55, .50) * edge_ * (1.0 - seen * .6) * .6;
+		}
 	} else if(icy) base=mix(vec3(.07,.105,.15),vec3(.76,.86,.97),smoothstep(.37,.56,fbm(d*7.)+.12*abs(d.z)));
 	float ndl = dot(d, sun);
 	float day = smoothstep(-0.10, 0.28, ndl);

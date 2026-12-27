@@ -148,6 +148,8 @@ func allowed(bay: CargoBay) -> bool:
 		return false
 	if not flight.launched:
 		return true
+	if flight.probes.opens(bay):
+		return true          # the scan probes go out in orbit of Kryos
 	return body.on_ground and body.delivered_thrust <= 0.0
 
 
@@ -560,6 +562,7 @@ func run(peer: int, kind: String, args: Array) -> String:
 		"load": refusal = do_load(peer, int(args[0]), int(args[1]))
 		"unload": refusal = do_unload(peer, int(args[0]), int(args[1]))
 		"doors": refusal = do_doors(peer, int(args[0]))
+		"probe": refusal = flight.probes.run(peer, args) if flight else ""
 		_: refusal = "?"
 	if refusal != "":
 		if peer == Session.me():

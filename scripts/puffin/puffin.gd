@@ -148,7 +148,7 @@ func drive(on: bool, velocity := Vector3.ZERO) -> void:
 
 func ground_kind(p: Vector3) -> StringName:
 	var world = flight.world
-	if world.icy: return &"ice" if KryosLands.on_lake(world.up(p)) else &"snow"
+	if world.icy: return &"ice" if KryosRegions.slippery(world.up(p)) else &"snow"
 	var q: PackedFloat64Array = world.planet(p)
 	var t := Terrain.main()
 	if t.elevation(q[0],q[1],q[2])<Terrain.SEA: return &"water"

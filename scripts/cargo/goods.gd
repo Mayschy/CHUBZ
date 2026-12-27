@@ -33,6 +33,8 @@ const TABLE := {
 		"tag": "HEAVY  240 kg", "ruin": ""},
 	"film": {"title": "Film", "dark": 40.,
 		"tag": "FILM  no daylight", "ruin": "The film has seen the sun. It shows a very bright nothing."},
+	"probes": {"title": "Probe rack",
+		"tag": "SIX PROBES  push them off in orbit of Kryos", "ruin": "The rack is empty."},
 }
 ## Full pay from this condition on, less below it.
 const FINE := .9
@@ -75,6 +77,7 @@ static func share(cond: float) -> float:
 static func state_word(kind: String, cond: float) -> String:
 	match kind:
 		"dynamite": return "calm" if cond>.75 else "nervous" if cond>.4 else "ABOUT TO GO"
+		"probes": return "%d of 6" % roundi(cond*6.)
 		"soup": return "hot" if cond>.8 else "warm" if cond>.35 else "almost cold"
 	if not TABLE.has(kind) or not (TABLE[kind].has("g") or TABLE[kind].has("clock") or TABLE[kind].has("dark")): return ""
 	return "%d%%" % ceili(cond*100.)

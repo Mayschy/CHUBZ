@@ -89,6 +89,13 @@ func _valid(kind: String, args: Array) -> bool:
 			return args.size() == 1 and (args[0] is int or args[0] is float)
 		"doors":
 			return args.size() == 1 and (args[0] is int or args[0] is float)
+		"probe":
+			if args.is_empty() or not args[0] is String: return false
+			match args[0]:
+				"open", "take": return args.size() == 2 and args[1] is int
+				"back": return args.size() == 1
+				"push": return args.size() == 3 and args[1] is PackedFloat64Array and args[2] is Vector3 and args[2].is_finite()
+			return false
 		"load", "unload":
 			return args.size() == 2 and (args[0] is int or args[0] is float) and (args[1] is int or args[1] is float)
 		"drop":

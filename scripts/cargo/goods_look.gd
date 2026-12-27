@@ -8,6 +8,7 @@ static var _paints := {}
 
 
 static func build(kind: String) -> Node3D:
+	if kind=="probes": return _rack()
 	var node: Node3D = load("res://assets/models/goods/%s.glb" % kind).instantiate()
 	for mesh: MeshInstance3D in node.find_children("*","MeshInstance3D",true,false):
 		for i in mesh.mesh.get_surface_count():
@@ -18,6 +19,19 @@ static func build(kind: String) -> Node3D:
 		lamp.name = "Light"
 		lamp.shadow_enabled = false
 	if kind=="soup": node.add_child(_steam())
+	return node
+
+
+## Six probes, noses up, in their crate.
+static func _rack() -> Node3D:
+	var node: Node3D = load("res://assets/models/probe_rack.glb").instantiate()
+	for i in 6:
+		var slot := node.find_child("Slot%d" % i,true,false) as Node3D
+		var probe: Node3D = load("res://assets/models/kryos_probe.glb").instantiate()
+		probe.name = "Probe%d" % i
+		slot.add_child(probe)
+		probe.transform = Transform3D(Basis(Vector3.RIGHT,PI*.5)*Basis(Vector3.BACK,PI*.25)*Basis.from_scale(Vector3.ONE*.78),Vector3.ZERO)
+	for part in node.get_children(): part.transform = part.transform.scaled(Vector3.ONE*.95)
 	return node
 
 
@@ -76,6 +90,10 @@ static func live(node: Node3D, kind: String, cond: float, t: float) -> void:
 		"balloon":
 			var ball: Node3D = node.get_node("Balloon")
 			ball.rotation = Vector3(.05*sin(t*1.3),0,.06*sin(t*1.7+1.))
+		"probes":
+			for i in 6:
+				var probe := node.find_child("Probe%d" % i,true,false) as Node3D
+				if probe: probe.visible = i<roundi(cond*6.)
 		"soup": node.get_node("Puff").emitting = cond>.35
 		"ice":
 			var left := .72+.28*clampf(cond,0,1)

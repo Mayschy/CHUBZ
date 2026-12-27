@@ -21,6 +21,7 @@ uniform vec3 biome;
 uniform vec4 air = vec4(0.);          // haze seen from high up: colour, strength
 uniform float murk = .05;             // share of it straight below; Kryos hides in frost haze
 #include "res://scripts/flight/snow_press.gdshaderinc"
+#include "res://scripts/flight/kryos_regions.gdshaderinc"
 // Kryos, east of the flag (kryos_lands.gd): the frame there, the vents, the lake, the crystals.
 uniform vec3 land_up = vec3(0.);
 uniform vec3 land_x;
@@ -31,6 +32,10 @@ uniform float lake_r = 460.;
 uniform vec4 valley;                  // middle, axis
 uniform vec2 valley_size = vec2(1.);
 uniform vec3 crystals;                // middle, radius
+uniform vec3 basin_up = vec3(0.);     // Steam Basin (kryos_field.gd): its frame and vents
+uniform vec3 basin_x;
+uniform vec3 basin_y;
+uniform vec2 basin_vents[12];
 varying vec3 local;
 varying vec3 weights;
 varying vec4 cover;
@@ -70,6 +75,16 @@ vec2 plates(vec2 p, float wrap) {
 		else if (l<second) second = l;
 	}
 	return vec2(sqrt(second)-sqrt(first),id);
+}
+
+// Sinter round a vent: warm outside, blue-green where it stays wet. `r`: metres.
+vec4 sinter(float r) {
+	vec3 ring = vec3(.52,.36,.20);
+	ring = mix(ring,vec3(.66,.25,.06),smoothstep(24.,17.,r));
+	ring = mix(ring,vec3(.74,.55,.12),smoothstep(15.,11.5,r));
+	ring = mix(ring,vec3(.12,.44,.40),smoothstep(9.5,7.,r));
+	ring = mix(ring,vec3(.03,.22,.34),smoothstep(5.5,2.5,r));
+	return vec4(ring,smoothstep(29.,21.,r)*.92);
 }
 
 void fragment() {
@@ -118,6 +133,14 @@ void fragment() {
 	broad *= 1.-.8*smoothstep(3500.,12000.,dist);
 	bool moon = radius<100000.;
 	float fault = 0.;
+	vec3 lands = vec3(0.);        // Crown, Glass, Quiet
+	vec3 wilds = vec3(0.);        // Hollow, Boiling, Violet
+	float glassy = 0.;
+	if (moon) {
+		kryos_regions(zenith,lands,wilds);
+		// The level of the Glass Sea; what stands higher is an island or a pressed seam.
+		glassy = smoothstep(.5,.8,lands.y+macro*.2)*(1.-smoothstep(28.6,30.2,height_m+patch*1.2));
+	}
 	if (moon) {
 		// Kryos wears the sheet seen from space. Noise sharpens its 230 m texels.
 		vec2 at = vec2(atan(zenith.x,abs(zenith.y)<1e-6 ? 1e-6 : zenith.y)/TAU+.5,clamp(.5-asin(clamp(zenith.z,-1.,1.))/PI,.001,.999));
@@ -137,10 +160,37 @@ void fragment() {
 			vec3 beds = mix(vec3(.16,.33,.47),vec3(.50,.70,.82),smoothstep(.40,.54,bed));
 			beds = mix(beds,vec3(.11,.13,.17),smoothstep(.55,.62,bed));
 			beds *= .80+.75*(thin-.28);
+			// Beds only on the plain by the flag: the countries have broken rock and old ice instead.
+			float plain_ = 1.-min(1.,dot(lands+wilds,vec3(1.)));
+			float broken = grain(p/16.+patch*.2,dx/16.,dy/16.)*(1.-smoothstep(300.,1600.,dist));
+			vec3 face_ = mix(vec3(.075,.085,.105),vec3(.21,.24,.28),smoothstep(-.16,.18,macro+patch*.9+broken*.9));
+			beds = mix(face_,beds,plain_);
 			ground = mix(ground,beds,cliff*.92);
 			ground = mix(ground,vec3(.060,.074,.100)*(1.+1.4*patch+macro),smoothstep(.10,.20,steep+macro*.10));
 		}
 		albedo = ground*(.96+(patch*.35+macro*.35));
+		// What each country is made of.
+		float level = 1.-smoothstep(.02,.07,steep);
+		if (lands.x>.01) {
+			vec3 stone = mix(vec3(.050,.056,.070),vec3(.17,.18,.20),smoothstep(-.2,.2,patch+macro*.6+clods*.4));
+			albedo = mix(albedo,mix(stone,vec3(.80,.88,.94),smoothstep(.17,.05,steep+macro*.10+patch*.08)),lands.x*.85);
+		}
+		if (lands.y>.01) albedo = mix(albedo,mix(vec3(.50,.68,.78),vec3(.80,.89,.95),smoothstep(-.1,.12,macro+patch*.5)),lands.y*level*.7);
+		if (lands.z>.01) albedo = mix(albedo,vec3(.86,.88,.88)*(1.+macro*.25+patch*.2),lands.z*.75*level);
+		if (wilds.x>.01) {
+			vec3 blue = mix(vec3(.10,.25,.35),vec3(.42,.63,.73),smoothstep(-.18,.20,macro*.8+patch*1.1+clods*.35));
+			blue = mix(blue,vec3(.15,.17,.20)*(1.+patch*2.),smoothstep(.02,.14,broad+macro*.5+patch*.3)*.85);
+			albedo = mix(albedo,mix(blue,mix(vec3(.30,.52,.64),vec3(.72,.84,.91),smoothstep(-.12,.10,macro+patch*.6)),level),wilds.x*.8);
+		}
+		if (wilds.y>.01) {
+			// Crusts of sulphur and rust between the snow, damp dark lines on the steps.
+			float crust = smoothstep(-.10,.07,macro+patch*.55);
+			vec3 warm = mix(vec3(.50,.29,.13),vec3(.66,.56,.34),smoothstep(-.08,.12,patch+clods*.4));
+			warm = mix(warm,vec3(.62,.24,.07),smoothstep(.10,.22,macro*.6+patch*.8)*.7);
+			albedo = mix(albedo,mix(albedo*vec3(1.02,.95,.84),warm,crust*.85),wilds.y);
+			albedo = mix(albedo,vec3(.09,.17,.17),wilds.y*(1.-level)*.6);
+		}
+		if (wilds.z>.01) albedo = mix(albedo,mix(vec3(.22,.13,.36),vec3(.70,.62,.86),smoothstep(-.14,.10,macro+patch*.5))*(.9+clods*.5),wilds.z*.72);
 		albedo = mix(albedo,vec3(.030,.21,.37)*(1.+patch*1.6),fault*.85);
 	}
 	if (sand>.01) {
@@ -199,6 +249,7 @@ void fragment() {
 		height += drift*.075*land*crust;
 		// Blue ice where the wind keeps the glacier bare, cracked across.
 		float bare = snow*smoothstep(.015,.075,broad+macro*.22*(1.-smoothstep(1500.,6000.,dist))+.2*steep)*(moon ? .9*(1.-smoothstep(.03,.09,steep)) : smoothstep(40.,260.,height_m));
+		if (moon) bare *= 1.-min(1.,lands.x*.8+lands.z*.95+wilds.y*.85+wilds.z*.9+wilds.x*.35);
 		float wall = snow*smoothstep(.05,.18,steep)*smoothstep(12.,40.,height_m)*(1.-UV.y)*(moon ? 0. : 1.);
 		float ice = max(bare,wall*.8);
 		if (ice>.01) {
@@ -310,12 +361,8 @@ void fragment() {
 			for (int i=0;i<12;i++) {
 				float r = length(q-vents[i])+patch*7.+macro*4.;
 				if (r>30.) continue;
-				vec3 ring = vec3(.52,.36,.20);
-				ring = mix(ring,vec3(.66,.25,.06),smoothstep(24.,17.,r));
-				ring = mix(ring,vec3(.74,.55,.12),smoothstep(15.,11.5,r));
-				ring = mix(ring,vec3(.12,.44,.40),smoothstep(9.5,7.,r));
-				ring = mix(ring,vec3(.03,.22,.34),smoothstep(5.5,2.5,r));
-				albedo = mix(albedo,ring*(.8+clods*.8),smoothstep(29.,21.,r)*.92);
+				vec4 ring = sinter(r);
+				albedo = mix(albedo,ring.rgb*(.8+clods*.8),ring.a);
 			}
 		}
 		// A breath of violet over the crystal fields.
@@ -326,10 +373,24 @@ void fragment() {
 		float turn = atan(l.y,l.x);
 		float shore = lake_r*(1.+.09*sin(3.*turn+1.)+.05*sin(7.*turn)+.02*sin(17.*turn));
 		lake = 1.-smoothstep(shore-5.,shore+3.,length(l)+patch*8.);
+	}
+	if (moon && dot(zenith,basin_up)>.9998) {
+		vec2 q = vec2(dot(zenith,basin_x),dot(zenith,basin_y))*radius/dot(zenith,basin_up);
+		for (int i=0;i<12;i++) {
+			float r = length(q-basin_vents[i])+patch*7.+macro*4.;
+			if (r>30.) continue;
+			vec4 ring = sinter(r);
+			albedo = mix(albedo,ring.rgb*(.8+clods*.8),ring.a);
+		}
+	}
+	if (moon) {
+		lake = max(lake,glassy);
+		float day = 1.-dark;
+		vec3 eye = (INV_VIEW_MATRIX*vec4(VIEW,0.)).xyz;
 		if (lake>0.) {
 			vec3 below = p-eye/max(dot(eye,n),.2)*2.2;
 			vec2 at = abs(up.z)>.6 ? below.xy : (abs(up.y)>.6 ? below.xz : below.yz);
-			vec2 slab = plates(q/74.+vec2(macro,-macro)*.5+400.,800.);
+			vec2 slab = plates((abs(up.z)>.6 ? p.xy : (abs(up.y)>.6 ? p.xz : p.yz))/64.+vec2(macro,-macro)*.5,128.);
 			vec2 shard = plates(at/16.+vec2(patch,-patch)*.7,512.);
 			float px = max(length(dx),length(dy));
 			float crack = (1.-smoothstep(.003+px*.003,.012+px*.014,slab.x))*min(1.,.035/(.012+px*.014));
@@ -339,6 +400,7 @@ void fragment() {
 			ice = mix(ice,vec3(.42,.64,.76),crack*.75);
 			// Snow blown into long tongues.
 			float blown = smoothstep(.11,.21,macro+broad*.5+patch*.25)*.7;
+			blown *= 1.-.55*glassy*smoothstep(-.12,.10,macro*.7+patch*.5);
 			ice = mix(ice,albedo*1.05,blown);
 			float mirror = pow(1.-clamp(dot(eye,n),0.,1.),4.)*(1.-blown);
 			glow += lake*mirror*mix(vec3(.025,.05,.075),vec3(.06,.115,.15),day);

@@ -515,7 +515,7 @@ func _flag_hud() -> void:
 	arrow.visible = metres > 12.0
 	# Nobody told them what is out here: past the flag the arrow turns to what is still unseen.
 	var next: Dictionary = flight.lands.target() if not ours else {}
-	if not next.is_empty() and flight.boarding.outside:
+	if not next.is_empty() and (flight.boarding.outside or next.has("site")):
 		_point(p, next.dir)
 		nav_line.text = "%s   %s   ·   bearing %03d°" % [next.title.to_upper(), _km(next.metres) if next.metres > 1000.0 else "%d m" % next.metres, roundi(bearing_deg) % 360]
 		arrow.visible = true

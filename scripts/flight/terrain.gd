@@ -323,8 +323,11 @@ static func frost(p: Vector3) -> float:
 	var a := sin(n.x*24+n.z*14)*cos(32*n.y-8*n.x)
 	var b := sin(n.z*91+n.x*47)*sin(n.y*76-n.z*34)
 	var crags := absf(sin(n.z*370+n.y*80)*cos(n.x*210))
-	var e := 45.0+pow(maxf(0,a+.28*b),2)*(620+48*crags)+4*b
-	return KryosLands.shape(n,e) if n.dot(KryosLands.UP)>KryosLands.NEAR else e
+	var ridge := pow(maxf(0,a+.28*b),2)*(620+48*crags)
+	var near := n.dot(KryosRegions.FLAG)
+	if near<KryosRegions.PURE: return KryosRegions.shape(n,ridge,4*b)
+	var e := 45.0+ridge+4*b
+	return KryosLands.shape(n,e) if near>KryosLands.NEAR else e
 
 func elevation(x: float, y: float, z: float) -> float:
 	if icy: return frost(Vector3(x,y,z))

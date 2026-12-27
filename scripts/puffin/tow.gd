@@ -105,7 +105,7 @@ func _below(p: Vector3, up: Vector3, skip: Array) -> float:
 
 
 func _kind(at: Vector3) -> StringName:
-	if flight.world.icy: return &"ice" if KryosLands.on_lake(flight.world.up(at)) else &"snow"
+	if flight.world.icy: return &"ice" if KryosRegions.slippery(flight.world.up(at)) else &"snow"
 	var q: PackedFloat64Array = flight.world.planet(at)
 	var t := Terrain.main()
 	if t.elevation(q[0],q[1],q[2])<Terrain.SEA: return &"water"

@@ -265,6 +265,7 @@ vec3 globe(vec3 n, vec3 d, float foot){
 	return mix(surface,air_color(sun)*mix(.55,1.,limb)+dusk_color(sun)*limb*limb*limb*.55,veil*mix(.8,1.,high));
 }
 
+#include "res://scripts/flight/kryos_regions.gdshaderinc"
 uniform vec4 kryos = vec4(0.);
 
 // One star per cell of a grid on the cube around the eye. A star narrower than a pixel is
@@ -386,6 +387,7 @@ vec3 kryos_face(vec3 n, vec3 sun, float facing, float foot) {
 		ground = mix(ground,vec3(.025,.20,.36),clamp((s.a-.25)/.75,0.,1.)*.88);
 		albedo = mix(albedo,ground,near);
 	}
+	albedo = kryos_tint(n,albedo,.8);
 	// The haze carries light a little past the terminator.
 	float raw = max(dot(bumped,sun)+.05,0.);
 	float lit = raw*raw/(raw+.14);

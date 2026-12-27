@@ -229,6 +229,12 @@ func _draw() -> void:
 				shader.set_shader_parameter("has_clouds",true)
 				shader.set_shader_parameter("kryos_map",sheets[4])
 				shader.set_shader_parameter("has_kryos",sheets[4]!=null)
+		if World.icy:
+			var looks := PackedVector3Array(Contracts.scan().map(func(d): return Vector3(d[0],d[1],d[2]).normalized()))
+			shader.set_shader_parameter("look_count",looks.size())
+			looks.resize(40)
+			shader.set_shader_parameter("looks",looks)
+			shader.set_shader_parameter("mapped",Contracts.mapped())
 		if is_instance_valid(sun_light):
 			sun = sun_light.global_basis.z.normalized()
 		shader.set_shader_parameter("sun",sun)
@@ -335,6 +341,7 @@ func _paint_globe(c: CanvasItem) -> void:
 		Ink.cross(c,at,7,Color(Ink.RED,alpha),3)
 		_label(c,at+Vector2(16,-10),"IMPACT  "+Ink.clock(coast.impact_time),Color(Ink.RED,alpha),16)
 	if World.icy:
+		_kryos(c)
 		_ship(c,project(r),project(r+b.velocity*10)-project(r),hidden(r))
 		return
 	var system = preload("res://scripts/flight/celestial_system.gd")
@@ -369,6 +376,32 @@ func _paint_globe(c: CanvasItem) -> void:
 		_station(c,project(spot),station,hidden(spot))
 	# Ship.
 	_ship(c,project(r),(project(r+b.velocity*10)-project(r)),hidden(r))
+
+
+## Kryos: the flag, and once enough is mapped the six places for a base with what they are good for.
+func _kryos(c: CanvasItem) -> void:
+	var flag := Stations.direction(Stations.FLAG)*World.radius
+	var at := project(flag)
+	var tint := Color(Ink.ORANGE,.45 if hidden(flag) else 1.0)
+	c.draw_line(at,at+Vector2(0,-15),tint,2.0,true)
+	c.draw_colored_polygon(PackedVector2Array([at+Vector2(0,-15),at+Vector2(11,-11),at+Vector2(0,-7)]),tint)
+	_label(c,at+Vector2(14,-14),"FLAG"+("   ·   GOAL" if goal==&"kryos" and not Contracts.current().get("map",false) else ""),tint,14)
+	if not Contracts.mapped():
+		var n := Contracts.scan().size()
+		if n>0 or Contracts.current().get("map",false): Ink.text(c,Vector2(center.x-150,center.y+scale_px*1.13+40),"MAPPED   %d%%   ·   %d%% are enough" % [roundi(Contracts.coverage()*100.0),roundi(Contracts.ENOUGH*100.0)],Ink.ICE,17,"caps")
+		return
+	for row in KryosRegions.LIST:
+		var p: Vector3 = row.dir*World.radius
+		var behind := hidden(p)
+		var spot := project(p)
+		var colour := Color(Ink.TEAL,.4 if behind else 1.0)
+		c.draw_circle(spot,9.0,Color(.02,.07,.11,.85*colour.a))
+		c.draw_arc(spot,9.0,0,TAU,28,colour,2.0,true)
+		c.draw_circle(spot,3.0,colour)
+		_label(c,spot+Vector2(15,-8),String(row.title).to_upper(),Color(Ink.ICE,colour.a),15)
+		if behind: continue
+		_label(c,spot+Vector2(15,14),"+  "+row.good,Color("#7fe3b0"),13)
+		_label(c,spot+Vector2(15,36),"−  "+row.bad,Color("#ffb08a"),13)
 
 
 func _apsis(c: CanvasItem, p: Vector3, text: String, t: float) -> void:
