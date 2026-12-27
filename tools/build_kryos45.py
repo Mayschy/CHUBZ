@@ -404,10 +404,16 @@ def kryos_dig():
         out.append(move(lathe("Bag", [(0, .10), (.02, .135), (.12, .13), (.19, .085), (.215, .04), (.235, .055), (.25, .05), (.24, 0)], "Canvas orange" if k % 2 else "Canvas cream", 14), x, y, 0))
     out += hang([box(.9, .05, .05, "Timber", .008, (0, s*.3, .42)) for s in (-1, 1)]+[box(.05, .6, .05, "Timber", .008, (s*.43, 0, .42)) for s in (-1, 1)]+[tube([(sx*.42, sy*.28, .42), (sx*.50, sy*.36, 0)], .018, "Timber", 7) for sx in (-1, 1) for sy in (-1, 1)]
                 +[tube([(-.42+.07*i, -.28, .41), (-.42+.07*i, .28, .41)], .003, STEEL, 5) for i in range(1, 12)], (.3, 6.6, 0), 12)
-    # The rope with its knots, coiled at the foot.
-    x, y = SKY[0][0]-.55, SKY[0][1]-.2
-    out.append(tube([(x+.35, y+.2, 12.0), (x+.05, y, 8.0), (x, y, 4.0), (x+.06, y-.05, 1.1)]+[(x+.06+.30*math.cos(a*1.1), y-.05+.30*math.sin(a*1.1), .98-.03*a) for a in range(1, 14)], .017, "Rope", 7, smooth=2))
-    out += [move(lathe("Knot", [(-.05, .016), (-.03, .034), (.03, .034), (.05, .016)], "Rope", 9), x+.004*z, y-.004*z, z) for z in (1.9, 2.7, 3.5, 4.3, 5.1, 5.9)]
+    # The rope with its knots: two pegs on the roof hold it, a sleeve keeps it off the edge of the hole
+    # (the rock ends 2.1 m from the middle there, 9.0 to 9.6 m up), a coil lies at the foot.
+    cx, y = SKY[0]
+    x = cx+1.93
+    out.append(tube([(cx+4.35, y+.05, 10.22), (cx+3.75, y, 10.27), (cx+3.0, y, 10.16), (cx+2.6, y, 10.02), (cx+2.24, y, 9.72), (cx+2.02, y, 9.36), (x, y, 8.7), (x-.01, y, 5.0), (x-.03, y, 1.0)]+[(x-.05+.27*math.cos(a*1.1), y+.27*math.sin(a*1.1), .86-.022*a) for a in range(1, 14)], .019, "Rope", 7, smooth=2))
+    out.append(tube([(cx+2.72, y, 10.07), (cx+2.6, y, 10.02), (cx+2.24, y, 9.72), (cx+2.02, y, 9.36), (cx+1.95, y, 9.05)], .046, ORANGE, 10, smooth=2))
+    for px, py in ((cx+3.75, y+.03), (cx+4.35, y+.08)):
+        out += [tube([(px-.10, py, 9.75), (px+.09, py, 10.62)], .028, STEEL, 9), move(lathe("Peg head", [(0, 0), (.0, .055), (.035, .055), (.045, 0)], ORANGE, 12), px+.09, py, 10.60)]
+        out.append(tube([(px+.02+.045*math.cos(a*.9), py+.045*math.sin(a*.9), 10.24+.012*a) for a in range(15)], .017, "Rope", 6))
+    out += [move(lathe("Knot", [(-.05, .018), (-.03, .036), (.03, .036), (.05, .018)], "Rope", 9), x-.015, y, z) for z in (1.9, 2.7, 3.5, 4.3, 5.1, 5.9, 6.7, 7.5)]
     export("kryos_dig", [b42.solid("Dig", out), b42.solid("Glow", glow)])
 
 
@@ -625,10 +631,10 @@ def kryos_probe():
 def probe_rack():
     """An open crate of .62 m: six probes stand in it, noses up. The game puts them in and takes them out."""
     w = .31
-    out = [box(.62, .62, .045, GUN, .010, (0, 0, -.2875)), box(.60, .60, .02, STEEL, .006, (0, 0, .035))]
+    out = [box(.604, .604, .045, GUN, .010, (0, 0, -.2835)), box(.596, .596, .02, STEEL, .006, (0, 0, .035))]
     for x in (-1, 1):
         for y in (-1, 1):
-            out += [box(.050, .050, .62, WHITE, .010, (x*(w-.025), y*(w-.025), 0)), box(.066, .066, .07, ORANGE, .014, (x*(w-.033), y*(w-.033), .275)), box(.066, .066, .07, ORANGE, .014, (x*(w-.033), y*(w-.033), -.275))]
+            out += [box(.050, .050, .608, WHITE, .010, (x*(w-.025), y*(w-.025), 0)), box(.072, .072, .07, ORANGE, .014, (x*(w-.032), y*(w-.032), .275)), box(.072, .072, .07, ORANGE, .014, (x*(w-.032), y*(w-.032), -.275))]
     for s in (-1, 1):
         for z in (.285, .035, -.265):
             out += [box(.54, .030, .034, TEAL if z > 0.1 else WHITE, .006, (0, s*(w-.018), z)), box(.030, .54, .034, TEAL if z > 0.1 else WHITE, .006, (s*(w-.018), 0, z))]
@@ -669,7 +675,9 @@ def bake(part):
         bp.REACH[part] = (.7, .014)
     else:
         bp.REACH[part] = (.12, .004)
-        bp.EXTRA[part] = lambda ctx, P, N: None
+        # Overlapping boxes flicker: bake_parts moves their skins apart. Nothing is stripped, the wings move.
+        bp.FINE[part] = dict(gap=.0024, lift=.0036)
+        bp.strip_hidden = lambda objects: (sum(len(o.data.polygons) for o in objects), 0)
     bp.bake(part, {"kryos_outpost": 4096, "kryos_dig": 2048}.get(part, 1024), bp.MODELS/"sites" if part in ("kryos_outpost", "kryos_dig") else bp.MODELS, 12 if part == "kryos_outpost" else 24)
 
 

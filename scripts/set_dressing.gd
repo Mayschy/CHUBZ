@@ -293,7 +293,7 @@ static func lights(model: Node,id: StringName) -> void:
 		return
 	var assembly := preload("res://scripts/worklight.gd").new()
 	if id=="lamp":
-		assembly.mount(Vector3(.155,0,0),Vector3(1,-.42,0))
+		assembly.strobe(Vector3(.22,0,0))
 	elif id=="duo":
 		for side in [-1,1]:
 			assembly.mount(Vector3(side*.63,-.255,.90),Vector3(side*.40,-.62,1))

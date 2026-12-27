@@ -269,6 +269,8 @@ func _physics_process(dt: float) -> void:
 
 
 func _process(dt: float) -> void:
+	# The ship moves 5 m a tick: only its drawn pose (between two ticks) holds still for the eye.
+	var ship: Vector3 = flight.rocket.get_global_transform_interpolated().origin
 	for f in flying:
 		f.t += dt
 		var node: Node3D = f.node
@@ -278,7 +280,7 @@ func _process(dt: float) -> void:
 		var tumble := (1.0-smoothstep(1.6,DRIFT,t))*minf(1.0,t*2.0)
 		var b := Basis.looking_at(f.way,Vector3.UP if absf(f.way.y)<.95 else Vector3.RIGHT)*Basis(Vector3.BACK,f.roll*minf(t,DRIFT)+(.0 if f.hit else burn*3.0))
 		b = Basis(f.tip.normalized(),tumble*.5*sin(t*2.6))*b
-		node.global_transform = Transform3D(b.scaled(Vector3.ONE*SIZE),flight.rocket.global_position+f.off)
+		node.global_transform = Transform3D(b.scaled(Vector3.ONE*SIZE),ship+f.off)
 		unfold(node,clampf((t-1.0)/1.3,0.0,1.0))
 		var on := burn>0.0
 		node.get_node("Flame").visible = on

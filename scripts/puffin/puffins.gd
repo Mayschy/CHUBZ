@@ -949,7 +949,7 @@ func chase(origin: Vector3, ahead: Vector3, way: Vector3, pace: float, burning: 
 	var from := origin+up*.85
 	var at := from+arm
 	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from,at,1))
-	if hit: at = from+arm*clampf((hit.position-from).length()/arm.length()*.92,.2,1.0)
+	if hit and not hit.collider.is_in_group("chubz_kicker") and not hit.collider.get_parent().is_in_group("chubz_kicker"): at = from+arm*clampf((hit.position-from).length()/arm.length()*.92,.2,1.0)
 	at += up*maxf(0.0,.45-flight.ground.clearance(at))
 	camera.global_transform = Transform3D(Basis.looking_at((from+back*1.6-at).normalized(),up),at)
 	camera.fov = lerpf(camera.fov,72.0+20.0*fast+(6.0 if burning else 0.0),1.0-exp(-4.0*dt))

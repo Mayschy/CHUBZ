@@ -20,7 +20,6 @@ const TRACKS := {
 	"space_calm": "res://assets/music/space_calm.ogg",
 	"space_drift": "res://assets/music/space_drift.ogg",
 	"storm_orbit": "res://assets/music/storm_orbit.ogg",
-	"storm_close": "res://assets/music/storm_close.ogg",
 	"winter": "res://assets/music/winter.ogg",
 	"blizzard": "res://assets/music/blizzard.ogg",
 }
@@ -32,6 +31,7 @@ const SPACE_PLAN := [["space_calm", 2], ["space_drift", 1]]
 ## v0.0.26.2: all music 25 % quieter (owner: "30-20 % тише").
 const MUSIC_TRIM := .75
 const STREAM_GAIN := 2.6*MUSIC_TRIM   # files sit at -20 LUFS
+const WORLD := .5            # v0.0.44.6: half as loud in the world; the hall has the procedural score
 const FADE_IN := 9.0         # seconds from silence to full: zone changes crossfade
 const FADE_OUT := 7.0        # (the old track fades out while the new one fades in)
 const FADE_LIFTOFF := 2.0    # both, when the engine starts the launch track
@@ -48,7 +48,7 @@ var muted := AudioServer.get_driver_name()=="Dummy"
 var deck: Dictionary = {}       # track id -> AudioStreamPlayer (created on first use)
 var deck_gain: Dictionary = {}  # track id -> 0..1 fade
 var launch_count:=0
-var zone: String = ""           # "", "space", "storm_orbit", "storm_close", "winter"
+var zone: String = ""           # "", "space", "storm_orbit", "winter"
 var track: String = ""          # the track fading in now ("" = silence)
 var pending: String = ""        # zone waiting out ZONE_HOLD
 var pending_time: float = 0.0
@@ -89,7 +89,7 @@ func play(area: String, dt: float) -> void:
 		var rate := 1.0/(FADE_LIFTOFF if hurry else FADE_IN if target>0 else FADE_OUT)
 		deck_gain[id] = move_toward(deck_gain[id],target,rate*dt)
 		var player: AudioStreamPlayer = deck[id]
-		player.volume_linear = deck_gain[id]*volume*.01*STREAM_GAIN
+		player.volume_linear = deck_gain[id]*volume*.01*STREAM_GAIN*WORLD
 		if deck_gain[id]<=0 and player.playing:
 			player.stop()
 
@@ -117,4 +117,4 @@ func cue(id: String) -> void:
 func set_volume(value: float) -> void:
 	volume = value
 	for id in deck:
-		deck[id].volume_linear = deck_gain[id]*volume*.01*STREAM_GAIN
+		deck[id].volume_linear = deck_gain[id]*volume*.01*STREAM_GAIN*WORLD

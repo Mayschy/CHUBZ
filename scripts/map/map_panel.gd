@@ -25,7 +25,7 @@ static func panel_rect() -> Rect2:
 
 
 static func legend_rect(view: Vector2) -> Rect2:
-	return Rect2(view.x-28-300,view.y-28-342-60,300,342)
+	return Rect2(view.x-28-300,view.y-28-365-60,300,365)
 
 
 ## `b` telemetry, `coast` the prediction (coast.gd), `flat` the ground track view.
@@ -96,7 +96,7 @@ func _paint_legend(c: Control, icy: bool) -> void:
 	var items := [
 		["line",Ink.TEAL,"Trajectory in space"],["line",Ink.ORANGE,"Inside the atmosphere"],
 		["dash",Ink.AIR,"Atmosphere top"],["diamond",Ink.TEAL,"Apoapsis / periapsis"],
-		["ship",Ink.GOLD,"Your ship"],["pad",Ink.ORANGE,"Launch pad"],["station",Ink.TEAL,"Station"],["impact",Ink.RED,"Predicted impact"],
+		["ship",Ink.GOLD,"Your ship"],["crew",Color.WHITE,"Chubz outside"],["pad",Ink.ORANGE,"Launch pad"],["station",Ink.TEAL,"Station"],["impact",Ink.RED,"Predicted impact"],
 		["dust",Ink.ORANGE,"Sandstorm"]]
 	var rect := legend_rect(c.size)
 	c.draw_style_box(SetDressing.drawn("plate"),rect)
@@ -115,6 +115,9 @@ func _paint_legend(c: Control, icy: bool) -> void:
 				c.draw_line(at+Vector2(4,0),at+Vector2(14,0),it[1],2)
 			"diamond": Ink.diamond(c,at,7,it[1])
 			"ship": c.draw_colored_polygon(PackedVector2Array([at+Vector2(10,0),at+Vector2(-7,-8),at+Vector2(-3,0),at+Vector2(-7,8)]),it[1])
+			"crew":
+				c.draw_circle(at,8,Color(.02,.07,.11))
+				c.draw_circle(at,5.5,it[1])
 			"pad": c.draw_rect(Rect2(at-Vector2(6,6),Vector2(12,12)),it[1],false,2.5)
 			"station":
 				Ink.helipad(c,at,7,Vector2(3,4),it[1],1,1.6)

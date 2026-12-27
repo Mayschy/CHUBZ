@@ -92,6 +92,7 @@ var orbital := preload("res://scripts/flight/orbital.gd").new()
 var puffins := preload("res://scripts/puffin/puffins.gd").new()
 var lands := preload("res://scripts/flight/kryos_field.gd").new()
 var probes := preload("res://scripts/flight/probes.gd").new()
+var marks := preload("res://scripts/flight/crew_marks.gd").new()
 ## Footprints and trails in the snow (v0.0.43).
 var tracks := preload("res://scripts/flight/snow_tracks.gd").new()
 ## Career breakdowns and repairs (scripts/flight/faults.gd).
@@ -147,7 +148,7 @@ func _ready() -> void:
 		pilot = preload("res://scripts/flight/dock_pilot.gd").new()
 		guided_design = true
 		hopper = true
-	if Workshop.matches_file("res://data/kryos_express.json",true) or Workshop.matches_file("res://data/husky.json",true):
+	if Workshop.matches_file("res://data/kryos_express.json",true) or Workshop.matches_file("res://data/husky.json",true) or Workshop.matches_file("res://data/colossus.json",true):
 		pilot = preload("res://scripts/flight/kryos_pilot.gd").new()
 		guided_design = true
 		hopper = true
@@ -162,6 +163,8 @@ func _ready() -> void:
 	flight_hud.setup()
 	boarding.camera = camera
 	boarding.chart = chart
+	chart.crew = func() -> Array: return marks.crew().map(func(row): return [_planet(row[0].global_position),row[1],row[2],row[3]])
+	chart.visibility_changed.connect(_map_shown)
 	boarding.mission = mission
 	boarding.ground = ground
 	boarding.axis = _axis
@@ -198,7 +201,7 @@ func _ready() -> void:
 		net = preload("res://scripts/net/flight_net.gd").new()
 		net.flight = self
 		add_child(net)
-	for part in [ignite_wait,watch,orbital,tracks,puffins,lands,probes]:
+	for part in [ignite_wait,watch,orbital,tracks,puffins,lands,probes,marks]:
 		part.flight = self
 		add_child(part)
 	warp = preload("res://scripts/flight/warp.gd").new()   # v22 warp, after net (outside check)
@@ -234,20 +237,33 @@ func _take_seat() -> void:
 	camera.current = true
 
 
+func _planet(p: Vector3) -> Vector3:
+	var q: PackedFloat64Array = world.planet(p)
+	return Vector3(q[0],q[1],q[2])
+
+
+## Outside, with the map in the hands: the Chubz stands still and the mouse belongs to the map.
+func _map_shown() -> void:
+	if not boarding.outside: return
+	if is_instance_valid(boarding.player): boarding.player.active = not chart.visible
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if chart.visible else Input.MOUSE_MODE_CAPTURED
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	camera_rig.handle_input(event)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not event.is_pressed() or event.is_echo() or boarding.outside:
+	if not event.is_pressed() or event.is_echo():
 		return
-	if event.physical_keycode==KEY_M:
+	if event.physical_keycode==KEY_M and not (boarding.outside and (mission.open or people.talking())):
 		chart.visible = not chart.visible
 		return
 	if chart.visible and event.physical_keycode==KEY_F:
 		chart.focus = not chart.focus
 		chart.queue_redraw()
 		return
+	if boarding.outside: return
 	if event.physical_keycode==KEY_I:
 		# Every seated Chubz may look around inside its own capsule or pod.
 		if boarding.seat=="chair": chairs.toggle()

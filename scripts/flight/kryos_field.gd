@@ -140,8 +140,8 @@ func _build(id := "flag") -> void:
 				_grove(f,Vector2.from_angle(a)*(215.0+40.0*sin(k*2.3)),70.0,16,20,900+k)
 		"caves":
 			_cave()
-			_around("boulder",12,130.0,330.0,Vector2(2,11),KryosRocks.paint(Color("#b9bdc6"),.9),34)
-			_around("arch",2,210.0,320.0,Vector2(20,34),KryosRocks.paint(Color("#b9bdc6"),.9),35)
+			_around("boulder",30,126.0,400.0,Vector2(2,11),KryosRocks.paint(Color.WHITE,.35),34)
+			_around("arch",2,210.0,320.0,Vector2(20,34),KryosRocks.paint(Color.WHITE,.4),35)
 		"summit": _around("spike",9,118.0,172.0,Vector2(3,10),KryosRocks.paint(Color("#7d8290"),.8),31)
 		"glass": _around("berg",11,150.0,470.0,Vector2(5,20),KryosRocks.paint(Color.WHITE,1.0,1.0),32)
 		"plain": _around("boulder",3,290.0,420.0,Vector2(6,15),KryosRocks.paint(Color("#6f6a68"),.55),33)
@@ -230,7 +230,7 @@ func _cave() -> void:
 		var part := String(mesh.name)
 		mesh.lod_bias = 6.0
 		match part:
-			"Cave","Rubble": mesh.material_override = KryosRocks.paint(Color.WHITE,1.0)
+			"Cave","Rubble": mesh.material_override = KryosRocks.paint(Color.WHITE,.5)
 			"Drifts": mesh.material_override = KryosRocks.paint(Color.WHITE,1.0,0.0,1.0)
 			"Icicles":
 				var ice := StandardMaterial3D.new()

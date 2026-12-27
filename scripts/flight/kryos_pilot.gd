@@ -49,6 +49,28 @@ func toggle(f: FlightSession) -> void:
 	status = "Resume"
 
 
+func _stages() -> int:
+	return Workshop.stages
+
+
+## The solid boosters are empty.
+func _burnt(b: RocketBody) -> bool:
+	for row in b.stack.entries:
+		if row.id in ["booster","big_booster"] and row.remaining>0.0: return false
+	return true
+
+
+## Propellant above the plasma engine: what is left when the lower tanks run dry.
+static func upper(b: RocketBody) -> float:
+	var floor_y := INF
+	var sum := 0.0
+	for i in b.stack.entries.size():
+		if b.stack.entries[i].id=="aurora": floor_y = b.stack.positions[i].y
+	for i in b.stack.entries.size():
+		if b.stack.positions[i].y>floor_y and not b.stack.parts[i].solid: sum += b.stack.parts[i].propellant
+	return sum
+
+
 func _burn(f: FlightSession, accel: Vector3) -> void:
 	var b := f.rocket
 	var amount := accel.length()
@@ -59,7 +81,7 @@ func _burn(f: FlightSession, accel: Vector3) -> void:
 	var rate := minf(1.05,axis.angle_to(target)*4.0)
 	b.angular_velocity = turn.normalized()*rate
 	b.steering = Vector3.ZERO
-	var available := 360000.0*(RocketForces.aurora_limit(b.altitude()) if f.stage==2 else 1.0)
+	var available := 360000.0*(RocketForces.aurora_limit(b.altitude()) if f.stage>=_stages() else 1.0)
 	var power := clampf(amount*b.mass/available,0,1)*smoothstep(.88,.999,axis.dot(target))
 	if amount<.025: power = 0
 	f.throttle_command = power
@@ -94,10 +116,11 @@ func step(f: FlightSession) -> void:
 	resume = mode
 	match mode:
 		"Launch":
-			if f.stage==1 and b.fuel<=9550:
+			# Colossus drops its four Stampedes first, then all of them let go of the lower tanks.
+			if f.stage<_stages() and (_burnt(b) if f.stage<_stages()-1 else b.fuel<=upper(b)+10.0):
 				f._ignite()
 				return
-			if f.stage==1 or h<34000:
+			if f.stage<_stages() or h<34000:
 				_burn(f,up*36.0-side*.05)
 			else:
 				mode = "Parking orbit"

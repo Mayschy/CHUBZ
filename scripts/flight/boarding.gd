@@ -169,6 +169,7 @@ func _input(event: InputEvent) -> void:
 	var code: int = event.physical_keycode if event.physical_keycode else event.keycode
 	if code==KEY_F and not event.pressed:
 		wait_release = false
+	if outside and chart.visible: return     # F and the rest belong to the map
 	if eva.active:
 		var people: Node = get_parent().people
 		if people and (people.talking() or code==KEY_E and people.latch.addressed()): return     # E talks at the window of the station
@@ -372,7 +373,7 @@ func _physics_process(dt: float) -> void:
 				label.text = eva.watch(self) + ("\n" + notice if notice else "")
 		return
 	var people: Variant = get_parent().get("people")
-	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED and not mission.open and not (people and people.talking()):
+	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED and not mission.open and not chart.visible and not (people and people.talking()):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	# Finding the hatches walks every part of every body: once per tick is enough.
 	var list := boardable()

@@ -15,10 +15,12 @@ const SPACE = Color("#040b16")
 const PANEL_W := Panels.WIDTH
 
 var telemetry: Telemetry
+var crew := Callable()          # -> [[planet point, name, colour, is it me]] of everybody outside
 var goal: StringName = &""      # where the running contract wants the ship now (jobs.gd)
 var angles: Vector2 = Vector2(0,.38)
 var zoom: float = 1.0
 var focus: bool = false
+var walked: bool = false        # opened by a Chubz on foot the last time
 var flat: bool = false
 var view: Basis = Basis.IDENTITY
 var center: Vector2 = Vector2.ZERO
@@ -75,7 +77,28 @@ func _opened() -> void:
 		_find_sun()
 		fit_scale = 0
 		chart_auto = true
+		var me := _me()
+		if me!=Vector3.ZERO:
+			# On foot it opens where he stands, close enough to tell him from the ship.
+			var d := me.normalized()
+			angles = Vector2(-atan2(d.x,d.z),clampf(atan2(d.y,Vector2(d.x,d.z).length()),-1.5,1.5))
+			zoom = 7.0
+			focus = true
+		elif walked:
+			zoom = 1.0
+			focus = false
+		walked = me!=Vector3.ZERO
 		refresh()
+
+
+func _outside() -> Array:
+	return crew.call() if crew.is_valid() else []
+
+
+func _me() -> Vector3:
+	for row in _outside():
+		if row[3]: return row[0]
+	return Vector3.ZERO
 
 
 func _exit_tree() -> void:
@@ -118,7 +141,7 @@ func _gui_input(event: InputEvent) -> void:
 		if flat and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			chart_auto = false
 			chart_zoom = clampf(chart_zoom*(1.14 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1/1.14),1,8)
-		elif event.button_index==MOUSE_BUTTON_WHEEL_UP: zoom = minf(6,zoom*1.14)
+		elif event.button_index==MOUSE_BUTTON_WHEEL_UP: zoom = minf(40,zoom*1.14)
 		elif event.button_index==MOUSE_BUTTON_WHEEL_DOWN: zoom = maxf(.08,zoom/1.14)
 		if event.button_index==MOUSE_BUTTON_LEFT:
 			for i in 2:
@@ -161,7 +184,8 @@ func _update() -> void:
 	panels.show_flight(b,coast,flat)
 	_frame()
 	if focus and not flat:
-		center += center-project(r)
+		var me := _me()
+		center += center-project(me if me!=Vector3.ZERO else r)
 	path.clear()
 	for p in coast.track:
 		path.append(project(p))
@@ -343,6 +367,7 @@ func _paint_globe(c: CanvasItem) -> void:
 	if World.icy:
 		_kryos(c)
 		_ship(c,project(r),project(r+b.velocity*10)-project(r),hidden(r))
+		_people(c)
 		return
 	var system = preload("res://scripts/flight/celestial_system.gd")
 	var satellite: Vector3 = system.position(system.KRYOS,Navigation.world_seconds)
@@ -376,6 +401,23 @@ func _paint_globe(c: CanvasItem) -> void:
 		_station(c,project(spot),station,hidden(spot))
 	# Ship.
 	_ship(c,project(r),(project(r+b.velocity*10)-project(r)),hidden(r))
+	_people(c)
+
+
+## Everybody who is not in the ship, with his name and how far the ship is.
+func _people(c: CanvasItem, rect := Rect2()) -> void:
+	var flat_map := rect.has_area()
+	for row in _outside():
+		var p: Vector3 = row[0]
+		var at := _chart_point(rect,_uv(p)) if flat_map else project(p)
+		if flat_map and not rect.has_point(at): continue
+		var tint := Color(row[2],.45 if not flat_map and hidden(p) else 1.0)
+		c.draw_circle(at,8.0,Color(.02,.07,.11,.9*tint.a))
+		c.draw_circle(at,5.5,tint)
+		c.draw_arc(at,8.0,0,TAU,24,Color(1,1,1,.85*tint.a),1.5,true)
+		if row[3]: c.draw_arc(at,11+pulse/1.6*16,0,TAU,36,Color(tint,(1-pulse/1.6)*tint.a),2,true)
+		var gap := p.distance_to(telemetry.radial)
+		_label(c,at+Vector2(15,-8),"%s   %s" % [String(row[1]).to_upper(),"%.0f m to the ship" % gap if gap<1000.0 else Ink.km(gap)+" to the ship"],tint,15)
 
 
 ## Kryos: the flag, and once enough is mapped the six places for a base with what they are good for.
@@ -603,6 +645,7 @@ func _paint_chart(c: CanvasItem) -> void:
 	if rect.has_point(ship):
 		var ahead := _chart_point(rect,_uv(b.radial+b.velocity*20))
 		_ship(c,ship,ahead-ship if ahead.distance_to(ship)<rect.size.x*.3 else Vector2.ZERO,false)
+	_people(c,rect)
 	Ink.text(c,rect.position+Vector2(0,-14),"GROUND TRACK  ·  north up  ·  pad at 0°, 0°",Ink.ICE,15,"caps")
 
 

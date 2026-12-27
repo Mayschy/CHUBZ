@@ -161,6 +161,9 @@ func _process(dt: float) -> void:
 			suit.targets[i] = suit.transform.affine_inverse()*grips[i] if hugging and grips.size()==2 else suit.to_local(cargo_hands[i] if hugging else grip.hand_point(i))
 		else:
 			suit.targets[i] = null
+	# Whoever carries need not know which hand is which: each takes the end on its own side.
+	if hugging and not holding_rail and suit.targets[0].x>suit.targets[1].x:
+		suit.targets = [suit.targets[1],suit.targets[0]]
 	suit.partner_hand = null
 	if action==11 and is_instance_valid(partner):
 		suit.partner_hand = suit.to_local((global_position+partner.global_position)*.5)+Vector3.UP*1.42

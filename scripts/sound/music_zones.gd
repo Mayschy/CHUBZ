@@ -18,7 +18,7 @@ static func music_zone(dir: Vector3, altitude: float, top: float, snow: bool, bl
 	if altitude>=top:
 		return "storm_orbit" if storm else "space"
 	if storm and altitude>STORM_LOW:
-		return "storm_close"
+		return "storm_orbit"                # v0.0.44.6: the calm one all the way down, no "storm_close"
 	if blizzard and altitude<STORM_LOW:
 		return "blizzard"
 	if snow and altitude<STORM_LOW:
@@ -48,7 +48,7 @@ static func flight_theme(dir:Vector3,height:float,vertical:float,icy:bool,top:fl
 	var route:=route_music(height,icy,top,vertical>1.)
 	if icy or route=="deep": return route
 	if height>70000: return music_zone(dir,height,top,false)
-	if dir.z>STORM_COS and height>=STORM_LOW: return "storm_close"
+	if dir.z>STORM_COS and height>=STORM_LOW: return "storm_orbit"
 	if route=="ascent": return route
 	if height>=top and vertical>=-1: return "space"
 	if Stations.distance(Stations.by_id(&"polar"),dir)<BLIZZARD_RADIUS and height<STORM_LOW: return "blizzard"

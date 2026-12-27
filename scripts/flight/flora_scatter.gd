@@ -112,7 +112,9 @@ func _frozen_cell(a: PackedFloat64Array, f: Basis, ci: int, cj: int, rng: Random
 				if pick<.8: _push(buffers.drift,turn.scaled_local(Vector3(2.2,.45,1.1)*size),place,Color("#f4f4f0"))
 				else: _push(buffers.rock,turn.scaled_local(Vector3.ONE*size*.7),place,Color("#5e5a5c"))
 			3:      # rubble and towers of old ice
-				if pick<.55: _push(buffers.rock_snow,turn.scaled_local(Vector3(1.0,.8,1.2)*size*1.6),place,Color("#8b929e"))
+				if Vector3(s[0],s[1],s[2]).normalized().distance_to(near.dir)*75000.0<470.0:      # the stony bowl round the cave
+					_push(buffers.rock,turn.scaled_local(Vector3(1.0,look.randf_range(.55,1.1),1.2)*size*(.7 if pick<.7 else 1.5)),place,[Color("#6d6f76"),Color("#5b5c63"),Color("#7d7b7c")][look.randi()%3])
+				elif pick<.55: _push(buffers.rock_snow,turn.scaled_local(Vector3(1.0,.8,1.2)*size*1.6),place,Color("#8b929e"))
 				elif pick<.85: _push(buffers.ice,turn.scaled_local(Vector3(1.0,look.randf_range(1.0,2.6),1.0)*size*1.3),place,Color("#7fbdd8"))
 				else: _push(buffers.drift,turn.scaled_local(Vector3(1.3,.7,1.0)*size),place,Color("#dce9f3"))
 			4:      # crusts and warm stones

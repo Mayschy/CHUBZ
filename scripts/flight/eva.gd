@@ -308,7 +308,7 @@ func tick(b, dt: float) -> void:
 	station = orbital
 	cable.drum = REACH if orbital.state==orbital.PULLED else maxf(Rope.DRUM,minf(cable.drum,cable.length))
 	var thrust := Vector3.ZERO
-	if not b.mission.open and not b.get_parent().people.talking():
+	if not b.mission.open and not b.chart.visible and not b.get_parent().people.talking():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		var d: Vector2 = p.direction()
 		thrust = (p.basis*p.head.basis).orthonormalized()*Vector3(d.x,0,d.y)

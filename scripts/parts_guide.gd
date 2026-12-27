@@ -52,7 +52,7 @@ const ABOUT := {
 	"crew_rail": "Track for the jump seat. No charge. The chair weighs 60 kg, every further section 3.",
 	"fin": "Keeps the pointed end in front.",
 	"wing": "Larger fin for larger doubts.",
-	"lamp": "Work light for night landings.",
+	"lamp": "Flat amber beacon. It blinks, so nobody can say they did not see you.",
 	"battery": "Stores electricity for the plasma engine and the lamps.",
 	"solar": "Folding panel, charges the batteries in sunlight.",
 	"sunbook": "Large folding panel for long flights.",

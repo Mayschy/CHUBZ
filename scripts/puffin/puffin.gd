@@ -52,6 +52,7 @@ var wide := false                     # let it slide
 var boost := false
 # what it does (copies get these from the driver's machine)
 var burning := false
+var spent := false                     # ran dry: they light again only after Shift is let go
 var charge := .5
 var slip := 0.0
 var air := 0.0                        # s since the cushion lost the ground
@@ -63,6 +64,8 @@ var thud := 0.0                       # m/s of the last landing, taken by puffin
 var _yaw := 0.0
 var _grip := GRIP
 var _falling := 0.0
+var _climb := 0.0                     # s on the way up a ramp or a bank
+var _passes := {}                     # kickers whose heap the hull goes through just now
 var still := 0.0
 
 var mine := false                     # simulated here
@@ -171,6 +174,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var at := state.transform
 	var up: Vector3 = flight.world.up(at.origin)
 	var space := state.get_space_state()
+	_kickers(at.origin,state.linear_velocity)
 	var feet := []
 	var low := INF
 	var mean := 0.0
@@ -198,7 +202,11 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			last_air = air
 		air = 0.0
 		_falling = 0.0
+		var pace := v.length()
 		v = _slide(v,n,dt)
+		# A ramp turns the motion upwards, it takes nothing of it. Long hills do.
+		_climb = _climb+dt if v.dot(up)>.08*pace else maxf(0.0,_climb-dt*4.0)
+		if _climb>0.0 and _climb<1.6 and gas>0.0 and v.length()<pace: v = v.normalized()*pace
 		var lift := (HOVER-low)*(90.0 if low<HOVER else 34.0)-v.dot(n)*(13.0 if low<HOVER else 7.0)
 		v += n*clampf(lift,-26.0,120.0)*dt
 	else:
@@ -209,7 +217,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		_boost(dt)
 		if burning and v.dot(f)<TOP[&"snow"]*BOOST: v += f*BOOST_PUSH*.55*dt
 		slip = 0.0
-		charge = minf(1.0,charge+TRICKLE*dt)
+		if not burning: charge = minf(1.0,charge+TRICKLE*dt)
 		_yaw = lerpf(_yaw,-steer*TURN*(1.6 if wide else .7),1.0-exp(-2.5*dt))
 	if on and low<.05: at.origin += n*(.05-low)*.6
 	var fall: Vector3 = flight.ground.away(at.origin) if cliff or low< -2.0 else Vector3.ZERO
@@ -229,9 +237,30 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	still = still+dt if v.length()<.08 and empty() and on else 0.0
 
 
+## Up a kicker the cushion alone carries it: at 30 m/s the hull would touch the heap inside.
+## From behind and from the side the heap is as solid as it looks.
+func _kickers(p: Vector3, v: Vector3) -> void:
+	for body: Node3D in get_tree().get_nodes_in_group("chubz_kicker"):
+		var free := false
+		if p.distance_squared_to(body.global_position)<400.0:
+			var q := body.to_local(p)
+			free = -v.dot(body.global_basis.z.normalized())>v.length()*.45 and absf(q.x)<PuffinField.WIDTH*.5+.6 and q.z>-PuffinField.LENGTH*.5-1.5
+		if free==_passes.has(body): continue
+		if free: _passes[body] = true
+		else: _passes.erase(body)
+		for heap in body.find_children("*","StaticBody3D",true,false):
+			if free: add_collision_exception_with(heap)
+			else: remove_collision_exception_with(heap)
+
+
 func _boost(dt: float) -> void:
-	burning = boost and charge>(0.0 if burning else START)
-	if burning: charge = maxf(0.0,charge-BURN*dt)
+	if not boost: spent = false
+	burning = boost and not spent and charge>(0.0 if burning else START)
+	if not burning: return
+	charge = maxf(0.0,charge-BURN*dt)
+	if charge<=0.0:
+		burning = false
+		spent = true
 
 
 func _slide(v: Vector3, n: Vector3, dt: float) -> Vector3:
@@ -265,7 +294,7 @@ func _slide(v: Vector3, n: Vector3, dt: float) -> Vector3:
 		along = now.x
 		aside = now.y
 	slip = absf(aside)
-	charge = clampf(charge+(TRICKLE+(FILL*clampf(slip/16.0,0.0,1.0) if slip>SLIP else 0.0))*dt,0.0,1.0)
+	if not burning: charge = clampf(charge+(TRICKLE+(FILL*clampf(slip/16.0,0.0,1.0) if slip>SLIP else 0.0))*dt,0.0,1.0)
 	var quick := clampf(absf(along)/TOP[&"snow"],0.0,1.0)
 	var way := -1.0 if along<-1.0 else 1.0
 	var want := -steer*way*TURN*lerpf(1.0,.78,quick)*(1.4 if loose else 1.0)
@@ -298,6 +327,7 @@ func pack(stamp: float) -> Array:
 
 
 const Snapshots := preload("res://scripts/net/snapshots.gd")
+const PuffinField := preload("res://scripts/puffin/puffin_field.gd")
 const DELAY := .1
 
 

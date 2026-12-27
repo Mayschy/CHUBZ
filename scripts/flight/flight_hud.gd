@@ -87,6 +87,7 @@ func setup() -> void:
 	home_prompt.hide()
 	var map_layer := CanvasLayer.new()
 	map_layer.layer = 10
+	map_layer.set_meta("keep_outside",true)
 	flight.add_child(map_layer)
 	flight.chart.telemetry = flight.telemetry
 	flight.chart.hide()

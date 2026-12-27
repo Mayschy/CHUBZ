@@ -32,9 +32,20 @@ var raise: float = 0.0
 func _ready() -> void:
 	var room := Node3D.new()
 	add_child(room)
-	SetDressing.sky(room,true)
+	# v0.0.44.6: a dim cabin, the light stays on the Chubz.
+	var world: WorldEnvironment = SetDressing.sky(room,true)
+	world.environment.ambient_light_energy = .32
+	for light in room.find_children("*","DirectionalLight3D",true,false): light.light_energy = .55
 	var set_piece: Node3D = preload("res://assets/models/portrait_interior.glb").instantiate()
 	room.add_child(set_piece)
+	for mesh: MeshInstance3D in set_piece.find_children("*","MeshInstance3D",true,false):
+		for i in mesh.mesh.get_surface_count():
+			var skin := mesh.get_active_material(i) as BaseMaterial3D
+			if not skin: continue
+			skin = skin.duplicate()
+			skin.albedo_color = skin.albedo_color*Color(.50,.52,.56,1.0)
+			skin.emission_energy_multiplier *= .6
+			mesh.set_surface_override_material(i,skin)
 	var pane := MeshInstance3D.new()
 	var quad := QuadMesh.new()
 	quad.size = Vector2(.60,.60)
@@ -47,8 +58,8 @@ func _ready() -> void:
 	room.add_child(suit)
 	suit.seated = true
 	# Warm key over the camera, cool rim behind the seat, soft glow on the set.
-	for row in [[Vector3(-1.0,1.85,1.7),"ffe4cc",.55,5.],[Vector3(1.0,1.75,-.35),"58dbff",.85,3.],
-			[Vector3(-.35,2.15,-.35),"ffd2a0",.40,2.6],[Vector3(.75,.55,-.2),"ffb27a",.30,2.]]:
+	for row in [[Vector3(-1.0,1.85,1.7),"ffe4cc",.40,5.],[Vector3(1.0,1.75,-.35),"58dbff",.42,3.],
+			[Vector3(-.35,2.15,-.35),"ffd2a0",.17,2.6],[Vector3(.75,.55,-.2),"ffb27a",.13,2.]]:
 		Props.lamp(room,row[0],Color(row[1]),row[3],row[2]).light_specular = .4
 	var camera := Camera3D.new()
 	camera.position = Vector3(0,1.20,2.62)

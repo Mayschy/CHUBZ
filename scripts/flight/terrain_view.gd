@@ -62,6 +62,8 @@ func _ready() -> void:
 	ground.set_shader_parameter("crystals",Vector3(KryosLands.CRYSTALS.x,KryosLands.CRYSTALS.y,KryosLands.CRYSTALS_R))
 	var basin := KryosRegions.frame(KryosRegions.site(&"steam").dir)
 	ground.set_shader_parameter("basin_up",basin.y)
+	ground.set_shader_parameter("hollow_up",KryosRegions.site(&"caves").dir.normalized())
+	for which in ["color","normal"]: ground.set_shader_parameter("rock_"+which,load("res://assets/textures/parts/kryos_rock_%s.webp" % which))
 	ground.set_shader_parameter("basin_x",basin.x)
 	ground.set_shader_parameter("basin_y",basin.z)
 	ground.set_shader_parameter("basin_vents",PackedVector2Array(KryosRegions.VENTS.map(func(v): return v[0])))

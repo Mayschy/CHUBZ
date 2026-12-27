@@ -21,6 +21,7 @@ const STOP_AGL := 2000.0
 const CANOPY_MAX := 4
 const CANOPY_AGL := 70.0
 const NOTE_SECONDS := 4.0
+const LOW_ORBIT := 10000.0            # m, lowest point of an orbit round Kryos that may run at x10
 const BASE_TICKS := 60
 const BASE_STEPS := 8
 
@@ -229,7 +230,11 @@ func _space_limit(target: int) -> String:
 	if flight.orbital.docked(): return ""
 	if flight.orbital.busy() or flight.orbital.met and flight.orbital.gap() < 30000.0:
 		return "station ahead: x4 maximum" if target > 4 else ""
-	if target >= 10 and b.world.icy: return "Kryos proximity: x4 maximum"
+	if target >= 10 and b.world.icy:
+		# Once round Kryos takes a while: x10 on an orbit that holds by itself.
+		if target > 10: return "Kryos proximity: x10 maximum"
+		if flight.throttle_command > 0 or b.throttle > 0 or b.delivered_thrust > 0: return "cut engines for x10 (X)"
+		return "" if steady() else "x10 needs a stable orbit above %d km" % int(LOW_ORBIT*.001)
 	if target == 100:
 		if b.altitude() < 200000.0:
 			return "x100 requires 200 km altitude"
@@ -242,6 +247,14 @@ func _space_limit(target: int) -> String:
 	elif target == 10 and b.altitude() < 70000.0:
 		return "x10 requires 70 km altitude"
 	return ""
+
+
+## A closed orbit round Kryos that touches neither the ground nor the thin air.
+func steady() -> bool:
+	var b := flight.rocket
+	var p: PackedFloat64Array = b.world.planet(b.global_position)
+	var o := preload("res://scripts/flight/orbit.gd").solve(Vector3(p[0],p[1],p[2]),b.linear_velocity)
+	return o.has("ap") and o.pe > LOW_ORBIT and o.ap < 400000.0
 
 
 ## Why a running warp must stop now, or "".

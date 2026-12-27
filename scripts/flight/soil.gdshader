@@ -36,6 +36,10 @@ uniform vec3 basin_up = vec3(0.);     // Steam Basin (kryos_field.gd): its frame
 uniform vec3 basin_x;
 uniform vec3 basin_y;
 uniform vec2 basin_vents[12];
+uniform vec3 hollow_up = vec3(0.);    // Hollow Ice: the bowl round the cave is bare rock (v0.0.44.6)
+uniform sampler2D rock_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rock_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+#define SIDES(t,s) (textureGrad(t,p.zy/s,dx.zy/s,dy.zy/s).rgb*weights.x+textureGrad(t,p.xz/s,dx.xz/s,dy.xz/s).rgb*weights.y+textureGrad(t,p.xy/s,dx.xy/s,dy.xy/s).rgb*weights.z)
 varying vec3 local;
 varying vec3 weights;
 varying vec4 cover;
@@ -224,6 +228,26 @@ void fragment() {
 			strata = mix(strata,vec3(.27,.07,.05),(1.-smoothstep(.30,.38,thin))*.6);
 			strata *= .86+.5*(thin-.5)+.5*patch;
 			albedo = mix(albedo,strata*mix(vec3(1.),vec3(.78,.68,.80),shade*.6),wall*.9);
+		}
+	}
+
+	if (moon && dot(zenith,hollow_up)>.99995) {
+		// The same broken stone as the cave, in two sizes; a little blown snow in the hollows.
+		float far = length(zenith-hollow_up)*radius+macro*120.+patch*50.;
+		float stony = 1.-smoothstep(430.,540.,far);
+		if (stony>.0) {
+			float away = smoothstep(25.,160.,dist);
+			vec3 close = SIDES(rock_color,4.);
+			vec3 wide = SIDES(rock_color,16.);
+			vec3 stone = mix(close,wide,.35+.5*away)*mix(1.,.62+1.5*wide.g,.6)*(.92+patch*1.3+macro*.7);
+			float lies = smoothstep(.10,.20,patch*.75+macro*.45+clods*.12-steep*.5)*.75;
+			stone = mix(stone,vec3(.68,.75,.83)*(1.+clods*.3),lies);
+			albedo = mix(albedo,stone,stony);
+			vec3 nx = textureGrad(rock_normal,p.zy/4.,dx.zy/4.,dy.zy/4.).xyz*2.-1.;
+			vec3 ny = textureGrad(rock_normal,p.xz/4.,dx.xz/4.,dy.xz/4.).xyz*2.-1.;
+			vec3 nz = textureGrad(rock_normal,p.xy/4.,dx.xy/4.,dy.xy/4.).xyz*2.-1.;
+			tilt -= (vec3(0.,-nx.y,nx.x)*weights.x*sign(n.x)+vec3(ny.x,0.,-ny.y)*weights.y+vec3(nz.x,-nz.y,0.)*weights.z)*stony*(1.-lies)*(1.-away*.7);
+			snow *= 1.-stony;
 		}
 	}
 
