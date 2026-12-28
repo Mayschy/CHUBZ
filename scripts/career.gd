@@ -123,7 +123,7 @@ static func puffins() -> int:
 
 ## What the crew may load: its own, or the one that comes with the contract.
 static func at_hand() -> int:
-	return maxi(puffins(),1 if KryosBase.stormy() else 0)
+	return maxi(puffins(),1 if KryosBase.stormy() or KryosBase.homely() else 0)
 
 
 ## Careers of v0.0.43 kept a yes or no here.
@@ -238,6 +238,7 @@ static func leave(scene: Node, path: String) -> String:
 	if path!=PAD:
 		Contracts.save()
 		return path
+	if KryosBase.waking: return path      # that rocket was paid for when it left
 	note = refusal()
 	if note!="": return HALL
 	charge()

@@ -132,7 +132,7 @@ func _air() -> void:
 
 ## 0 where a rock, the rocket, a wall or a roof keeps the wind off, else 1.
 func open(p: Vector3, skip := []) -> float:
-	if flight.rocket.on_ground and flight.ice._to_ship(p)<6.0: return 0.0
+	if flight.rocket.on_ground and flight.ice._to_ship(p)<6.0 or flight.home.inside(p+flight.world.up(p)*.4): return 0.0
 	var up: Vector3 = flight.world.up(p)
 	var from := p+up*.8
 	var space := get_world_3d().direct_space_state
@@ -228,14 +228,18 @@ func _break(k: int) -> void:
 	if order.is_empty(): return
 	if k==2: _hurt(order[0],KryosBase.LYING|KryosBase.LOOSE)
 	elif k==5 and KryosBase.stormy() and order.size()>1 and Contracts.base().lost.is_empty(): _hurt(order[1],KryosBase.HEADLESS)
-	elif k==7 and not KryosBase.stormy() and hash(key)%3==0 and order.size()>1: _hurt(order[1],KryosBase.LYING|KryosBase.LOOSE)
+	elif k==7 and Contracts.base().mast!=2 and not KryosBase.stormy() and hash(key)%3==0 and order.size()>1: _hurt(order[1],KryosBase.LYING|KryosBase.LOOSE)
 	elif k==9:
 		var b := Contracts.base().duplicate(true)
 		b.storms = int(b.storms)+1
 		if KryosBase.stormy(): b.storm = 1
 		Contracts.set_base(b)
-		for i in 3:
-			if flight.ice.power[i]!=flight.ice.NONE and not i in kept: _tell(["off",i])
+		# What hangs on the mast is laid well: one cable at most.
+		var tight: bool = b.mast==2
+		for i in order:
+			if tight and flight.ice.NONE in flight.ice.power: break
+			if flight.ice.power[i]==flight.ice.NONE or i in kept: continue
+			flight.ice._tell(["off",i])
 
 
 func _hurt(i: int, bits: int) -> void:
@@ -244,7 +248,7 @@ func _hurt(i: int, bits: int) -> void:
 	if bits&KryosBase.HEADLESS: b.lost = [snappedf(goal.x,.1),snappedf(goal.y,.1)]
 	Contracts.set_base(b)
 	work[i] = 0.0
-	if flight.ice.power[i]!=flight.ice.NONE: _tell(["off",i])
+	if flight.ice.power[i]!=flight.ice.NONE: flight.ice._tell(["off",i])
 	_tell(["storm","hurt",i,bits])
 
 
@@ -788,7 +792,7 @@ func _sound() -> void:
 		var cam := get_viewport().get_camera_3d()
 		var near := seen(cam.global_position) if cam else 0.0
 		loud = near*(.10+.30*howl+.32*minf(1.2,wind))*Navigation.sound.effects*.01
-		if not flight.boarding.outside: loud *= .35
+		if not flight.boarding.outside or flight.home.indoors: loud *= .35
 	if loud<=.002:
 		if gauze.playing: gauze.stop()
 		return

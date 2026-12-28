@@ -211,8 +211,22 @@ func resume() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
+## Host and Solo, from the hangar: the next flight begins in the dome on Kryos, beside the rocket left there.
+func wake() -> void:
+	if not KryosBase.can_wake(): return
+	to_bed = true
+	go(PAD)
+
+
+var to_bed := false
+
+
 func go(path: String) -> void:
 	var scene := get_tree().current_scene
+	if scene is FlightSession and not Session.is_client(): scene.home.keep_ship()
+	if not Session.is_client():
+		KryosBase.waking = to_bed and path==PAD
+		to_bed = false
 	# Revalidate after confirmation. The online world keeps moving behind Esc.
 	if path==HALL and scene is FlightSession and not Session.is_client() and not Career.on() and not scene.can_return_home():
 		resume()
@@ -327,6 +341,7 @@ func pause_game() -> void:
 		pass                    # the host decides where everyone goes
 	elif workshop or hall:
 		button(rows,"Go to Launch Pad",go.bind(PAD)).disabled = not Workshop.valid() or Career.refusal()!=""
+		if KryosBase.can_wake(): button(rows,"Wake up at the Base on Kryos",wake)
 	else:
 		# v22: the ways home of the old mission plate (Relaunch / Return), host and Solo.
 		button(rows,"Relaunch from Pad",leave.bind(PAD))

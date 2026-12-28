@@ -40,7 +40,7 @@ func _pending() -> String:
 func ready() -> bool:
 	# Online the cockpit may belong to another player: ask the net layer.
 	var away: bool = flight.net.pilot_away() if flight.net else flight.boarding.outside
-	return not (flight.eva_busy() or away or flight.rocket.broken or flight.stage>=Workshop.stages)
+	return not (flight.eva_busy() or away or flight.rocket.broken or flight.stage>=Workshop.aloft)
 
 
 func ignite() -> void:

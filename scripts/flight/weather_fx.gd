@@ -191,7 +191,7 @@ func apply(eye: Vector3, dir: Vector3, altitude: float, fresh_light: bool, delta
 	if sand>0:
 		wind = Terrain.main().wind.slide(dir).normalized()
 	if base>.1: wind = (flight.storm.way(dir)-dir*.06).normalized()
-	var inside: bool = flight.cockpit.active
+	var inside: bool = flight.cockpit.active or flight.home.indoors
 	var flakes := clampf(storm*.3+blizzard+sand,0,1)*(0.0 if inside else 1.0)
 	if sandy != (sand>0):
 		sandy = sand>0

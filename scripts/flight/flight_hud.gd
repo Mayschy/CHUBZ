@@ -218,7 +218,7 @@ func refresh(t: FlightSession.Telemetry, delta: float) -> void:
 	vehicle.lights = Workshop.lights
 	vehicle.engines = flight.rocket.engines.size()
 	vehicle.stage = flight.stage
-	vehicle.stages = Workshop.stages
+	vehicle.stages = Workshop.aloft
 	flight.hud.portraits = crew_panel.row_width()
 	_place_boarding_label()
 	if rcs_gauge:
@@ -235,7 +235,7 @@ func refresh(t: FlightSession.Telemetry, delta: float) -> void:
 	if t.warning and t.warning!=t.status: lines.append(t.warning)
 	flight.conditions.text = "\n".join(lines)
 	# One assignment: every change of a label lays its text out again.
-	var info := "Stage %d / %d    Engines %d\n" % [flight.stage,Workshop.stages,t.active_engines]
+	var info := "Stage %d / %d    Engines %d\n" % [flight.stage,Workshop.aloft,t.active_engines]
 	if flight.express == &"kryos":
 		var system = preload("res://scripts/flight/celestial_system.gd")
 		var k: Vector3 = system.position(system.KRYOS,Navigation.world_seconds)
@@ -264,8 +264,8 @@ func refresh(t: FlightSession.Telemetry, delta: float) -> void:
 		elif flight.guided_design and (flight.stage==0 or flight.pilot.mode or (flight.stage==2 and t.altitude_asl>t.air_top)):
 			info += "\nG   "+(flight.pilot.mode if flight.pilot.mode else "Guidance")+"     X   Cut"
 	flight.stage_info.text = info
-	flight.ignition.disabled = flight.eva_busy() or t.outside or flight.stage>=Workshop.stages or t.broken
-	flight.ignition.text = "Stage %d [Space]" % (flight.stage+1) if flight.stage<Workshop.stages else "Sequence complete"
+	flight.ignition.disabled = flight.eva_busy() or t.outside or flight.stage>=Workshop.aloft or t.broken
+	flight.ignition.text = "Stage %d [Space]" % (flight.stage+1) if flight.stage<Workshop.aloft else "Sequence complete"
 	flight.portrait.stable = t.orbit.get("pe",-1)>t.air_top
 	flight.portrait.react(t,delta)
 	crew_panel.react(t,delta)

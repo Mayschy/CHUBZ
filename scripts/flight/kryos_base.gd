@@ -7,6 +7,9 @@ extends RefCounted
 ## Since the storms (v0.0.46, base_storm.gd): hurt: [LYING | LOOSE | HEADLESS ×3], lost: [] or metres
 ## east and north of the landing place where a drill head lies, storm: 1 when the storm of the contract
 ## has been, storms: how many there were.
+## Since the house (v0.0.47, kryos_home.gd): mast, dome: 0 not there, 1 stands and wants the wrench or a
+## cable, 2 works. wires: what feeds each drill, kept between flights once it hangs on the mast.
+## ship: the rocket that stands there (base_ship.gd).
 
 const HOLES := 3
 const BLOCKS := 3                     # blocks of ice aboard that finish the contract
@@ -19,10 +22,15 @@ const FAR := 1800.0                    # m, nothing of ours is ever farther away
 const FALLBACK := "plain"
 
 static var _made := {}                # [site, seed] -> spots
+static var _plots := {}
+static var waking := false            # this flight begins in the beds of the dome
+const WINDOW := Vector3(-.891,0,.454) # the big window of the dome, in its own axes
+const MASTWARD := Vector3(.943,0,.33)
 
 
 static func blank() -> Dictionary:
-	return {"site": FALLBACK, "seed": 1, "found": [0,0,0], "drills": [0,0,0], "out": 0, "hurt": [0,0,0], "lost": [], "storm": 0, "storms": 0}
+	return {"site": FALLBACK, "seed": 1, "found": [0,0,0], "drills": [0,0,0], "out": 0, "hurt": [0,0,0], "lost": [], "storm": 0, "storms": 0,
+		"mast": 0, "dome": 0, "wires": [-2,-2,-2], "ship": {}}
 
 
 ## A book from a file or from the host, made safe.
@@ -47,12 +55,68 @@ static func read(data: Variant) -> Dictionary:
 		for i in HOLES: out.hurt[i] &= ~HEADLESS      # a head without a place is not lost
 	out.storm = 1 if int(data.get("storm",0))!=0 else 0
 	out.storms = maxi(0,int(data.get("storms",0)))
+	out.mast = clampi(int(data.get("mast",0)),0,2)
+	out.dome = clampi(int(data.get("dome",0)),0,2 if out.mast==2 else 1)
+	var wires: Variant = data.get("wires")
+	if wires is Array and wires.size()==HOLES and out.mast>0:
+		for i in HOLES:
+			var from := int(wires[i])
+			if out.drills[i]==1 and from!=i and (from==3 or from>=0 and from<HOLES): out.wires[i] = from
+	out.ship = BaseShip.read(data.get("ship"))
 	return out
 
 
 ## The contract that lives through the first storm.
 static func stormy() -> bool:
 	return running() and Contracts.current().get("storm",false)
+
+
+## The contract that builds the house.
+static func homely() -> bool:
+	return running() and Contracts.current().get("home",false)
+
+
+## The crew can begin a flight in its beds.
+static func can_wake() -> bool:
+	var b := Contracts.base()
+	return b.dome==2 and not b.ship.is_empty() and (running() or not Contracts.active())
+
+
+## Where the dome and the mast stand: {dome, mast: metres east and north, turn: of the dome}. The
+## most level ground 30 to 48 m from the rocket; the big window looks at it.
+static func plots() -> Dictionary:
+	var b := Contracts.base()
+	var id := [b.site,b.seed]
+	if _plots.has(id): return _plots[id]
+	var best := {}
+	var least := INF
+	for i in 64:
+		var q := Vector2.from_angle(TAU*i/32.0+.1*(b.seed%7))*(33.0 if i<32 else 44.0)
+		var turn := _angle(Vector3(-q.x,0,-q.y))-_angle(WINDOW)
+		var m := Basis(Vector3.UP,turn)*MASTWARD*10.5
+		var p := q+Vector2(m.x,m.z)
+		if not _free(b.site,q) or not _free(b.site,p) or spots().any(func(s): return s.distance_to(q)<22.0 or s.distance_to(p)<14.0): continue
+		var cost := _rough(q,4.6)+.6*_rough(p,2.6)+(.05 if i>=32 else 0.0)
+		if cost<least:
+			least = cost
+			best = {"dome": q,"mast": p,"turn": turn,"rough": cost}
+	if best.is_empty(): best = {"dome": Vector2(36,0),"mast": Vector2(36,11),"turn": 0.0,"rough": 0.0}
+	_plots[id] = best
+	return best
+
+
+static func _angle(v: Vector3) -> float:
+	return atan2(-v.z,v.x)
+
+
+static func _rough(q: Vector2, r: float) -> float:
+	var low := INF
+	var high := -INF
+	for k in 9:
+		var h := Terrain.frost(direction(q+(Vector2.from_angle(TAU*k/8.0)*r if k<8 else Vector2.ZERO)))
+		low = minf(low,h)
+		high = maxf(high,h)
+	return high-low
 
 
 static func whole() -> bool:
@@ -99,6 +163,9 @@ static func need() -> Dictionary:
 	if 0 in b.found: out.scanner = 1
 	var left: int = b.drills.count(0)
 	if left>0: out.drill = left
+	if homely():
+		if b.mast==0: out.mastbox = 1
+		if b.dome==0: out.domebox = 1
 	return out
 
 

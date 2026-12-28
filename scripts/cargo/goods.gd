@@ -41,6 +41,10 @@ const TABLE := {
 		"tag": "ICE from Kryos, too cold to melt", "ruin": ""},
 	"drillhead": {"title": "Drill head",
 		"tag": "DRILL HEAD  flew off, wants to go home", "ruin": ""},
+	"mastbox": {"title": "Folded mast",
+		"tag": "POWER MAST  put it on its place, then pull the lever", "ruin": ""},
+	"domebox": {"title": "Folded dome",
+		"tag": "DOME  put it on its place, pull the lever and run", "ruin": ""},
 	"probes": {"title": "Probe rack",
 		"tag": "SIX PROBES  push them off in orbit of Kryos", "ruin": "The rack is empty."},
 }

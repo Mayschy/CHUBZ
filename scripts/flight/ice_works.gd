@@ -24,6 +24,8 @@ const WAITING := 2                    # blocks beside a drill at which it waits
 const JAM := Vector2(26,48)           # s of work between two stops
 const NONE := -2
 const ROCKET := -1
+const MAST := 3                       # kryos_home.gd; 4 is the dome, which only takes
+const DOME := 4
 const OPEN := 1.6                     # s to unfold
 
 var flight
@@ -100,6 +102,7 @@ func done() -> bool:
 	if not flight.launched or not flight.world.icy or flight.rocket.broken: return false
 	if KryosBase.stormy():
 		return built!="" and Contracts.base().storm==1 and not flight.storm.on() and KryosBase.whole() and [0,1,2].all(func(i): return drills[i]!=null and not jam[i] and _live(power[i]))
+	if KryosBase.homely(): return built!="" and flight.home.done()
 	return blocks()>=wanted()
 
 
@@ -120,6 +123,7 @@ func here(i: int, up := 0.0) -> Vector3:
 
 
 func _socket(i: int) -> Vector3:
+	if i>=MAST: return flight.home.socket(i,1)
 	var d = drills[i]
 	return d.node.to_global(Vector3(.232,.52,-.29)) if d else here(i,.5)
 
@@ -145,6 +149,8 @@ func _to_ship(p: Vector3) -> float:
 
 func _live(source: int, depth := 0) -> bool:
 	if source==ROCKET: return _ship_ready()
+	if source==MAST: return flight.home.live()
+	if source>MAST: return false
 	return source>=0 and depth<3 and power[source]!=NONE and _live(power[source],depth+1)
 
 
@@ -174,6 +180,7 @@ func task() -> String:
 		for i in 3:
 			if jam[i]: return "A drill has stopped. Kick it"
 		return "Connect the drills again" if b.storm==1 else "Run cables from the rocket to the drills"
+	if KryosBase.homely(): return flight.home.task()
 	if blocks()>0 and blocks()<wanted(): return "Ice aboard: %d of %d" % [blocks(),wanted()]
 	var found: int = b.found.count(1)
 	var up: int = b.drills.count(1)
@@ -205,7 +212,8 @@ func target(p: Vector3) -> Dictionary:
 		if errand!=Vector3.ZERO and not scanning and not b.hurt.any(func(h): return h&3):
 			out.title = "Its drill" if flight.storm.carried() else "Drill head"
 			out.dir = errand
-		elif to>=0 and not scanning:
+		elif KryosBase.homely() and not flight.home.target().is_empty(): out.merge(flight.home.target(),true)
+		elif to>=0 and not scanning and not KryosBase.homely():
 			out.title = "Drill" if b.drills[to]==1 else "Ice"
 			out.dir = KryosBase.direction(KryosBase.spots()[to])
 		elif flight.world.icy and flight.rocket.on_ground:
@@ -247,9 +255,10 @@ func run(peer: int, args: Array) -> String:
 	var chest: Vector3 = flight.cargo.torso(body)
 	match String(args[0]):
 		"grab","friend","loose","hands": return flight.storm.run(peer,args)
+		"lever","bolt": return flight.home.run(peer,args)
 		"cable":
 			var source := int(args[1])
-			if plugs.has(peer) or flight.cargo.carried_by(peer) or source<ROCKET or source>2: return ""
+			if plugs.has(peer) or flight.cargo.carried_by(peer) or source<ROCKET or source>MAST: return ""
 			if not _live(source): return "No power there"
 			if source==ROCKET and _to_ship(chest)>SHIP+slack or source>=0 and chest.distance_to(_socket(source))>HAND+slack: return "Too far away"
 			plugs[peer] = source
@@ -258,12 +267,21 @@ func run(peer: int, args: Array) -> String:
 			if plugs.has(peer): _tell(["let",peer])
 		"plug":
 			var i := int(args[1])
+			if i==DOME and plugs.get(peer,NONE)==MAST and Contracts.base().dome==1 and flight.home.dome:
+				if chest.distance_to(_socket(DOME))>HAND+slack: return "Too far away"
+				var lit := Contracts.base().duplicate(true)
+				lit.dome = 2
+				Contracts.set_base(lit)
+				_tell(["plug",peer,DOME,MAST,_trail(peer)])
+				_tell(["home","light"])
+				return ""
 			if not plugs.has(peer) or i<0 or i>2 or not drills[i]: return ""
 			if chest.distance_to(_socket(i))>HAND+slack: return "Too far away"
 			var source: int = plugs[peer]
 			if source==i or power[i]!=NONE or not _live(source): return ""
 			if Contracts.base().hurt[i]&KryosBase.LYING: return "Lift it first"
 			jam_in[i] = rng.randf_range(JAM.x,JAM.y)
+			_keep_wire(i,source)
 			_tell(["plug",peer,i,source,_trail(peer)])
 		"kick":
 			var i := int(args[1])
@@ -275,7 +293,19 @@ func run(peer: int, args: Array) -> String:
 
 
 func _tell(args: Array) -> void:
+	if args[0]=="off": _keep_wire(int(args[1]),NONE)
 	flight.jobs.news("ice",args)
+
+
+## Cables that end at the mast stay where they are when the crew flies home.
+func _keep_wire(i: int, source: int) -> void:
+	var root := source
+	while root>=0 and root<MAST: root = power[root]
+	var kept := source if root==MAST else NONE
+	if not authority() or Contracts.base().wires[i]==kept: return
+	var next := Contracts.base().duplicate(true)
+	next.wires[i] = kept
+	Contracts.set_base(next)
 
 
 func _host(dt: float) -> void:
@@ -332,7 +362,7 @@ func _host(dt: float) -> void:
 	sent += dt/maxf(1.0,Engine.time_scale)
 	if Session.is_host() and sent>.4:
 		sent = 0.0
-		var data := ["s",power.duplicate(),prog.map(func(v): return snappedf(v,.01)),jam.duplicate(),snappedf(lock,.05),plugs.duplicate(),flight.storm.pack()]
+		var data := ["s",power.duplicate(),prog.map(func(v): return snappedf(v,.01)),jam.duplicate(),snappedf(lock,.05),plugs.duplicate(),flight.storm.pack(),snappedf(flight.home.turned,.02)]
 		if data!=last_sent:
 			last_sent = data
 			_tell(data)
@@ -366,15 +396,20 @@ func receive(args: Array) -> void:
 			for peer in args[5]:
 				if not plugs.has(peer): plugs[peer] = args[5][peer]
 			flight.storm.unpack(args[6])
+			flight.home.turned = args[7]
 		"storm": flight.storm.receive(args.slice(1))
+		"home": flight.home.receive(args.slice(1))
 		"take":
 			plugs[int(args[1])] = int(args[2])
 			trails.erase(int(args[1]))
 		"let": _let_go(int(args[1]))
 		"plug":
 			var i := int(args[2])
-			power[i] = int(args[3])
 			_let_go(int(args[1]))
+			if i==DOME:
+				flight.home.lay(args[4])
+				return
+			power[i] = int(args[3])
 			_lay(i,args[4])
 			_ring(_socket(i),1.5)
 			flight.social.note("The drill has power")
@@ -439,9 +474,11 @@ func _stand_or_fall() -> void:
 		built = id
 		if id=="": return
 		frame = KryosRegions.frame(KryosBase.site().dir)
+		if authority(): power = Contracts.base().wires.duplicate()
 	if built=="": return
 	var now := Contracts.base()
 	for i in 3:
+		if power[i]==MAST and not flight.home.mast: continue
 		if now.found[i]==1 and not marks[i]: _plant(i)
 		if now.drills[i]==1 and not drills[i]: _raise(i)
 		if power[i]!=NONE and not cables[i] and drills[i]: _lay(i,[])        # a guest who came later
@@ -605,7 +642,8 @@ func _scan(dt: float) -> void:
 # ---------------------------------------------------------------- cables
 
 
-func _from(source: int, to: Vector3) -> Vector3:
+func _from(source: int, to: Vector3, hole := 1) -> Vector3:
+	if source==MAST: return flight.home.socket(MAST,hole)
 	return _tap(to) if source==ROCKET else _socket(source)
 
 
@@ -647,13 +685,13 @@ func _lay(i: int, path: Array) -> void:
 		cables[i].node.queue_free()
 		cables[i] = null
 	if not drills[i]: return
-	cables[i] = _wire(power[i],path,_socket(i))
+	cables[i] = _wire(power[i],path,_socket(i),i)
 
 
 ## A cable from `source` over the points of `path` (planet metres) to the scene point `to`.
-func _wire(source: int, path: Array, to: Vector3) -> Dictionary:
+func _wire(source: int, path: Array, to: Vector3, target := 1) -> Dictionary:
 	var w = flight.world
-	var from := _from(source,to if path.is_empty() else w.local(PackedFloat64Array([path[0].x,path[0].y,path[0].z])))
+	var from := _from(source,to if path.is_empty() else w.local(PackedFloat64Array([path[0].x,path[0].y,path[0].z])),0 if target==DOME else target+1)
 	var line: Array = [from]
 	# It hangs from the plug to the ground, lies there, and comes up at the other end.
 	var between: Array = path.map(func(v): return w.local(PackedFloat64Array([v.x,v.y,v.z])))
@@ -749,6 +787,9 @@ func _look() -> void:
 	var chest: Vector3 = yard.torso(p)
 	var scanning := _scanner_of(me)!=null
 	var weather: Array = flight.storm.offer(p,chest)
+	if weather.is_empty() or weather[0].is_empty() and weather[1].begins_with("Storm in"):
+		var house: Array = flight.home.offer(chest)
+		if house: weather = house
 	if weather:
 		what = weather[0]
 		text = weather[1]
@@ -763,14 +804,25 @@ func _look() -> void:
 			if drills[i] and chest.distance_to(_socket(i))<near:
 				near = chest.distance_to(_socket(i))
 				hot = i
+		if flight.home.mast and chest.distance_to(_socket(MAST))<near and not plugs.has(me):
+			near = chest.distance_to(_socket(MAST))
+			hot = MAST
+		if flight.home.dome and Contracts.base().dome==1 and chest.distance_to(_socket(DOME))<near: hot = DOME
 		if plugs.has(me):
 			var far: float = p.global_position.distance_to(_from(plugs[me],p.global_position))
-			if hot>=0 and power[hot]==NONE and plugs[me]!=hot:
+			if hot==DOME and plugs[me]!=MAST: text = "The dome wants a cable from the mast"
+			elif hot==DOME or hot>=0 and hot<MAST and power[hot]==NONE and plugs[me]!=hot:
 				what = ["plug",hot]
 				text = "E   Plug it in"
 			else:
 				what = ["drop"]
 				text = "Cable   %d m of %d      E   let go" % [far,LONG]
+		elif hot==DOME: text = "No light   •   bring a cable from the mast"
+		elif hot==MAST:
+			if _live(MAST) and (_wants_cable() or Contracts.base().dome==1):
+				what = ["cable",MAST]
+				text = "E   Take a cable from the mast"
+			else: text = "Power   100%" if _live(MAST) else ""
 		elif hot>=0 and jam[hot]:
 			what = ["kick",hot]
 			text = "E   Kick it"
@@ -778,7 +830,7 @@ func _look() -> void:
 			what = ["cable",hot]
 			text = "E   Take the cable on to the next drill"
 		elif hot>=0:
-			text = "No power   •   bring a cable from the rocket" if not _live(power[hot]) else "Ice   %d%%" % roundi(prog[hot]*100.0) if _waiting(hot)<WAITING else "Take the blocks away, it has no room"
+			text = "No power   •   bring a cable from the %s" % ("mast" if _live(MAST) else "rocket") if not _live(power[hot]) else "Ice   %d%%" % roundi(prog[hot]*100.0) if _waiting(hot)<WAITING else "Take the blocks away, it has no room"
 		elif _wants_cable() and _ship_ready() and _to_ship(chest)<SHIP and flight.puffins.focus.is_empty() and yard.focus.is_empty():
 			what = ["cable",ROCKET]
 			text = "E   Take a cable from the rocket"
@@ -805,6 +857,7 @@ func _input(event: InputEvent) -> void:
 func act() -> void:
 	if what.is_empty(): return
 	if what[0]=="hands": flight.storm.grip(what[1])
+	elif what[0]=="bolt": flight.home.grip()
 	else: flight.cargo.request("ice",what.duplicate())
 
 

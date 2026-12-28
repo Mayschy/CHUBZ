@@ -53,6 +53,11 @@ const LIST := [
 		"goal": "Get the drills running and keep them",
 		"brief": "Three drills stand on Kryos and wait for their cables. Something white is coming over the horizon. Hold on to a cable, a rock or each other until it is over, put everything back up and fetch what flew away. A Puffin rides along in the vehicle bay.",
 		"client": "Halfway Station"},
+	{"id": &"kryos_home", "title": "Home, cold home", "station": &"kryos", "base": true, "home": true, "design": "colossus",
+		"need": {},
+		"goal": "Build the mast and the dome, then go inside",
+		"brief": "Two boxes for Kryos: a mast that makes power and a house that makes itself. Put each on its marked place, pull the lever and run. Then a turn of the wrench, one cable, and somebody can put the kettle on.",
+		"client": "Halfway Station"},
 ]
 ## Crates count when they rest within this many metres of the station centre.
 const ZONE := 800.0             # the hop autopilot may come down half a kilometre away
@@ -249,7 +254,7 @@ static func add_scan(d: Vector3) -> void:
 
 static func base() -> Dictionary:
 	var b: Variant = state().get("base")
-	return b if b is Dictionary and b.has("hurt") else KryosBase.read(b)
+	return b if b is Dictionary and b.has("ship") else KryosBase.read(b)
 
 
 ## Host or Solo, in the hangar: where the base will stand. Fixed once ice was found there.
@@ -449,9 +454,12 @@ static func accept(id: StringName) -> String:
 		if by_id(id).get("map", false) and not Career.on(): _own().scan = []
 		if by_id(id).get("base", false):
 			var b: Dictionary = base().duplicate(true)
-			if by_id(id).get("storm", false):       # it starts with three drills, whatever was there
+			if by_id(id).get("home", false):
 				b.merge({"found": [1,1,1], "drills": [1,1,1]}, true)
-			elif not Career.on(): b.merge({"found": [0,0,0], "drills": [0,0,0], "out": 0, "seed": randi() % 100000 + 1}, true)
+				if not Career.on(): b.merge({"mast": 0, "dome": 0, "wires": [-2,-2,-2], "ship": {}}, true)
+			elif by_id(id).get("storm", false):       # it starts with three drills, whatever was there
+				b.merge({"found": [1,1,1], "drills": [1,1,1]}, true)
+			elif not Career.on(): b.merge({"found": [0,0,0], "drills": [0,0,0], "out": 0, "seed": randi() % 100000 + 1, "mast": 0, "dome": 0, "wires": [-2,-2,-2], "ship": {}}, true)
 			b.merge({"hurt": [0,0,0], "lost": [], "storm": 0}, true)
 			_own().base = b
 	var s := _own()

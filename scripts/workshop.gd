@@ -244,7 +244,16 @@ func _overlap_lying(a: Dictionary,b: Dictionary) -> bool:
 	return false
 
 
+## Stages of the rocket that flies: the one in the hangar, or the one that stood on Kryos (base_ship.gd).
+var aloft: int:
+	get: return int(Contracts.base().ship.get("stages",stages)) if KryosBase.waking else stages
+
+
 func flight_stack(for_launch := false) -> RocketStack:
+	if for_launch and KryosBase.waking:
+		var left := BaseShip.rows(Contracts.base().ship)
+		if left: return RocketStack.from_rows(left,CATALOG)
+		KryosBase.waking = false
 	var rows := layout.duplicate(true)
 	# Old saved designs can contain the delivery crates. Start every contract
 	# with the manifest on the pad, without modifying the saved design.
@@ -256,7 +265,7 @@ func flight_stack(for_launch := false) -> RocketStack:
 				if Career.on() and puffins>Career.at_hand(): row.erase("cargo")
 			elif Contracts.active(): row.erase("cargo")
 		# This one brings its own Puffin.
-		if KryosBase.stormy() and puffins==0:
+		if (KryosBase.stormy() or KryosBase.homely()) and puffins==0:
 			for row in rows:
 				if row.id=="garage":
 					Cargo.set_slot(row,0,"puffin")

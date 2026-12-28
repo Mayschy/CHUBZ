@@ -9,8 +9,8 @@ signal status_changed(text: String)
 enum Mode {SOLO, HOST, CLIENT}
 
 const NetCode := preload("res://scripts/net/net_code.gd")
-const GAME_VERSION := "0.0.46"
-const PROTOCOL := 16                  # 16: the storm at the base (v0.0.46); 15: the search for ice on Kryos (v0.0.45); 14: scan probes and the countries of Kryos (v0.0.44.5); 13: the lands of Kryos (v0.0.44); 12: skis and the tow rope (v0.0.43.5); 11: two Puffins, rented ones marked (v0.0.43.1); 10: Puffin, vehicle bay (v0.0.43); 9: six cells in a bay, Duo, contracts for two (v0.0.42); 8: lying parts, tools in hand, Halfway (v0.0.41); 7: jump seats and new breakdowns (v0.0.40); 6: goods with a condition (v0.0.39.5); 5: career jobs and people (v0.0.39); 4: scissor lift in the hangar (v0.0.38); 3: career and creative (v0.0.37)
+const GAME_VERSION := "0.0.47"
+const PROTOCOL := 17                  # 17: the house on Kryos (v0.0.47); 16: the storm at the base (v0.0.46); 15: the search for ice on Kryos (v0.0.45); 14: scan probes and the countries of Kryos (v0.0.44.5); 13: the lands of Kryos (v0.0.44); 12: skis and the tow rope (v0.0.43.5); 11: two Puffins, rented ones marked (v0.0.43.1); 10: Puffin, vehicle bay (v0.0.43); 9: six cells in a bay, Duo, contracts for two (v0.0.42); 8: lying parts, tools in hand, Halfway (v0.0.41); 7: jump seats and new breakdowns (v0.0.40); 6: goods with a condition (v0.0.39.5); 5: career jobs and people (v0.0.39); 4: scissor lift in the hangar (v0.0.38); 3: career and creative (v0.0.37)
 const PORT := 7777
 const MAX_PLAYERS := 3
 const PROFILE := "user://profile.cfg"
@@ -447,7 +447,7 @@ func hello(client_version: String, protocol: int, client_name: String) -> void:
 	rules.rpc_id(peer, career)
 	contract_state.rpc_id(peer, Contracts.packed())   # v20 station
 	if host_scene == PAD:
-		flight_layout.rpc_id(peer, Workshop.encode())
+		flight_layout.rpc_id(peer, Workshop.encode(), KryosBase.waking)
 	if host_scene != "":
 		enter.rpc_id(peer, host_scene)
 
@@ -507,7 +507,8 @@ func roster(list: Dictionary) -> void:
 
 ## The host's design, sent right before enter(PAD), so the pad builds the same rocket.
 @rpc("authority", "reliable")
-func flight_layout(text: String) -> void:
+func flight_layout(text: String, waking := false) -> void:
+	KryosBase.waking = waking          # in the beds of the dome on Kryos (kryos_home.gd)
 	flight_ready = Workshop.decode(text) and Workshop.valid()
 	if not flight_ready:
 		print("CHUBZ NET: the host's rocket did not load here")
@@ -614,7 +615,7 @@ func _scene_changed() -> void:
 	elif is_host() and path == Navigation.PAD:
 		# Every pad load (first launch or relaunch) takes the clients along.
 		host_scene = PAD
-		flight_layout.rpc(Workshop.encode())
+		flight_layout.rpc(Workshop.encode(), KryosBase.waking)
 		enter.rpc(PAD)
 	elif is_host() and path == Navigation.HALL and (host_scene != HALL or left):
 		# Also hall -> hall (bench.gd reloads the hangar): clients got host_leaving.

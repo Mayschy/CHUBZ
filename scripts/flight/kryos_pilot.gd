@@ -50,7 +50,7 @@ func toggle(f: FlightSession) -> void:
 
 
 func _stages() -> int:
-	return Workshop.stages
+	return Workshop.aloft
 
 
 ## The solid boosters are empty.

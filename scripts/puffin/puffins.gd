@@ -118,7 +118,7 @@ func host() -> bool:
 
 ## Own Puffins wait beside the launch pad unless they are in the rocket.
 func _at_home() -> void:
-	if flight.launched: return
+	if flight.launched or KryosBase.waking: return
 	var aboard := garages().filter(func(g): return g.loaded()).size()
 	var way := Basis(Vector3.UP,-.9)
 	for i in Career.at_hand()-aboard:
