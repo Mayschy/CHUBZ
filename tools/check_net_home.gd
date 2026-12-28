@@ -64,7 +64,7 @@ func host_run():
 	await ask(a,"stand",[at(f,H.here("mast",.2)+side*1.4),-side])
 	await seconds(.8)
 	g=await ask(a,"home")
-	check(g.what==["lever",3],g.words)
+	check(g.what==["lever",0],g.words)
 	await ask(a,"act")
 	await seconds(.6)
 	g=await ask(a,"home")

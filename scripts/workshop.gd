@@ -265,7 +265,7 @@ func flight_stack(for_launch := false) -> RocketStack:
 				if Career.on() and puffins>Career.at_hand(): row.erase("cargo")
 			elif Contracts.active(): row.erase("cargo")
 		# This one brings its own Puffin.
-		if (KryosBase.stormy() or KryosBase.homely()) and puffins==0:
+		if KryosBase.lends() and puffins==0:
 			for row in rows:
 				if row.id=="garage":
 					Cargo.set_slot(row,0,"puffin")

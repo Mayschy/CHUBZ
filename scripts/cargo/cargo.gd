@@ -11,15 +11,15 @@ extends RefCounted
 const Props = preload("res://scripts/props.gd")
 const Look = preload("res://scripts/cargo/goods_look.gd")
 ## W = wreck salvage, L handling. The rest are the goods of goods.gd. Order is the network code.
-const KINDS := ["", "S", "L", "W", "dynamite", "eggs", "glass", "soup", "ice", "hens", "balloon", "lava", "anvil", "film", "puffin", "probes", "scanner", "drill", "core", "drillhead", "mastbox", "domebox"]
+const KINDS := ["", "S", "L", "W", "dynamite", "eggs", "glass", "soup", "ice", "hens", "balloon", "lava", "anvil", "film", "puffin", "probes", "scanner", "drill", "core", "drillhead", "mastbox", "domebox", "meltbox", "shedbox", "lightbox"]
 const MASS := {"S": 30.0, "L": 80.0, "W": 80.0, "dynamite": 35.0, "eggs": 60.0, "glass": 70.0, "soup": 40.0, "ice": 90.0,
-	"hens": 50.0, "balloon": 8.0, "lava": 110.0, "anvil": 240.0, "film": 25.0, "puffin": 260.0, "probes": 70.0, "scanner": 12.0, "drill": 120.0, "core": 85.0, "drillhead": 55.0, "mastbox": 130.0, "domebox": 150.0}
+	"hens": 50.0, "balloon": 8.0, "lava": 110.0, "anvil": 240.0, "film": 25.0, "puffin": 260.0, "probes": 70.0, "scanner": 12.0, "drill": 120.0, "core": 85.0, "drillhead": 55.0, "mastbox": 130.0, "domebox": 150.0, "meltbox": 140.0, "shedbox": 120.0, "lightbox": 90.0}
 const SIZE := {"S": .44, "L": .62, "W": .62, "dynamite": .44, "eggs": .62, "glass": .62, "soup": .44, "ice": .62,
-	"hens": .62, "balloon": .44, "lava": .44, "anvil": .5, "film": .44, "puffin": 1.2, "probes": .62, "scanner": .44, "drill": .62, "core": .5, "drillhead": .4, "mastbox": .62, "domebox": .62}      # edge, rocket scale (the hall shows K = 2)
+	"hens": .62, "balloon": .44, "lava": .44, "anvil": .5, "film": .44, "puffin": 1.2, "probes": .62, "scanner": .44, "drill": .62, "core": .5, "drillhead": .4, "mastbox": .62, "domebox": .62, "meltbox": .62, "shedbox": .62, "lightbox": .62}      # edge, rocket scale (the hall shows K = 2)
 const TITLE := {"S": "Crate S", "L": "Crate L", "W": "Wreck core (L)", "dynamite": "Dynamite", "eggs": "Eggs", "glass": "Glass",
-	"soup": "Hot soup", "ice": "Ice", "hens": "Hens", "balloon": "Balloon", "lava": "Lava", "anvil": "Anvil", "film": "Film", "puffin": "H-3 Puffin", "probes": "Probe rack", "scanner": "Ice scanner", "drill": "Drill", "core": "Block of ice", "drillhead": "Drill head", "mastbox": "Folded mast", "domebox": "Folded dome"}
+	"soup": "Hot soup", "ice": "Ice", "hens": "Hens", "balloon": "Balloon", "lava": "Lava", "anvil": "Anvil", "film": "Film", "puffin": "H-3 Puffin", "probes": "Probe rack", "scanner": "Ice scanner", "drill": "Drill", "core": "Block of ice", "drillhead": "Drill head", "mastbox": "Folded mast", "domebox": "Folded dome", "meltbox": "Folded melter", "shedbox": "Folded shed", "lightbox": "Landing lights"}
 const SLOW := {"S": .85, "L": .6, "W": .6, "dynamite": .75, "eggs": .6, "glass": .55, "soup": .8, "ice": .6,
-	"hens": .6, "balloon": 1.0, "lava": .7, "anvil": .36, "film": .9, "puffin": .3, "probes": .65, "scanner": 1.0, "drill": .62, "core": .75, "drillhead": .8, "mastbox": .55, "domebox": .5}       # walking speed while carrying
+	"hens": .6, "balloon": 1.0, "lava": .7, "anvil": .36, "film": .9, "puffin": .3, "probes": .65, "scanner": 1.0, "drill": .62, "core": .75, "drillhead": .8, "mastbox": .55, "domebox": .5, "meltbox": .52, "shedbox": .56, "lightbox": .62}       # walking speed while carrying
 const MODEL := {"S": "res://assets/models/crate_small.glb", "L": "res://assets/models/crate_large.glb"}
 ## Bays and their cells.
 const BAYS := {"cargo": 2, "hold": 6, "garage": 1}

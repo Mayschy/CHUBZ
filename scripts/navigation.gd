@@ -223,7 +223,9 @@ var to_bed := false
 
 func go(path: String) -> void:
 	var scene := get_tree().current_scene
-	if scene is FlightSession and not Session.is_client(): scene.home.keep_ship()
+	if scene is FlightSession and not Session.is_client():
+		scene.yard.save()
+		scene.home.keep_ship()
 	if not Session.is_client():
 		KryosBase.waking = to_bed and path==PAD
 		to_bed = false

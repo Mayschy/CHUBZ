@@ -101,7 +101,7 @@ func nearby(at := hall.player.global_position) -> bool:
 ## Puffins that are not in a bay. Creative has enough: one for every bay.
 func left() -> int:
 	if not Career.on(): return 9
-	return maxi(0,Career.puffins()-bays().filter(func(g): return g.loaded()).size())
+	return maxi(0,Career.at_hand()-bays().filter(func(g): return g.loaded()).size())
 
 
 func beside(at := hall.player.global_position) -> bool:

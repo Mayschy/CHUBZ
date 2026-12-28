@@ -123,7 +123,8 @@ static func puffins() -> int:
 
 ## What the crew may load: its own, or the one that comes with the contract.
 static func at_hand() -> int:
-	return maxi(puffins(),1 if KryosBase.stormy() or KryosBase.homely() else 0)
+	var b := Contracts.base()       # what stands in the shed on Kryos is not here
+	return maxi(puffins()-(int(b.sleds)-int(b.gift)) if on() else puffins(),1 if KryosBase.lends() else 0)
 
 
 ## Careers of v0.0.43 kept a yes or no here.

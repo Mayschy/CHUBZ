@@ -13,11 +13,15 @@ const Props := preload("res://scripts/props.gd")
 const Storm := preload("res://scripts/flight/base_storm.gd")
 const MAST := 3                       # as sources of power, after the three drills
 const DOME := 4
-const BOX := {"mast": "mastbox", "dome": "domebox"}
+const ALL := ["mast","dome","lights","melt","shed"]
+const BOX := {"mast": "mastbox", "dome": "domebox", "lights": "lightbox", "melt": "meltbox", "shed": "shedbox"}
+const NAMES := {"mast": "Mast", "dome": "Dome", "lights": "Lights", "melt": "Melter", "shed": "Shed"}
+const MODEL := {"mast": "base_mast", "dome": "base_dome", "lights": "base_lights", "melt": "base_melter", "shed": "base_shed"}
+const READY := {"mast": 1, "dome": 1, "melt": 1, "lights": 2, "shed": 2}       # what it is once it stands
 const PLACE := 3.4                    # m from the middle of its place to a box that counts
 const FUSE := 3.2                     # s from the lever to the bang
-const SWELL := {"mast": 1.5, "dome": 2.6}
-const REACH := {"mast": 2.9, "dome": 5.6}      # m in which it throws people
+const SWELL := {"mast": 1.5, "dome": 2.6, "lights": 1.3, "melt": 1.4, "shed": 2.2}
+const REACH := {"mast": 2.9, "dome": 5.6, "lights": 2.6, "melt": 3.0, "shed": 4.8}      # m in which it throws people
 const HAND := 2.2
 # Measures of tools/build_kryos47.py on their way through the scale of the dome.
 const K := .64
@@ -33,9 +37,11 @@ var flight
 var built := ""                       # what of the save stands here
 var mast := {}                        # {node, body, rotor, charge, lamp, age, spin}
 var dome := {}                        # {node, body, hatch, door, lights, glow, lamp, age, open}
+var more := {}                        # lights, melt, shed: the same (base_yard.gd)
 var plots := {}                       # id -> node of the outline
 var fuses := {}                       # id -> {t, at (planet), turn, node}
 var cable := {}                       # from the mast to the dome
+var lead := {}                        # and to the melter
 var hands := {}                       # host: peers at the wrench
 var turned := 0.0                     # share of the tightening
 var gripping := false                 # local
@@ -78,7 +84,7 @@ func here(id: String, up := 0.0) -> Vector3:
 static func level(id: String) -> float:
 	var q := spot(id)
 	var h := Terrain.frost(KryosBase.direction(q))
-	if id=="mast": return h
+	if id!="dome": return h
 	var high := h
 	for k in 8: high = maxf(high,Terrain.frost(KryosBase.direction(q+Vector2.from_angle(TAU*k/8.0)*R)))
 	return maxf(h,high-FLOOR*.75)
@@ -90,8 +96,19 @@ func pose(id: String) -> Transform3D:
 	var r: float = 75000.0+level(id)
 	var f := KryosRegions.frame(KryosBase.site().dir)
 	var turn: float = KryosBase.plots().turn
-	if id=="mast": turn = atan2(-q.x,-q.y)       # the board looks at the rocket
+	if id!="dome": turn = atan2(-q.x,-q.y)       # the front looks at the rocket
 	return Transform3D(Basis(f.x,f.y,f.z)*Basis(Vector3.UP,turn),flight.world.local(PackedFloat64Array([n.x*r,n.y*r,n.z*r])))
+
+
+## Where the module stands: the lights go round the landing place, whatever place their box had.
+func stand(id: String) -> Transform3D:
+	if id!="lights": return pose(id)
+	var f := KryosRegions.frame(KryosBase.site().dir)
+	return Transform3D(Basis(f.x,f.y,f.z),flight.world.local(KryosBase.point(Vector2.ZERO)))
+
+
+func part_of(id: String) -> Dictionary:
+	return mast if id=="mast" else dome if id=="dome" else more.get(id,{})
 
 
 func live() -> bool:
@@ -99,6 +116,8 @@ func live() -> bool:
 
 
 func socket(i: int, to := 0) -> Vector3:
+	if i==flight.ice.MELT: return flight.yard.socket(flight.yard.PLUG)
+	if i==flight.ice.HOSE: return flight.yard.socket(flight.yard.REEL)
 	if i==DOME: return dome.node.to_global(PLUG) if dome else here("dome",.6)
 	return mast.node.to_global(BOARD+Vector3(-.227+.151*to,0,0)) if mast else here("mast",.7)
 
@@ -114,6 +133,7 @@ func inside(p: Vector3) -> bool:
 
 func done() -> bool:
 	var b := Contracts.base()
+	if KryosBase.towny(): return flight.yard.done()
 	return b.mast==2 and b.dome==2 and flight.cargo.everyone().any(func(pair): return inside(flight.cargo.torso(pair[1])))
 
 
@@ -131,9 +151,10 @@ func _in_place(id: String) -> bool:
 func task() -> String:
 	var b := Contracts.base()
 	if not fuses.is_empty(): return "Run"
-	for id in ["mast","dome"]:
-		if b[id]==0: return "Pull the lever on the box, then run" if _in_place(id) else "Carry the folded %s to its place" % id
+	for id in KryosBase.plan():
+		if b[id]==0: return "Pull the lever on the box, then run" if _in_place(id) else "Carry the box with the lights to its place" if id=="lights" else "Carry the folded %s to its place" % String(NAMES[id]).to_lower()
 		if id=="mast" and b.mast==1: return "Tighten the mast with the wrench"
+	if KryosBase.towny(): return flight.yard.task()
 	if b.dome==1: return "Run a cable from the mast to the dome"
 	return "Go inside. The door knows you"
 
@@ -142,14 +163,15 @@ func task() -> String:
 func target() -> Dictionary:
 	var b := Contracts.base()
 	var mine: CargoCrate = flight.cargo.carried_by(Session.me())
-	for id in ["mast","dome"]:
-		if b[id]==2: continue
+	for id in KryosBase.plan():
+		if b[id]==2 or id=="melt" and b.melt>0: continue
 		if b[id]==0 and not (mine and mine.kind==BOX[id]) and not _in_place(id) and not fuses.has(id):
 			if mine: continue
 			var c := _box(id)
-			if c and c.carrier==0: return {"title": "Folded "+id,"dir": flight.world.up(c.global_position)}
+			if c and c.carrier==0: return {"title": "Box: "+String(NAMES[id]).to_lower(),"dir": flight.world.up(c.global_position)}
 			return {}                                 # it is still in the rocket
-		return {"title": id.capitalize(),"dir": KryosBase.direction(spot(id))}
+		return {"title": NAMES[id],"dir": KryosBase.direction(spot(id))}
+	if KryosBase.towny(): return flight.yard.target()
 	return {"title": "Home","dir": KryosBase.direction(spot("dome"))}
 
 
@@ -163,7 +185,7 @@ func run(peer: int, args: Array) -> String:
 	var chest: Vector3 = flight.cargo.torso(body)
 	match String(args[0]):
 		"lever":
-			var id := "mast" if int(args[1])==MAST else "dome"
+			var id: String = ALL[clampi(int(args[1]),0,ALL.size()-1)]
 			var c := _box(id)
 			if not c or Contracts.base()[id]!=0 or fuses.has(id) or not _in_place(id): return ""
 			if chest.distance_to(c.global_position)>HAND+slack: return "Too far away"
@@ -181,7 +203,7 @@ func host(dt: float) -> void:
 	for id in fuses.keys():
 		if fuses[id].t<FUSE: continue
 		var b := Contracts.base().duplicate(true)
-		b[id] = 1
+		b[id] = READY[id]
 		Contracts.set_base(b)
 		_tell(["open",id])
 		for crate in flight.cargo.loose():
@@ -319,9 +341,9 @@ func receive(args: Array) -> void:
 				fuses.erase(id)
 			_raise(id,true)
 			pushing[id] = 1.1
-			_hiss(here(id,1.0),1.9 if id=="mast" else 1.4)
+			_hiss(here(id,1.0),1.4 if id in ["dome","shed"] else 1.9)
 			_throw(id)
-			flight.social.note("There it stands   •   it wants the wrench" if id=="mast" else "It has made itself at home   •   now a cable from the mast")
+			flight.social.note({"mast": "There it stands   •   it wants the wrench","dome": "It has made itself at home   •   now a cable from the mast","lights": "They know where they belong","melt": "It is hungry   •   first a cable from the mast","shed": "Room for two Puffins   •   what you park here stays here"}[id])
 		"works":
 			turned = 0.0
 			flight.ice._ring(socket(MAST),1.3)
@@ -355,14 +377,17 @@ func _shove(dt: float) -> void:
 
 
 func clear() -> void:
-	for part in [mast,dome]:
+	for part in [mast,dome]+more.values():
 		for key in ["node","body","hatch_body"]:
 			if is_instance_valid(part.get(key)): part[key].queue_free()
 	for id in fuses: fuses[id].node.queue_free()
 	for id in plots: plots[id].queue_free()
 	if cable: cable.node.queue_free()
+	if lead: lead.node.queue_free()
+	lead = {}
 	mast = {}
 	dome = {}
+	more = {}
 	fuses = {}
 	plots = {}
 	cable = {}
@@ -382,9 +407,13 @@ func _physics_process(dt: float) -> void:
 	var b := Contracts.base()
 	if b.mast>0 and mast.is_empty(): _raise("mast",false)
 	if b.dome>0 and dome.is_empty(): _raise("dome",false)
+	for id in ["lights","melt","shed"]:
+		if b[id]>0 and not more.has(id): _raise(id,false)
+	if b.melt==2 and lead.is_empty() and mast and more.has("melt") and more.melt.age>SWELL.melt: feed([])
 	if b.dome==2 and cable.is_empty() and mast and dome and dome.age>SWELL.dome: lay([])
-	for id in ["mast","dome"]:
-		var want: bool = b[id]==0 and KryosBase.homely() and not fuses.has(id)
+	var plan := KryosBase.plan()
+	for id in ALL:
+		var want: bool = b[id]==0 and id in plan and not fuses.has(id)
 		if want and not plots.has(id): _outline(id)
 		elif not want and plots.has(id):
 			plots[id].queue_free()
@@ -403,19 +432,24 @@ func lay(path: Array) -> void:
 	cable = flight.ice._wire(MAST,path,socket(DOME),DOME)
 
 
+func feed(path: Array) -> void:
+	if lead: lead.node.queue_free()
+	lead = flight.ice._wire(MAST,path,socket(flight.ice.MELT),flight.ice.MELT)
+
+
 func _place() -> void:
-	for pair in [["mast",mast],["dome",dome]]:
-		var part: Dictionary = pair[1]
+	for id in ALL:
+		var part := part_of(id)
 		if part.is_empty(): continue
-		var t := pose(pair[0])
+		var t := stand(id)
 		part.body.global_transform = t
 		if part.has("hatch_body"): part.hatch_body.global_transform = t
-		var up := clampf(part.age/SWELL[pair[0]],0.0,1.0)
+		var up := clampf(part.age/SWELL[id],0.0,1.0)
 		var tall := 1.0
 		var wide := 1.0
 		if up<1.0:
 			tall = maxf(.06,1.0-exp(-5.0*up)*cos(up*13.0)*(1.0-up))
-			wide = maxf(.22,1.0-exp(-6.5*up)*cos(up*8.0)*(1.0-up)) if pair[0]=="dome" else lerpf(.5,1.0,minf(1.0,up*2.5))
+			wide = maxf(.22,1.0-exp(-6.5*up)*cos(up*8.0)*(1.0-up)) if id in ["dome","shed","lights"] else lerpf(.5,1.0,minf(1.0,up*2.5))
 		part.node.global_transform = Transform3D(t.basis*Basis.from_scale(Vector3(wide,tall,wide)),t.origin)
 	for id in plots: plots[id].global_position = here(id)
 	for id in fuses:
@@ -424,13 +458,14 @@ func _place() -> void:
 		f.node.global_position = flight.world.local(f.at)+Vector3(sin(clock*71.0),sin(clock*83.0),cos(clock*67.0))*.03*fear*fear
 		f.node.global_basis = (f.turn as Basis)*Basis.from_scale(Vector3.ONE*(1.0+.10*fear*absf(sin(clock*(5.0+20.0*fear)))))
 	if cable: cable.node.global_position = flight.world.local(cable.anchor)
+	if lead: lead.node.global_position = flight.world.local(lead.anchor)
 
 
 # ---------------------------------------------------------------- what is built
 
 
 func _raise(id: String, now: bool) -> void:
-	var node: Node3D = load("res://assets/models/sites/base_%s.glb" % id).instantiate()
+	var node: Node3D = load("res://assets/models/sites/%s.glb" % MODEL[id]).instantiate()
 	add_child(node)
 	_dress(node)
 	var body := _solid(id)
@@ -440,6 +475,17 @@ func _raise(id: String, now: bool) -> void:
 	if id=="mast":
 		part.merge({"rotor": node.find_child("Rotor",true,false),"charge": node.find_child("Charge",true,false),"lamp": node.find_child("Beacon",true,false),"spin": 0.0})
 		mast = part
+	elif id!="dome":
+		more[id] = part
+		for at in {"shed": [Vector3(0,1.55,-.6),Vector3(0,1.55,.9)],"lights": [Vector3(5.6,2.4,5.6),Vector3(-5.6,2.4,5.6),Vector3(5.6,2.4,-5.6),Vector3(-5.6,2.4,-5.6)]}.get(id,[]):
+			var light := OmniLight3D.new()
+			light.light_color = Color("#ffd9ae")
+			light.omni_range = 4.2 if id=="shed" else 7.5
+			light.light_energy = .9 if id=="shed" else 1.1
+			light.position = at
+			light.distance_fade_enabled = true
+			light.distance_fade_begin = 120.0
+			node.add_child(light)
 	else:
 		part.merge({"hatch": node.find_child("Hatch",true,false),"lamp": node.find_child("Beacon",true,false),"glow": node.find_child("Glow",true,false),"open": 0.0,"lights": []})
 		for row in [[Vector3(0,FLOOR+1.75,0),R*2.3,1.5,true],[Vector3(0,FLOOR+1.15,(R+DOOR)*.5),1.9,.5,false],[Vector3(0,FLOOR+1.75,DOOR+.35),3.4,.7,false]]:
@@ -476,7 +522,7 @@ func _dress(node: Node3D) -> void:
 	for mesh: MeshInstance3D in node.find_children("*","MeshInstance3D",true,false):
 		for i in mesh.mesh.get_surface_count():
 			var name := String(mesh.mesh.surface_get_material(i).resource_name)
-			var key := name+(" pane" if mesh.name=="Window" else "")
+			var key := name+(" pane" if mesh.name in ["Window","Tube"] else "")
 			if not _paints.has(key):
 				var m: StandardMaterial3D = null
 				match name:
@@ -484,10 +530,11 @@ func _dress(node: Node3D) -> void:
 						m = Props.lit(Props.paint(Color("#fff0d8"),.4),Color("#ffd9a4"),2.2)
 						m.cull_mode = BaseMaterial3D.CULL_DISABLED      # the big one is seen from below
 					"Base screen": m = Props.lit(Props.paint(Color("#0d5a50"),.3),Color("#2fd8bd"),.9)
+					"LED ice": m = Props.lit(Props.paint(Color("#6fd6ff"),.2),Color("#38b8ff"),1.1)
 					"LED green": m = Props.lit(Props.paint(Color("#38ff7a"),.4),Color("#38ff7a"),2.0)
 					"LED amber": m = Props.lit(Props.paint(Color("#ffb02a"),.4),Color("#ff9a1a"),2.4)
 					"Deep teal glazing":
-						if mesh.name=="Window":
+						if mesh.name in ["Window","Tube"]:
 							m = Props.paint(Color(.80,.94,.98,.10),.05)
 							m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 							m.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -527,6 +574,31 @@ static func _solid(id: String) -> StaticBody3D:
 		_round(body,.26,4.4,Vector3(0,2.6,0))
 		_add(body,Vector3(.72,.86,.30),Transform3D(Basis(),Vector3(0,.55,.92)))
 		return body
+	if id=="lights":
+		for k in 4:
+			var a := TAU*(k+.5)/4.0
+			_round(body,.07,2.5,Vector3(cos(a)*8.6,1.25,sin(a)*8.6))
+		return body
+	if id=="melt":
+		_add(body,Vector3(1.30,.95,.84),Transform3D(Basis(),Vector3(-.46,.62,-.05)))
+		_add(body,Vector3(.76,.90,.72),Transform3D(Basis(),Vector3(.589,.46,-.013)))
+		_add(body,Vector3(.48,.50,.46),Transform3D(Basis(),Vector3(-.27,.30,.56)))
+		for k in 10:
+			var turn := Basis(Vector3.UP,TAU*k/10.0)
+			_add(body,Vector3(.36,.44,.05),Transform3D(turn*Basis(Vector3.RIGHT,.62),Vector3(.589,1.24,-.013)+turn*Vector3(0,0,.42)))
+		return body
+	if id=="shed":
+		_add(body,Vector3(4.0,.10,3.3),Transform3D(Basis(),Vector3(0,.0,0)))
+		_add(body,Vector3(4.1,2.0,.12),Transform3D(Basis(),Vector3(0,1.0,-1.66)))
+		var last := Vector2.ZERO
+		for k in 13:
+			var a := PI*k/12.0
+			var p := Vector2(signf(cos(a))*pow(absf(cos(a)),.62)*2.06,pow(maxf(0.0,sin(a)),.8)*1.94)
+			if k>0:
+				var d := p-last
+				_add(body,Vector3(d.length()+.06,.12,3.3),Transform3D(Basis(Vector3.BACK,atan2(d.y,d.x)),Vector3((p.x+last.x)*.5,(p.y+last.y)*.5,0)))
+			last = p
+		return body
 	_round(body,R+.06,.30,Vector3(0,FLOOR-.15,0))
 	var bands := [0.0,.2,.4,.6,.8,.97]
 	for j in 5:
@@ -564,7 +636,7 @@ func _outline(id: String) -> void:
 	add_child(node)
 	var mid := here(id)
 	node.global_position = mid
-	var r := 3.3 if id=="dome" else 1.8
+	var r: float = {"dome": 3.3,"shed": 2.6}.get(id,1.8)
 	var up: Vector3 = flight.world.up(mid)
 	var t := pose(id).basis
 	var paint := Props.lit(Props.paint(Color("#ff8a2a"),.4),Color("#ff7a1a"),1.8)
@@ -585,11 +657,12 @@ func _outline(id: String) -> void:
 
 func _process(dt: float) -> void:
 	if built=="": return
-	for part in [mast,dome]:
+	for id in ALL:
+		var part := part_of(id)
 		if part.is_empty(): continue
 		var before: float = part.age
 		part.age += dt
-		var full: float = SWELL.mast if part==mast else SWELL.dome
+		var full: float = SWELL[id]
 		if before<full and part.age>=full: part.body.process_mode = Node.PROCESS_MODE_INHERIT
 	_place()
 	var b := Contracts.base()
@@ -658,16 +731,17 @@ func grip() -> void:
 func offer(chest: Vector3) -> Array:
 	var b := Contracts.base()
 	var mine: CargoCrate = flight.cargo.carried_by(Session.me())
-	for id in ["mast","dome"]:
+	var plan := KryosBase.plan()
+	for id in ALL:
 		if fuses.has(id):
 			if chest.distance_to(here(id))<REACH[id]+3.0: return [[],"Run"]
 			continue
-		if b[id]!=0 or not KryosBase.homely(): continue
+		if b[id]!=0 or not id in plan: continue
 		if mine and mine.kind==BOX[id]:
 			var far := chest.distance_to(here(id,.6))
 			return [[],"Put it down here" if far<PLACE-.8 else "Its place   %d m" % roundi(far)]
 		var c := _box(id)
-		if c and c.carrier==0 and chest.distance_to(c.global_position)<HAND and _in_place(id) and not mine: return [["lever",MAST if id=="mast" else DOME],"E   Pull the lever   •   then run"]
+		if c and c.carrier==0 and chest.distance_to(c.global_position)<HAND and _in_place(id) and not mine: return [["lever",ALL.find(id)],"E   Pull the lever   •   then run"]
 	if mine or flight.ice.plugs.has(Session.me()): return []
 	if b.mast==1 and mast and chest.distance_to(socket(MAST,1))<HAND:
 		if flight.social.using() and flight.social.held(Session.me())==1 and not gripping: grip()

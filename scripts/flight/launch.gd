@@ -95,6 +95,7 @@ var probes := preload("res://scripts/flight/probes.gd").new()
 var ice := preload("res://scripts/flight/ice_works.gd").new()
 var storm := preload("res://scripts/flight/base_storm.gd").new()
 var home := preload("res://scripts/flight/kryos_home.gd").new()
+var yard := preload("res://scripts/flight/base_yard.gd").new()
 var marks := preload("res://scripts/flight/crew_marks.gd").new()
 ## Footprints and trails in the snow (v0.0.43).
 var tracks := preload("res://scripts/flight/snow_tracks.gd").new()
@@ -205,7 +206,7 @@ func _ready() -> void:
 		net = preload("res://scripts/net/flight_net.gd").new()
 		net.flight = self
 		add_child(net)
-	for part in [ignite_wait,watch,orbital,tracks,puffins,lands,probes,marks,ice,storm,home]:
+	for part in [ignite_wait,watch,orbital,tracks,puffins,lands,probes,marks,ice,storm,home,yard]:
 		part.flight = self
 		add_child(part)
 	warp = preload("res://scripts/flight/warp.gd").new()   # v22 warp, after net (outside check)

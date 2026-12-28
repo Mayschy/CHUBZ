@@ -26,6 +26,9 @@ const NONE := -2
 const ROCKET := -1
 const MAST := 3                       # kryos_home.gd; 4 is the dome, which only takes
 const DOME := 4
+const MELT := 5                       # the melter takes a cable (base_yard.gd)
+const HOSE := 6                       # .. and gives a hose
+const SHIP_PORT := 7                  # .. which the rocket takes
 const OPEN := 1.6                     # s to unfold
 
 var flight
@@ -102,7 +105,7 @@ func done() -> bool:
 	if not flight.launched or not flight.world.icy or flight.rocket.broken: return false
 	if KryosBase.stormy():
 		return built!="" and Contracts.base().storm==1 and not flight.storm.on() and KryosBase.whole() and [0,1,2].all(func(i): return drills[i]!=null and not jam[i] and _live(power[i]))
-	if KryosBase.homely(): return built!="" and flight.home.done()
+	if KryosBase.plan(): return built!="" and flight.home.done()
 	return blocks()>=wanted()
 
 
@@ -150,6 +153,7 @@ func _to_ship(p: Vector3) -> float:
 func _live(source: int, depth := 0) -> bool:
 	if source==ROCKET: return _ship_ready()
 	if source==MAST: return flight.home.live()
+	if source==HOSE: return flight.yard.works()
 	if source>MAST: return false
 	return source>=0 and depth<3 and power[source]!=NONE and _live(power[source],depth+1)
 
@@ -180,7 +184,7 @@ func task() -> String:
 		for i in 3:
 			if jam[i]: return "A drill has stopped. Kick it"
 		return "Connect the drills again" if b.storm==1 else "Run cables from the rocket to the drills"
-	if KryosBase.homely(): return flight.home.task()
+	if KryosBase.plan(): return flight.home.task()
 	if blocks()>0 and blocks()<wanted(): return "Ice aboard: %d of %d" % [blocks(),wanted()]
 	var found: int = b.found.count(1)
 	var up: int = b.drills.count(1)
@@ -212,8 +216,8 @@ func target(p: Vector3) -> Dictionary:
 		if errand!=Vector3.ZERO and not scanning and not b.hurt.any(func(h): return h&3):
 			out.title = "Its drill" if flight.storm.carried() else "Drill head"
 			out.dir = errand
-		elif KryosBase.homely() and not flight.home.target().is_empty(): out.merge(flight.home.target(),true)
-		elif to>=0 and not scanning and not KryosBase.homely():
+		elif KryosBase.plan() and not flight.home.target().is_empty(): out.merge(flight.home.target(),true)
+		elif to>=0 and not scanning and KryosBase.plan().is_empty():
 			out.title = "Drill" if b.drills[to]==1 else "Ice"
 			out.dir = KryosBase.direction(KryosBase.spots()[to])
 		elif flight.world.icy and flight.rocket.on_ground:
@@ -256,9 +260,10 @@ func run(peer: int, args: Array) -> String:
 	match String(args[0]):
 		"grab","friend","loose","hands": return flight.storm.run(peer,args)
 		"lever","bolt": return flight.home.run(peer,args)
+		"decor": return flight.yard.run(peer,args)
 		"cable":
 			var source := int(args[1])
-			if plugs.has(peer) or flight.cargo.carried_by(peer) or source<ROCKET or source>MAST: return ""
+			if plugs.has(peer) or flight.cargo.carried_by(peer) or source<ROCKET or source>MAST and source!=HOSE or source==HOSE and flight.yard.hose: return ""
 			if not _live(source): return "No power there"
 			if source==ROCKET and _to_ship(chest)>SHIP+slack or source>=0 and chest.distance_to(_socket(source))>HAND+slack: return "Too far away"
 			plugs[peer] = source
@@ -267,6 +272,19 @@ func run(peer: int, args: Array) -> String:
 			if plugs.has(peer): _tell(["let",peer])
 		"plug":
 			var i := int(args[1])
+			if i==SHIP_PORT:
+				if plugs.get(peer,NONE)!=HOSE or not _ship_ready(): return ""
+				if _to_ship(chest)>SHIP+slack: return "Too far away"
+				flight.yard.connect_hose(peer)
+				return ""
+			if i==MELT and plugs.get(peer,NONE)==MAST and Contracts.base().melt==1:
+				if chest.distance_to(_socket(MELT))>HAND+slack: return "Too far away"
+				var fed := Contracts.base().duplicate(true)
+				fed.melt = 2
+				Contracts.set_base(fed)
+				_tell(["plug",peer,MELT,MAST,_trail(peer)])
+				return ""
+			if plugs.get(peer,NONE)==HOSE: return ""
 			if i==DOME and plugs.get(peer,NONE)==MAST and Contracts.base().dome==1 and flight.home.dome:
 				if chest.distance_to(_socket(DOME))>HAND+slack: return "Too far away"
 				var lit := Contracts.base().duplicate(true)
@@ -362,7 +380,7 @@ func _host(dt: float) -> void:
 	sent += dt/maxf(1.0,Engine.time_scale)
 	if Session.is_host() and sent>.4:
 		sent = 0.0
-		var data := ["s",power.duplicate(),prog.map(func(v): return snappedf(v,.01)),jam.duplicate(),snappedf(lock,.05),plugs.duplicate(),flight.storm.pack(),snappedf(flight.home.turned,.02)]
+		var data := ["s",power.duplicate(),prog.map(func(v): return snappedf(v,.01)),jam.duplicate(),snappedf(lock,.05),plugs.duplicate(),flight.storm.pack(),snappedf(flight.home.turned,.02),flight.yard.pack()]
 		if data!=last_sent:
 			last_sent = data
 			_tell(data)
@@ -397,8 +415,10 @@ func receive(args: Array) -> void:
 				if not plugs.has(peer): plugs[peer] = args[5][peer]
 			flight.storm.unpack(args[6])
 			flight.home.turned = args[7]
+			flight.yard.unpack(args[8])
 		"storm": flight.storm.receive(args.slice(1))
 		"home": flight.home.receive(args.slice(1))
+		"yard": flight.yard.receive(args.slice(1))
 		"take":
 			plugs[int(args[1])] = int(args[2])
 			trails.erase(int(args[1]))
@@ -408,6 +428,11 @@ func receive(args: Array) -> void:
 			_let_go(int(args[1]))
 			if i==DOME:
 				flight.home.lay(args[4])
+				return
+			if i==MELT:
+				flight.home.feed(args[4])
+				_ring(_socket(MELT),1.2)
+				flight.social.note("The melter has power   •   it eats ice")
 				return
 			power[i] = int(args[3])
 			_lay(i,args[4])
@@ -644,6 +669,7 @@ func _scan(dt: float) -> void:
 
 func _from(source: int, to: Vector3, hole := 1) -> Vector3:
 	if source==MAST: return flight.home.socket(MAST,hole)
+	if source==HOSE: return flight.home.socket(HOSE)
 	return _tap(to) if source==ROCKET else _socket(source)
 
 
@@ -691,7 +717,7 @@ func _lay(i: int, path: Array) -> void:
 ## A cable from `source` over the points of `path` (planet metres) to the scene point `to`.
 func _wire(source: int, path: Array, to: Vector3, target := 1) -> Dictionary:
 	var w = flight.world
-	var from := _from(source,to if path.is_empty() else w.local(PackedFloat64Array([path[0].x,path[0].y,path[0].z])),0 if target==DOME else target+1)
+	var from := _from(source,to if path.is_empty() else w.local(PackedFloat64Array([path[0].x,path[0].y,path[0].z])),0 if target in [DOME,MELT] else target+1)
 	var line: Array = [from]
 	# It hangs from the plug to the ground, lies there, and comes up at the other end.
 	var between: Array = path.map(func(v): return w.local(PackedFloat64Array([v.x,v.y,v.z])))
@@ -724,7 +750,7 @@ func _wire(source: int, path: Array, to: Vector3, target := 1) -> Dictionary:
 		for s in steps: round_.append(b.cubic_interpolate(c,a,d,float(s)/steps))
 	round_.append(to)
 	var node := MeshInstance3D.new()
-	node.mesh = _tube(round_,from)
+	node.mesh = _tube(round_,from,.042 if source==HOSE else .022)
 	node.material_override = _rubber()
 	node.visibility_range_end = 700.0
 	add_child(node)
@@ -732,7 +758,7 @@ func _wire(source: int, path: Array, to: Vector3, target := 1) -> Dictionary:
 	return {"node": node, "anchor": w.planet(from), "line": round_.map(func(p): return p-from)}
 
 
-static func _tube(points: Array, zero: Vector3) -> ArrayMesh:
+static func _tube(points: Array, zero: Vector3, thick := .022) -> ArrayMesh:
 	var v := PackedVector3Array()
 	var n := PackedVector3Array()
 	var f := PackedInt32Array()
@@ -745,7 +771,7 @@ static func _tube(points: Array, zero: Vector3) -> ArrayMesh:
 		var up := d.cross(side)
 		for k in 5:
 			var o := side*cos(TAU*k/5.0)+up*sin(TAU*k/5.0)
-			v.append(points[i]-zero+o*.022)
+			v.append(points[i]-zero+o*thick)
 			n.append(o)
 		if i>0:
 			for k in 5:
@@ -789,6 +815,7 @@ func _look() -> void:
 	var weather: Array = flight.storm.offer(p,chest)
 	if weather.is_empty() or weather[0].is_empty() and weather[1].begins_with("Storm in"):
 		var house: Array = flight.home.offer(chest)
+		if house.is_empty() and not yard.carried_by(me) and not plugs.has(me): house = flight.yard.offer(chest)
 		if house: weather = house
 	if weather:
 		what = weather[0]
@@ -807,19 +834,40 @@ func _look() -> void:
 		if flight.home.mast and chest.distance_to(_socket(MAST))<near and not plugs.has(me):
 			near = chest.distance_to(_socket(MAST))
 			hot = MAST
+		if flight.yard.part("melt"):
+			for port in [MELT,HOSE]:
+				if (port==MELT)==(Contracts.base().melt==1) and not (port==HOSE and plugs.has(me)) and chest.distance_to(_socket(port))<near:
+					near = chest.distance_to(_socket(port))
+					hot = port
 		if flight.home.dome and Contracts.base().dome==1 and chest.distance_to(_socket(DOME))<near: hot = DOME
 		if plugs.has(me):
 			var far: float = p.global_position.distance_to(_from(plugs[me],p.global_position))
-			if hot==DOME and plugs[me]!=MAST: text = "The dome wants a cable from the mast"
+			if plugs[me]==HOSE:
+				var near_ship := _to_ship(chest)<SHIP and _ship_ready()
+				what = ["plug",SHIP_PORT] if near_ship else ["drop"]
+				text = "E   Connect the hose" if near_ship else "Hose   %d m of %d      E   let go" % [far,LONG]
+			elif hot in [DOME,MELT] and plugs[me]!=MAST: text = "It wants a cable from the mast"
+			elif hot==MELT:
+				what = ["plug",MELT]
+				text = "E   Plug it in"
+			elif hot==DOME and plugs[me]!=MAST: text = "The dome wants a cable from the mast"
 			elif hot==DOME or hot>=0 and hot<MAST and power[hot]==NONE and plugs[me]!=hot:
 				what = ["plug",hot]
 				text = "E   Plug it in"
 			else:
 				what = ["drop"]
 				text = "Cable   %d m of %d      E   let go" % [far,LONG]
+		elif hot==MELT: text = "No power   •   bring a cable from the mast"
+		elif hot==HOSE:
+			var words_ := "Tank %d%%" % roundi(flight.yard.tank/flight.yard.TANK*100.0)+("   •   %d in the funnel" % ceili(flight.yard.queue) if flight.yard.queue>.05 else "")
+			if not flight.yard.works(): text = "The mast gives no power"
+			elif flight.yard.hose: text = words_+"   •   the rocket drinks" if not flight.yard.full else words_+"   •   the rocket is full"
+			else:
+				what = ["cable",HOSE]
+				text = "E   Take the hose      "+words_
 		elif hot==DOME: text = "No light   •   bring a cable from the mast"
 		elif hot==MAST:
-			if _live(MAST) and (_wants_cable() or Contracts.base().dome==1):
+			if _live(MAST) and (_wants_cable() or Contracts.base().dome==1 or Contracts.base().melt==1):
 				what = ["cable",MAST]
 				text = "E   Take a cable from the mast"
 			else: text = "Power   100%" if _live(MAST) else ""

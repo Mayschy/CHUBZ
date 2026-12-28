@@ -9,7 +9,7 @@ static var _paints := {}
 
 static func build(kind: String) -> Node3D:
 	if kind=="probes": return _rack()
-	if kind in ["mastbox","domebox"]:
+	if kind.ends_with("box"):
 		var box := ice_thing(ICE[kind])          # levers and grips stay inside the bay as well
 		for part: Node3D in box.get_children(): part.transform = part.transform.scaled(Vector3.ONE*.855).translated(Vector3.DOWN*.035)
 		return box
@@ -28,7 +28,7 @@ static func build(kind: String) -> Node3D:
 	return node
 
 
-const ICE := {"scanner": "ice_scanner", "drill": "ice_drill_box", "core": "ice_core", "mastbox": "base_mast_box", "domebox": "base_dome_box"}
+const ICE := {"scanner": "ice_scanner", "drill": "ice_drill_box", "core": "ice_core", "mastbox": "base_mast_box", "domebox": "base_dome_box", "meltbox": "base_melter_box", "shedbox": "base_shed_box", "lightbox": "base_lights_box"}
 
 ## The things of the ice search bring their own paint; what shines or lets light through gets it here.
 static func ice_thing(id: String) -> Node3D:

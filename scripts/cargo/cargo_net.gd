@@ -94,7 +94,7 @@ func _valid(kind: String, args: Array) -> bool:
 			match args[0]:
 				"cable", "plug", "kick": return args.size() == 2 and args[1] is int
 				"drop", "loose": return args.size() == 1
-				"friend", "hands", "lever", "bolt": return args.size() == 2 and args[1] is int
+				"friend", "hands", "lever", "bolt", "decor": return args.size() == 2 and args[1] is int
 				"grab": return args.size() == 3 and args[1] is int and args[2] is PackedFloat64Array and args[2].size() == 3
 			return false
 		"probe":

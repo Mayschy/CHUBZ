@@ -37,6 +37,30 @@
 
 ## Записи
 
+### 2026-12-28 19:00 — CLAUDE СДЕЛАЛ: v0.0.47.5, плавильня с заправкой, гараж, огни и декор на Kryos
+
+**Что сделано**
+- Новый узел `flight.yard` (`base_yard.gd`): бак плавильни (7 блоков, 3,5 на полную ракету), воронка, шланг, гараж, огни, декор. Рычаг, запал и раскладывание общие с `kryos_home.gd` (`ALL`, `more`).
+- `Contracts.base()`: `melt`, `shed`, `lights`, `tank`, `filled`, `sleds`, `gift`, `decor`. Сохранения 0.47 читаются.
+- Места трёх новых модулей считает `KryosBase.plots()`; старые места мачты и купола не сдвинулись.
+- `Career.at_hand()` не считает Puffin, который стоит в гараже на Kryos. Одолженный Puffin, оставленный там, остаётся базе (`gift`).
+- Контракты `kryos_town` и `halfway_town`. PROTOCOL 18.
+
+**Какие файлы затронуты**
+- новые `scripts/flight/base_yard.gd`, `tools/build_kryos475.py`, `tools/render_kryos475.py`, модели и текстуры `base_melter*`, `base_shed*`, `base_lights*`, `base_decor*`, `base_posters.webp`
+- правки в `kryos_home.gd`, `kryos_base.gd`, `ice_works.gd`, `launch.gd`, `navigation.gd`, `workshop.gd`, `career*.gd`, `contracts.gd`, `puffin_shop.gd`, `cargo/*`
+
+**Как проверено**
+- check_kryos_yard, check_kryos_home, check_kryos_storm, check_kryos_ice, check_puffin, check_jobs, check_career, check_cargo, check_goods: 0 ошибок.
+- Кооп хост + гость при 60 мс: двор 19 из 19, дом 25 из 25, шторм 25 из 25. Рендеры в игре на всех шести местах, внутри купола и ночью.
+
+**Риски и что не доделано**
+- Не проверено: три игрока, FPS на настоящей видеокарте, звуки на слух, полный контракт с полётом от старта, прогулка через магазин Puffin в ангаре при машине на Kryos.
+- Модели запечены без отдельного «да» владельца: он попросил сделать всё сразу и тестировать.
+
+**Следующему агенту**
+- Ждать замечаний владельца по 0.45–0.47.5 в игре.
+
 ### 2026-12-28 17:50 — CLAUDE СДЕЛАЛ: v0.0.47, мачта и купол на Kryos, начало полёта на базе
 
 **Что сделано**

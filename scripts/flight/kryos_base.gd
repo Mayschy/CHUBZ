@@ -10,6 +10,9 @@ extends RefCounted
 ## Since the house (v0.0.47, kryos_home.gd): mast, dome: 0 not there, 1 stands and wants the wrench or a
 ## cable, 2 works. wires: what feeds each drill, kept between flights once it hangs on the mast.
 ## ship: the rocket that stands there (base_ship.gd).
+## Since the yard (v0.0.47.5, base_yard.gd): melt (0..2), shed and lights (0 or 2), tank: blocks of ice
+## melted, filled: 1 when the hose has done its work once, sleds: Puffins in the shed, gift: how many of
+## them were borrowed, decor: what was chosen at the four places in the dome.
 
 const HOLES := 3
 const BLOCKS := 3                     # blocks of ice aboard that finish the contract
@@ -30,7 +33,8 @@ const MASTWARD := Vector3(.943,0,.33)
 
 static func blank() -> Dictionary:
 	return {"site": FALLBACK, "seed": 1, "found": [0,0,0], "drills": [0,0,0], "out": 0, "hurt": [0,0,0], "lost": [], "storm": 0, "storms": 0,
-		"mast": 0, "dome": 0, "wires": [-2,-2,-2], "ship": {}}
+		"mast": 0, "dome": 0, "wires": [-2,-2,-2], "ship": {},
+		"melt": 0, "shed": 0, "lights": 0, "tank": 0.0, "filled": 0, "sleds": 0, "gift": 0, "decor": [0,1,1,0]}
 
 
 ## A book from a file or from the host, made safe.
@@ -63,6 +67,15 @@ static func read(data: Variant) -> Dictionary:
 			var from := int(wires[i])
 			if out.drills[i]==1 and from!=i and (from==3 or from>=0 and from<HOLES): out.wires[i] = from
 	out.ship = BaseShip.read(data.get("ship"))
+	out.melt = clampi(int(data.get("melt",0)),0,2 if out.mast==2 else 1)
+	for key in ["shed","lights"]: out[key] = 2 if int(data.get(key,0))!=0 else 0
+	out.tank = clampf(float(data.get("tank",0.0)),0.0,7.0)
+	out.filled = 1 if int(data.get("filled",0))!=0 else 0
+	out.sleds = clampi(int(data.get("sleds",0)),0,2) if out.shed==2 else 0
+	out.gift = clampi(int(data.get("gift",0)),0,out.sleds)
+	var decor: Variant = data.get("decor")
+	if decor is Array and decor.size()==4:
+		for i in 4: out.decor[i] = clampi(int(decor[i]),0,[5,5,3,3][i])
 	return out
 
 
@@ -74,6 +87,21 @@ static func stormy() -> bool:
 ## The contract that builds the house.
 static func homely() -> bool:
 	return running() and Contracts.current().get("home",false)
+
+
+## The one after it: melter, shed and lights.
+static func towny() -> bool:
+	return running() and Contracts.current().get("town",false)
+
+
+## Modules the running contract builds, in the order in which they are asked for.
+static func plan() -> Array:
+	return ["mast","dome"] if homely() else ["lights","melt","shed"] if towny() else []
+
+
+## The contract brings a Puffin if the crew has none.
+static func lends() -> bool:
+	return (stormy() or homely() or towny()) and int(Contracts.base().sleds)==0
 
 
 ## The crew can begin a flight in its beds.
@@ -101,7 +129,32 @@ static func plots() -> Dictionary:
 			least = cost
 			best = {"dome": q,"mast": p,"turn": turn,"rough": cost}
 	if best.is_empty(): best = {"dome": Vector2(36,0),"mast": Vector2(36,11),"turn": 0.0,"rough": 0.0}
+	# Round these two: the melter near the mast and not far from the rocket, the shed near the dome, the
+	# box with the lights at the edge of the landing place. The way to the door stays free.
+	var door := Basis(Vector3.UP,best.turn)*Vector3(0,0,8.0)
+	var taken := [[best.dome,8.0],[best.mast,7.0],[best.dome+Vector2(door.x,door.z),5.5],[Vector2.ZERO,16.5]]
+	best.melt = _near(b.site,best.mast,[8.5,10.0,12.0],taken,Vector2.ZERO)
+	taken.append([best.melt,8.0])
+	best.shed = _near(b.site,best.dome,[11.0,13.0,15.0,17.0],taken.map(func(t): return [t[0],t[1]+1.5]),best.dome+Vector2(door.x,door.z))
+	taken.append([best.shed,7.0])
+	taken[3][1] = 11.5
+	best.lights = _near(b.site,Vector2.ZERO,[12.5,13.5],taken.map(func(t): return [t[0],t[1]-1.0]),best.dome)
 	_plots[id] = best
+	return best
+
+
+static func _near(id: String, mid: Vector2, rings: Array, taken: Array, to: Vector2) -> Vector2:
+	var best: Vector2 = mid+Vector2(rings[-1],0)
+	var least := INF
+	for r in rings:
+		for k in 36:
+			var q: Vector2 = mid+Vector2.from_angle(TAU*k/36.0)*r
+			if not _free(id,q) or taken.any(func(t): return q.distance_to(t[0])<t[1]) or spots().any(func(s): return s.distance_to(q)<12.0): continue
+			var cost: float = q.distance_to(to)+r*.3+4.0*_rough(q,2.4)
+			if cost<least:
+				least = cost
+				best = q
+		if least<INF: break
 	return best
 
 
@@ -166,6 +219,10 @@ static func need() -> Dictionary:
 	if homely():
 		if b.mast==0: out.mastbox = 1
 		if b.dome==0: out.domebox = 1
+	if towny():
+		if b.lights==0: out.lightbox = 1
+		if b.melt==0: out.meltbox = 1
+		if b.shed==0: out.shedbox = 1
 	return out
 
 
