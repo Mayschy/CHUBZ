@@ -89,6 +89,12 @@ func _valid(kind: String, args: Array) -> bool:
 			return args.size() == 1 and (args[0] is int or args[0] is float)
 		"doors":
 			return args.size() == 1 and (args[0] is int or args[0] is float)
+		"ice":
+			if args.is_empty() or not args[0] is String: return false
+			match args[0]:
+				"cable", "plug", "kick": return args.size() == 2 and args[1] is int
+				"drop": return args.size() == 1
+			return false
 		"probe":
 			if args.is_empty() or not args[0] is String: return false
 			match args[0]:

@@ -244,7 +244,7 @@ func refresh(t: FlightSession.Telemetry, delta: float) -> void:
 		var destination := "Chubterra" if home else "Kryos"
 		var hint: String = flight.pilot.status
 		if flight.pilot.mode:
-			hint = flight.pilot.mode+"    X  Cut"
+			hint = String(flight.pilot.mode).replace("Flag approach","To "+KryosBase.place())+"    X  Cut"
 		if flight.pilot.mode=="Kryos orbit":
 			hint = "Kryos orbit    X  Hold"
 		if flight.faults and flight.faults.engine_out(): hint = "Engine offline"

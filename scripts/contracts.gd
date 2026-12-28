@@ -43,6 +43,11 @@ const LIST := [
 		"goal": "Map Kryos with probes from orbit",
 		"brief": "One rack, six probes. Wait in orbit of Kryos, go outside, open the bay, take one and push it where you want to see something. It flies there by itself. Push the next one another way. The computer does not need all of it to guess the rest.",
 		"client": "Halfway Station"},
+	{"id": &"kryos_ice", "title": "Something to drink", "station": &"kryos", "base": true, "design": "colossus",
+		"need": {"scanner": 1, "drill": 3},
+		"goal": "Find ice on Kryos, drill and load 3 blocks",
+		"brief": "Pick one of the six places. The autopilot lands there. Walk about with the scanner until it cannot stop beeping, put a drill on every place it finds, run a cable from the rocket and wait for ice. A drill that stops wants a kick.",
+		"client": "Halfway Station"},
 ]
 ## Crates count when they rest within this many metres of the station centre.
 const ZONE := 800.0             # the hop autopilot may come down half a kilometre away
@@ -145,7 +150,9 @@ static func lock(contract: Dictionary) -> String:
 	if Career.level(client) < contract.level:
 		return "Level %d with %s" % [contract.level, who.name]
 	if contract.station == &"kryos" and CareerJobs.shut(contract.design):
-		return "Needs the parts of Kryos Express"
+		return "Needs the parts of %s" % String(contract.design).capitalize()
+	if contract.get("base", false) and not mapped():
+		return "Map Kryos first"
 	if contract.kind == "passenger" and not _vista():
 		return "Needs a C-04 Vista"
 	for id in contract.parts:
@@ -229,6 +236,33 @@ static func add_scan(d: Vector3) -> void:
 	_changed()
 
 
+# ---------------------------------------------------------------- the base on Kryos (kryos_base.gd)
+
+
+static func base() -> Dictionary:
+	var b: Variant = state().get("base")
+	return b if b is Dictionary and b.has("site") else KryosBase.blank()
+
+
+## Host or Solo, in the hangar: where the base will stand. Fixed once ice was found there.
+static func choose_site(id: StringName) -> String:
+	if _client(): return "The host picks the place."
+	if KryosRegions.site(id).is_empty(): return "Unknown place."
+	var b := base()
+	if b.site == String(id): return ""
+	if 1 in b.found or 1 in b.drills: return "Ice was found at %s. The base stays there." % KryosBase.site().title
+	_own().base = {"site": String(id), "seed": randi() % 100000 + 1, "found": [0,0,0], "drills": [0,0,0], "out": 0}
+	_changed()
+	return ""
+
+
+## Host or Solo: a change of the works on the ice.
+static func set_base(b: Dictionary) -> void:
+	if _client(): return
+	_own().base = b
+	_changed()
+
+
 ## Somebody of the crew has been at this client's station.
 static func met(client: StringName) -> bool:
 	return client == &"office" or String(client) in state().get("met", [])
@@ -243,7 +277,7 @@ static func visit(client: StringName) -> void:
 
 static func blank() -> Dictionary:
 	return {"id": "", "status": IDLE, "done": {}, "log": [], "repairs": 0,
-		"money": Career.START, "rep": {}, "bill": {}, "earned": 0, "receipt": {}, "met": [], "rocket": "", "puffin": 0, "scan": []}
+		"money": Career.START, "rep": {}, "bill": {}, "earned": 0, "receipt": {}, "met": [], "rocket": "", "puffin": 0, "scan": [], "base": KryosBase.blank()}
 
 
 ## The save of the mode this machine plays (a guest writes into the host's mode).
@@ -331,6 +365,7 @@ static func _own() -> Dictionary:
 			_state.puffin = Career.puffin_count(data.get("puffin"))
 			if data.get("scan") is Array:
 				_state.scan = data.scan.filter(func(d): return d is Array and d.size() == 3 and d.all(func(v): return v is float or v is int))
+			_state.base = KryosBase.read(data.get("base"))
 			if data.get("rocket") is String:
 				_state.rocket = data.rocket
 			# Careers before v0.0.39 flew Creative's contracts.
@@ -404,6 +439,10 @@ static func accept(id: StringName) -> String:
 		takes += 1
 		# Creative starts the map over, a career has one.
 		if by_id(id).get("map", false) and not Career.on(): _own().scan = []
+		if by_id(id).get("base", false):
+			var b: Dictionary = base().duplicate(true)
+			if not Career.on(): b.merge({"found": [0,0,0], "drills": [0,0,0], "out": 0, "seed": randi() % 100000 + 1}, true)
+			_own().base = b
 	var s := _own()
 	s.id = String(id)
 	s.status = ACTIVE
@@ -465,14 +504,14 @@ static func mirrored(data: Dictionary) -> void:
 		"done": data.get("done", {}) if data.get("done") is Dictionary else {}, "log": [],
 		"met": data.get("met", []) if data.get("met") is Array else [],
 		"money": int(data.get("money", Career.START)), "rep": data.get("rep", {}) if data.get("rep") is Dictionary else {},
-		"puffin": Career.puffin_count(data.get("puffin")), "scan": data.get("scan", []) if data.get("scan") is Array else []}
+		"puffin": Career.puffin_count(data.get("puffin")), "scan": data.get("scan", []) if data.get("scan") is Array else [], "base": KryosBase.read(data.get("base"))}
 	revision += 1
 
 
 ## What goes over the network (no history).
 static func packed() -> Dictionary:
 	var s := _own()
-	return {"id": s.id, "status": s.status, "done": s.done, "money": s.money, "rep": s.rep, "met": s.met, "puffin": s.get("puffin", 0), "scan": s.get("scan", [])}
+	return {"id": s.id, "status": s.status, "done": s.done, "money": s.money, "rep": s.rep, "met": s.met, "puffin": s.get("puffin", 0), "scan": s.get("scan", []), "base": s.get("base", KryosBase.blank())}
 
 
 static func save() -> void:

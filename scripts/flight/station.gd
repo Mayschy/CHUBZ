@@ -452,6 +452,7 @@ func _hud(delta: float) -> void:
 	var kryos: bool = Contracts.active() and contract.station == Stations.FLAG.id
 	if kryos and metres > Stations.FLAT:
 		nav_line.text = "KRYOS FLAG   ·   Kryos Express flies there on G"
+		if KryosBase.running(): nav_line.text = "%s ON KRYOS   ·   G flies there" % String(KryosBase.site().title).to_upper()
 		arrow.visible = false
 	# Navigation only while somebody waits for the crates, on a hop to the
 	# station, or close enough to look for the pump.
@@ -502,10 +503,18 @@ func _flag_hud() -> void:
 	_point(p, Stations.direction(Stations.FLAG))
 	var ours: bool = Contracts.active() and Contracts.current().station == Stations.FLAG.id
 	var job: Dictionary = flight.jobs.job()
-	goal_line.text = Contracts.objective() if job.is_empty() else "%s   ·   %s" % [job.title.to_upper(), flight.jobs.task()]
+	goal_line.text = Contracts.objective() if job.is_empty() and not KryosBase.running() else "%s   ·   %s" % [Contracts.current().title.to_upper(), flight.jobs.task()]
 	goal_line.visible = goal_line.text != ""
 	gauges.refresh(flight)
 	nav_line.show()
+	if KryosBase.chosen():
+		var to: Dictionary = flight.ice.target(p)
+		_point(p, to.dir)
+		nav_line.text = "%s   %s" % [to.title.to_upper(), _km(to.metres)]
+		arrow.visible = to.metres > 6.0
+		arrow.queue_redraw()
+		chip.visible = not flight.mission.open and not flight.chart.visible
+		return
 	if ours and metres <= Contracts.ZONE:
 		nav_line.text = "AT THE FLAG   ·   crates in zone   %s" % "   ".join(Contracts.current().need.keys().map(func(kind): return "%s %d/%d" % [Goods.title(kind), mini(int(zone_counts.get(kind, 0)), int(Contracts.current().need[kind])), int(Contracts.current().need[kind])]))
 	elif metres < 12.0:

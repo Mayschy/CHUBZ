@@ -143,7 +143,7 @@ func step(f: FlightSession) -> void:
 			if icy!=returning:
 				mode = "Home approach" if returning else "Capture"
 				# Choose the capture plane through the flag: the orbit then carries us there.
-				var plane := up.cross(up if returning else Stations.direction(Stations.FLAG))
+				var plane := up.cross(up if returning else KryosBase.landing())
 				pole = plane.normalized() if plane.length()>.05 else up.cross(side).normalized() if side.length()>5 else up.cross(Vector3.RIGHT).normalized()
 				return
 			_track(f,target,7)
@@ -166,10 +166,11 @@ func step(f: FlightSession) -> void:
 			if stranded(f):
 				hold_until = maxf(hold_until,f.duration+10)
 				return
-			var ahead := up.angle_to(Stations.direction(Stations.FLAG))*r.length()
-			if f.duration>=hold_until or (ahead<34000 and side.dot(Stations.direction(Stations.FLAG))>0 and f.duration>=hold_until-75): mode = "Flag approach"
+			var place := KryosBase.landing()
+			var ahead := up.angle_to(place)*r.length()
+			if f.duration>=hold_until or (ahead<34000 and side.dot(place)>0 and f.duration>=hold_until-75): mode = "Flag approach"
 		"Flag approach":
-			var goal := Stations.flag_point(Stations.FLAG_SPOT).normalized()
+			var goal := KryosBase.landing()
 			var gap := up.angle_to(goal)*r.length()
 			var horizontal := goal.slide(up).normalized()*_approach(gap,480,3.2,14)
 			var hold := _approach(92000-r.length(),200,3,14)
@@ -187,7 +188,7 @@ func step(f: FlightSession) -> void:
 			var agl := f.ground.agl(b.position)+b.stack.hardware.lowest_y()
 			var down := minf(icy_speed(agl,icy),maxf(1.35,agl*.30))
 			var lateral := Vector3.ZERO
-			var spot := Stations.flag_point(Stations.FLAG_SPOT).normalized() if icy else Vector3.UP
+			var spot := KryosBase.landing() if icy else Vector3.UP
 			if not icy or up.angle_to(spot)*r.length()<900:
 				lateral = spot.slide(up)*r.length()*.065
 				lateral = lateral.limit_length(9 if icy else 22)

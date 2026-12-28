@@ -38,7 +38,9 @@ func build(id: String, dust := Color("#8f8a72"), cover := Color.WHITE, amount :=
 				mesh.set_surface_override_material(i,skin)
 				continue
 			if key.ends_with(" baked"): continue      # brings its own painted atlas
-			if not own.has(key): own[key] = _glow(key)
+			if not own.has(key):
+				own[key] = _glow(key)
+				if key=="BeaconStrip" and id=="hall": _ribbed(own[key])
 			mesh.set_surface_override_material(i,own[key])
 	add_child(solid)
 	solid.name = "Solid"
@@ -96,6 +98,29 @@ static func paint(dust: Color, cover: Color, amount: float) -> ShaderMaterial:
 		m.set_shader_parameter("cover_amount",amount)
 		_paints[key] = m
 	return _paints[key]
+
+
+static var _cover: ImageTexture
+
+## The lamps of the hall: a prismatic cover over two tubes instead of a plain white face.
+static func _ribbed(m: StandardMaterial3D) -> void:
+	if not _cover:
+		var image := Image.create(64,64,true,Image.FORMAT_RGB8)
+		for y in 64:
+			for x in 64:
+				var a := absf(fposmod(x/16.0,1.0)-.5)*2.0
+				var b := absf(fposmod(y/16.0,1.0)-.5)*2.0
+				var v := (.62+.38*(1.0-maxf(a,b)))*(.55 if maxf(a,b)>.86 else 1.0)
+				if x<3 or y<3: v = .30
+				image.set_pixel(x,y,Color(v,v*.985,v*.95))
+		image.generate_mipmaps()
+		_cover = ImageTexture.create_from_image(image)
+	m.albedo_texture = _cover
+	m.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+	m.emission_texture = _cover
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3.ONE*1.6
 
 
 func _glow(key: String) -> StandardMaterial3D:

@@ -427,7 +427,15 @@ func _kryos(c: CanvasItem) -> void:
 	var tint := Color(Ink.ORANGE,.45 if hidden(flag) else 1.0)
 	c.draw_line(at,at+Vector2(0,-15),tint,2.0,true)
 	c.draw_colored_polygon(PackedVector2Array([at+Vector2(0,-15),at+Vector2(11,-11),at+Vector2(0,-7)]),tint)
-	_label(c,at+Vector2(14,-14),"FLAG"+("   ·   GOAL" if goal==&"kryos" and not Contracts.current().get("map",false) else ""),tint,14)
+	_label(c,at+Vector2(14,-14),"FLAG"+("   ·   GOAL" if goal==&"kryos" and not Contracts.current().get("map",false) and not KryosBase.running() else ""),tint,14)
+	if KryosBase.chosen():
+		var here: Vector3 = KryosBase.site().dir*World.radius
+		var ring := project(here)
+		var pale := .4 if hidden(here) else 1.0
+		c.draw_arc(ring,15+pulse/1.6*16,0,TAU,40,Color(Ink.ORANGE,pale*(1-pulse/1.6)),2.5,true)
+		if not Contracts.mapped():
+			c.draw_circle(ring,6.0,Color(Ink.ORANGE,pale))
+			_label(c,ring+Vector2(15,-8),"%s   ·   YOUR BASE" % String(KryosBase.site().title).to_upper(),Color(Ink.ICE,pale),15)
 	if not Contracts.mapped():
 		var n := Contracts.scan().size()
 		if n>0 or Contracts.current().get("map",false): Ink.text(c,Vector2(center.x-150,center.y+scale_px*1.13+40),"MAPPED   %d%%   ·   %d%% are enough" % [roundi(Contracts.coverage()*100.0),roundi(Contracts.ENOUGH*100.0)],Ink.ICE,17,"caps")
@@ -440,7 +448,7 @@ func _kryos(c: CanvasItem) -> void:
 		c.draw_circle(spot,9.0,Color(.02,.07,.11,.85*colour.a))
 		c.draw_arc(spot,9.0,0,TAU,28,colour,2.0,true)
 		c.draw_circle(spot,3.0,colour)
-		_label(c,spot+Vector2(15,-8),String(row.title).to_upper(),Color(Ink.ICE,colour.a),15)
+		_label(c,spot+Vector2(15,-8),String(row.title).to_upper()+("   ·   YOUR BASE" if KryosBase.chosen() and row.id==KryosBase.site().id else ""),Color(Ink.ICE,colour.a),15)
 		if behind: continue
 		_label(c,spot+Vector2(15,14),"+  "+row.good,Color("#7fe3b0"),13)
 		_label(c,spot+Vector2(15,36),"−  "+row.bad,Color("#ffb08a"),13)

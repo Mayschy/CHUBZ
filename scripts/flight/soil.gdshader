@@ -236,10 +236,17 @@ void fragment() {
 		float far = length(zenith-hollow_up)*radius+macro*120.+patch*50.;
 		float stony = 1.-smoothstep(430.,540.,far);
 		if (stony>.0) {
+			float stone_far;
 			float away = smoothstep(25.,160.,dist);
 			vec3 close = SIDES(rock_color,4.);
+			// Three sizes that never meet at the same place, faded by the noise of the ground: no tiles far off.
 			vec3 wide = SIDES(rock_color,16.);
-			vec3 stone = mix(close,wide,.35+.5*away)*mix(1.,.62+1.5*wide.g,.6)*(.92+patch*1.3+macro*.7);
+			vec3 huge = SIDES(rock_color,64.);
+			vec3 broad = mix(wide,huge,clamp(.5+macro*2.6+patch*1.2,.12,.88));
+			vec3 even = vec3(.36,.365,.38);
+			stone_far = smoothstep(120.,420.,dist);
+			broad = mix(broad,even*(.55+1.1*huge.g),stone_far*.72);
+			vec3 stone = mix(close,broad,.35+.6*away)*mix(1.,.62+1.5*broad.g,.6*(1.-stone_far*.6))*(.92+patch*1.6+macro*1.3);
 			float lies = smoothstep(.10,.20,patch*.75+macro*.45+clods*.12-steep*.5)*.75;
 			stone = mix(stone,vec3(.68,.75,.83)*(1.+clods*.3),lies);
 			albedo = mix(albedo,stone,stony);

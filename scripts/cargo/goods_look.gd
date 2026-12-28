@@ -9,6 +9,7 @@ static var _paints := {}
 
 static func build(kind: String) -> Node3D:
 	if kind=="probes": return _rack()
+	if ICE.has(kind): return ice_thing(ICE[kind])
 	var node: Node3D = load("res://assets/models/goods/%s.glb" % kind).instantiate()
 	for mesh: MeshInstance3D in node.find_children("*","MeshInstance3D",true,false):
 		for i in mesh.mesh.get_surface_count():
@@ -19,6 +20,32 @@ static func build(kind: String) -> Node3D:
 		lamp.name = "Light"
 		lamp.shadow_enabled = false
 	if kind=="soup": node.add_child(_steam())
+	return node
+
+
+const ICE := {"scanner": "ice_scanner", "drill": "ice_drill_box", "core": "ice_core"}
+
+## The things of the ice search bring their own paint; what shines or lets light through gets it here.
+static func ice_thing(id: String) -> Node3D:
+	var node: Node3D = load("res://assets/models/%s.glb" % id).instantiate()
+	for mesh: MeshInstance3D in node.find_children("*","MeshInstance3D",true,false):
+		for i in mesh.mesh.get_surface_count():
+			var name := String(mesh.mesh.surface_get_material(i).resource_name)
+			if not name.begins_with("LED"): continue
+			if not _paints.has(name):
+				var m: StandardMaterial3D
+				match name:
+					"LED ice":
+						m = Props.paint(Color("7fc4e6"),.12)
+						m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+						m.albedo_color.a = .72
+						m.rim_enabled = true
+						m.rim = .7
+						Props.lit(m,Color("2f8fd0"),.28)
+					"LED bar": m = Props.lit(Props.paint(Color("38f0a0"),.4),Color("38f0a0"),2.6)
+					_: m = Props.lit(Props.paint(Color("ffa63a"),.3),Color("ff8a1a"),2.2)
+				_paints[name] = m
+			mesh.set_surface_override_material(i,_paints[name])
 	return node
 
 

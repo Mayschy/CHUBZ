@@ -303,6 +303,9 @@ func _judge() -> void:
 	if c.get("map",false):
 		if Contracts.mapped(): _complete()
 		return
+	if c.get("base",false):
+		if flight.ice.done(): _complete()
+		return
 	if not c.has("client_id"):
 		if _enough(flight.station.zone_counts): _complete()
 		return
@@ -625,6 +628,7 @@ func receive_event(what: String, args: Array) -> void:
 		"gate": flight.puffins.gate(args[0])
 		"lap": flight.social.note("Too slow   •   back to the first gate")
 		"probe": flight.probes.receive(args)
+		"ice": flight.ice.receive(args)
 		"key": _pressed(args[0],args[1],args[2])
 		"orbital": flight.orbital.receive_event(args[0],args.slice(1))
 		"crew_lost": flight.watch.show(args[0],args[1])
@@ -692,6 +696,7 @@ func receive_state(data: Array) -> void:
 
 ## What to do now, one short line.
 func task() -> String:
+	if KryosBase.running(): return flight.ice.task()
 	var c := job()
 	if c.is_empty(): return Contracts.current().get("goal","")
 	if c.kind=="flight": return (note+"  New crates are on the way" if note!="" else flight.puffins.field.task()) if Field.ours(c.id) else c.goal

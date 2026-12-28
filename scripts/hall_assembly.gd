@@ -202,7 +202,9 @@ func uid_from(hit: Dictionary) -> int:
 
 func spawn_all() -> void:
 	for row in hall.STOCK:
-		if Career.is_open(row[0]): spawn_part(row[0],row[1])
+		if not Career.is_open(row[0]): continue
+		var body := spawn_part(row[0],row[1])
+		if row[0]=="lamp": body.rotation.y = PI          # glass to the visitor, screws to the wall
 
 
 func spawn_part(id: String,base: Vector3) -> RigidBody3D:

@@ -314,7 +314,7 @@ func pad_supply() -> Array:
 		return made
 	if Contracts.current().get("from", CareerJobs.HOME) != CareerJobs.HOME:
 		return made          # these wait at a station (scripts/flight/jobs.gd)
-	var need: Dictionary = Contracts.current().get("need", {})
+	var need: Dictionary = KryosBase.need() if KryosBase.running() else Contracts.current().get("need", {})
 	if need.is_empty():
 		return made
 	purge(need)
@@ -563,6 +563,7 @@ func run(peer: int, kind: String, args: Array) -> String:
 		"unload": refusal = do_unload(peer, int(args[0]), int(args[1]))
 		"doors": refusal = do_doors(peer, int(args[0]))
 		"probe": refusal = flight.probes.run(peer, args) if flight else ""
+		"ice": refusal = flight.ice.run(peer, args) if flight else ""
 		_: refusal = "?"
 	if refusal != "":
 		if peer == Session.me():

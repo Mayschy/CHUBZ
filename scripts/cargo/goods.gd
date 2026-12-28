@@ -33,6 +33,12 @@ const TABLE := {
 		"tag": "HEAVY  240 kg", "ruin": ""},
 	"film": {"title": "Film", "dark": 40.,
 		"tag": "FILM  no daylight", "ruin": "The film has seen the sun. It shows a very bright nothing."},
+	"scanner": {"title": "Ice scanner",
+		"tag": "SCANNER  finds ice under Kryos", "ruin": ""},
+	"drill": {"title": "Drill",
+		"tag": "DRILL  wants a cable and now and then a kick", "ruin": ""},
+	"core": {"title": "Block of ice",
+		"tag": "ICE from Kryos, too cold to melt", "ruin": ""},
 	"probes": {"title": "Probe rack",
 		"tag": "SIX PROBES  push them off in orbit of Kryos", "ruin": "The rack is empty."},
 }

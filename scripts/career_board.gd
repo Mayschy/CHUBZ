@@ -23,6 +23,7 @@ var goal: Label
 var brief: Label
 var chips := HFlowContainer.new()
 var perk: Label
+var places: Control               # the six sites, for the contract that builds the base
 var state: Label
 var accept_button: Button
 var decline_button: Button
@@ -61,6 +62,9 @@ func _init() -> void:
 	perk = Desk.text(right,"",19,Desk.MUTED)
 	perk.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	perk.custom_minimum_size.x = FACE
+	places = preload("res://scripts/ui/site_picker.gd").new(FACE)
+	places.said.connect(func(text): hint.text = text)
+	right.add_child(places)
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(spacer)
@@ -230,6 +234,9 @@ func _details() -> void:
 	for tag in CareerJobs.tags(c): _chip(tag,Desk.WARM)
 	still.put(Rect2(0,0,FACE,270),c.id,func(): Route.paint(still.canvas,c))
 	perk.text = next_level(client)
+	places.visible = c.get("base",false) and Contracts.lock(c)==""
+	perk.visible = not places.visible
+	if places.visible: places.refresh()
 	var why := Contracts.lock(c)
 	var mine: bool = Contracts.current().get("id",&"")==c.id
 	var live := mine and Contracts.active()

@@ -17,10 +17,12 @@ var slip: Node3D                  # printed sheet, out while a contract runs
 var slip_lamp: StandardMaterial3D
 var slip_out: float = 0.0
 var status: Label
+var places: Control               # the six sites, for the contract that builds the base
 var board: Control
 var board_title: Label
 var board_goal: Label
 var board_brief: Label
+var board_terms: Label
 var board_status: Label
 var career_line: Label
 var accept_button: Button
@@ -217,8 +219,11 @@ func build_window() -> void:
 	board_brief = Desk.text(right,"",21,Color("#c3cfce"))
 	board_brief.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	board_brief.custom_minimum_size = Vector2(980,88)
-	var terms := Desk.text(right,"Crates wait on the launch pad once you take the contract. Load them into a G-01 Cargo Bay.\nSet both down within 800 m of the pad centre or the flag. Fuel at the stations is free.\nSaved Rockets: Hopper XL for long routes, Polar Express for Polar Cap, Kryos Express for Kryos.",18,Desk.MUTED)
-	terms.add_theme_constant_override("line_spacing",4)
+	board_terms = Desk.text(right,"Crates wait on the launch pad once you take the contract. Load them into a G-01 Cargo Bay.\nSet both down within 800 m of the pad centre or the flag. Fuel at the stations is free.\nSaved Rockets: Hopper XL for long routes, Polar Express for Polar Cap, Kryos Express for Kryos.",18,Desk.MUTED)
+	board_terms.add_theme_constant_override("line_spacing",4)
+	places = preload("res://scripts/ui/site_picker.gd").new(988.0)
+	places.said.connect(func(text): status.text = text)
+	right.add_child(places)
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(spacer)
@@ -285,6 +290,9 @@ func refresh_board() -> void:
 	board_title.text = "%s   ·   %s" % [c.title,c.client]
 	board_goal.text = c.goal
 	board_brief.text = c.brief
+	places.visible = c.get("base",false)
+	if places.visible: places.refresh()
+	board_terms.visible = not places.visible
 	still.put(Rect2(0,0,988,300),c.id,func(): Route.paint(still.canvas,c))
 	match state:
 		Contracts.ACTIVE:
