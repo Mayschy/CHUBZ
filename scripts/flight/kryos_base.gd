@@ -4,18 +4,25 @@ extends RefCounted
 ## (kryos_regions.gd) in the hangar, the Kryos autopilot lands there. Three veins of ice lie under
 ## every site; found, drilled and connected they are kept in the save: Contracts.base().
 ## {site, seed, found: [0/1 ×3], drills: [0/1 ×3], out: blocks brought up}
+## Since the storms (v0.0.46, base_storm.gd): hurt: [LYING | LOOSE | HEADLESS ×3], lost: [] or metres
+## east and north of the landing place where a drill head lies, storm: 1 when the storm of the contract
+## has been, storms: how many there were.
 
 const HOLES := 3
 const BLOCKS := 3                     # blocks of ice aboard that finish the contract
 ## Metres from the landing place, nearest and farthest, where a vein may lie.
 const RANGE := {&"summit": Vector2(60,110), &"glass": Vector2(75,140), &"plain": Vector2(90,210), &"caves": Vector2(70,116), &"steam": Vector2(65,140), &"violet": Vector2(60,115)}
+const LYING := 1
+const LOOSE := 2                      # wants the wrench
+const HEADLESS := 4
+const FAR := 1800.0                    # m, nothing of ours is ever farther away
 const FALLBACK := "plain"
 
 static var _made := {}                # [site, seed] -> spots
 
 
 static func blank() -> Dictionary:
-	return {"site": FALLBACK, "seed": 1, "found": [0,0,0], "drills": [0,0,0], "out": 0}
+	return {"site": FALLBACK, "seed": 1, "found": [0,0,0], "drills": [0,0,0], "out": 0, "hurt": [0,0,0], "lost": [], "storm": 0, "storms": 0}
 
 
 ## A book from a file or from the host, made safe.
@@ -29,7 +36,33 @@ static func read(data: Variant) -> Dictionary:
 		var list: Variant = data.get(key)
 		if list is Array and list.size()==HOLES:
 			for i in HOLES: out[key][i] = 1 if int(list[i])!=0 else 0
+	var hurt: Variant = data.get("hurt")
+	if hurt is Array and hurt.size()==HOLES:
+		for i in HOLES: out.hurt[i] = int(hurt[i]) & 7 if out.drills[i]==1 else 0
+	var lost: Variant = data.get("lost")
+	if lost is Array and lost.size()==2 and out.hurt.any(func(h): return h & HEADLESS):
+		var q := Vector2(float(lost[0]),float(lost[1])).limit_length(FAR)
+		out.lost = [q.x,q.y]
+	elif out.hurt.any(func(h): return h & HEADLESS):
+		for i in HOLES: out.hurt[i] &= ~HEADLESS      # a head without a place is not lost
+	out.storm = 1 if int(data.get("storm",0))!=0 else 0
+	out.storms = maxi(0,int(data.get("storms",0)))
 	return out
+
+
+## The contract that lives through the first storm.
+static func stormy() -> bool:
+	return running() and Contracts.current().get("storm",false)
+
+
+static func whole() -> bool:
+	return Contracts.base().hurt.all(func(h): return h==0)
+
+
+## Where the head lies, metres east and north. INF: nowhere.
+static func lost() -> Vector2:
+	var l: Array = Contracts.base().lost
+	return Vector2(l[0],l[1]) if l.size()==2 else Vector2.INF
 
 
 static func running() -> bool:

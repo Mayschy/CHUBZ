@@ -48,6 +48,11 @@ const LIST := [
 		"goal": "Find ice on Kryos, drill and load 3 blocks",
 		"brief": "Pick one of the six places. The autopilot lands there. Walk about with the scanner until it cannot stop beeping, put a drill on every place it finds, run a cable from the rocket and wait for ice. A drill that stops wants a kick.",
 		"client": "Halfway Station"},
+	{"id": &"kryos_storm", "title": "After the storm", "station": &"kryos", "base": true, "storm": true, "design": "colossus",
+		"need": {},
+		"goal": "Get the drills running and keep them",
+		"brief": "Three drills stand on Kryos and wait for their cables. Something white is coming over the horizon. Hold on to a cable, a rock or each other until it is over, put everything back up and fetch what flew away. A Puffin rides along in the vehicle bay.",
+		"client": "Halfway Station"},
 ]
 ## Crates count when they rest within this many metres of the station centre.
 const ZONE := 800.0             # the hop autopilot may come down half a kilometre away
@@ -151,6 +156,9 @@ static func lock(contract: Dictionary) -> String:
 		return "Level %d with %s" % [contract.level, who.name]
 	if contract.station == &"kryos" and CareerJobs.shut(contract.design):
 		return "Needs the parts of %s" % String(contract.design).capitalize()
+	var before: StringName = contract.get("after", &"")
+	if before != &"" and times_done(before) == 0:
+		return "First: %s" % by_id(before).title
 	if contract.get("base", false) and not mapped():
 		return "Map Kryos first"
 	if contract.kind == "passenger" and not _vista():
@@ -241,7 +249,7 @@ static func add_scan(d: Vector3) -> void:
 
 static func base() -> Dictionary:
 	var b: Variant = state().get("base")
-	return b if b is Dictionary and b.has("site") else KryosBase.blank()
+	return b if b is Dictionary and b.has("hurt") else KryosBase.read(b)
 
 
 ## Host or Solo, in the hangar: where the base will stand. Fixed once ice was found there.
@@ -251,7 +259,7 @@ static func choose_site(id: StringName) -> String:
 	var b := base()
 	if b.site == String(id): return ""
 	if 1 in b.found or 1 in b.drills: return "Ice was found at %s. The base stays there." % KryosBase.site().title
-	_own().base = {"site": String(id), "seed": randi() % 100000 + 1, "found": [0,0,0], "drills": [0,0,0], "out": 0}
+	_own().base = KryosBase.blank().merged({"site": String(id), "seed": randi() % 100000 + 1}, true)
 	_changed()
 	return ""
 
@@ -441,7 +449,10 @@ static func accept(id: StringName) -> String:
 		if by_id(id).get("map", false) and not Career.on(): _own().scan = []
 		if by_id(id).get("base", false):
 			var b: Dictionary = base().duplicate(true)
-			if not Career.on(): b.merge({"found": [0,0,0], "drills": [0,0,0], "out": 0, "seed": randi() % 100000 + 1}, true)
+			if by_id(id).get("storm", false):       # it starts with three drills, whatever was there
+				b.merge({"found": [1,1,1], "drills": [1,1,1]}, true)
+			elif not Career.on(): b.merge({"found": [0,0,0], "drills": [0,0,0], "out": 0, "seed": randi() % 100000 + 1}, true)
+			b.merge({"hurt": [0,0,0], "lost": [], "storm": 0}, true)
 			_own().base = b
 	var s := _own()
 	s.id = String(id)

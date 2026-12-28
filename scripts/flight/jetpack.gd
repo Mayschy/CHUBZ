@@ -229,6 +229,7 @@ func show_flags(flags: int) -> void:
 		sneeze_time = SNEEZE_TIME
 		_cough_fx(true)
 	if flags&FLAG_TUMBLE and not remote_flags&FLAG_TUMBLE: player.tumble = 1.3
+	elif flags&FLAG_TUMBLE: player.tumble = maxf(player.tumble,.35)      # the storm holds on longer
 	remote_flags = flags
 
 

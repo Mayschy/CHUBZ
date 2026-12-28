@@ -93,6 +93,7 @@ var puffins := preload("res://scripts/puffin/puffins.gd").new()
 var lands := preload("res://scripts/flight/kryos_field.gd").new()
 var probes := preload("res://scripts/flight/probes.gd").new()
 var ice := preload("res://scripts/flight/ice_works.gd").new()
+var storm := preload("res://scripts/flight/base_storm.gd").new()
 var marks := preload("res://scripts/flight/crew_marks.gd").new()
 ## Footprints and trails in the snow (v0.0.43).
 var tracks := preload("res://scripts/flight/snow_tracks.gd").new()
@@ -164,6 +165,7 @@ func _ready() -> void:
 	flight_hud.setup()
 	boarding.camera = camera
 	boarding.chart = chart
+	chart.errand = func() -> Vector3: return Vector3.ZERO if storm.carried() or not KryosBase.chosen() else storm.errand()
 	chart.crew = func() -> Array: return marks.crew().map(func(row): return [_planet(row[0].global_position),row[1],row[2],row[3]])
 	chart.visibility_changed.connect(_map_shown)
 	boarding.mission = mission
@@ -202,7 +204,7 @@ func _ready() -> void:
 		net = preload("res://scripts/net/flight_net.gd").new()
 		net.flight = self
 		add_child(net)
-	for part in [ignite_wait,watch,orbital,tracks,puffins,lands,probes,marks,ice]:
+	for part in [ignite_wait,watch,orbital,tracks,puffins,lands,probes,marks,ice,storm]:
 		part.flight = self
 		add_child(part)
 	warp = preload("res://scripts/flight/warp.gd").new()   # v22 warp, after net (outside check)

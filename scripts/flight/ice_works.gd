@@ -98,6 +98,8 @@ func authority() -> bool:
 
 func done() -> bool:
 	if not flight.launched or not flight.world.icy or flight.rocket.broken: return false
+	if KryosBase.stormy():
+		return built!="" and Contracts.base().storm==1 and not flight.storm.on() and KryosBase.whole() and [0,1,2].all(func(i): return drills[i]!=null and not jam[i] and _live(power[i]))
 	return blocks()>=wanted()
 
 
@@ -147,7 +149,7 @@ func _live(source: int, depth := 0) -> bool:
 
 
 func running_drill(i: int) -> bool:
-	return drills[i]!=null and not jam[i] and _live(power[i]) and _waiting(i)<WAITING
+	return drills[i]!=null and Contracts.base().hurt[i]==0 and not jam[i] and _live(power[i]) and _waiting(i)<WAITING
 
 
 func _waiting(i: int) -> int:
@@ -163,6 +165,15 @@ func _waiting(i: int) -> int:
 func task() -> String:
 	var b := Contracts.base()
 	if not flight.world.icy or not flight.launched: return "Fly to %s" % KryosBase.site().title
+	if flight.storm.on(): return "Hold on" if flight.storm.blowing() else "Find something to hold on to"
+	for i in 3:
+		if b.hurt[i]&KryosBase.LYING: return "Lift the drill that fell over"
+		if b.hurt[i]&KryosBase.LOOSE: return "Tighten the drill with the wrench"
+	if KryosBase.lost()!=Vector2.INF: return "Bring the drill head back to its drill" if flight.storm.carried() else "Fetch the drill head, take the Puffin"
+	if KryosBase.stormy():
+		for i in 3:
+			if jam[i]: return "A drill has stopped. Kick it"
+		return "Connect the drills again" if b.storm==1 else "Run cables from the rocket to the drills"
 	if blocks()>0 and blocks()<wanted(): return "Ice aboard: %d of %d" % [blocks(),wanted()]
 	var found: int = b.found.count(1)
 	var up: int = b.drills.count(1)
@@ -184,13 +195,17 @@ func target(p: Vector3) -> Dictionary:
 		var near := INF
 		for i in 3:
 			if b.found[i]==0: continue
-			var open: bool = b.drills[i]==0 or jam[i] or not _live(power[i]) or _waiting(i)>0
+			var open: bool = b.drills[i]==0 or b.hurt[i]&3 or jam[i] or not _live(power[i]) or _waiting(i)>0
 			var gap := p.normalized().angle_to(KryosBase.direction(KryosBase.spots()[i]))
 			if open and gap<near:
 				near = gap
 				to = i
 		var scanning: bool = _scanner_of(Session.me())!=null
-		if to>=0 and not scanning:
+		var errand: Vector3 = flight.storm.errand()
+		if errand!=Vector3.ZERO and not scanning and not b.hurt.any(func(h): return h&3):
+			out.title = "Its drill" if flight.storm.carried() else "Drill head"
+			out.dir = errand
+		elif to>=0 and not scanning:
 			out.title = "Drill" if b.drills[to]==1 else "Ice"
 			out.dir = KryosBase.direction(KryosBase.spots()[to])
 		elif flight.world.icy and flight.rocket.on_ground:
@@ -231,6 +246,7 @@ func run(peer: int, args: Array) -> String:
 	var slack := 1.0 if peer==Session.me() else 2.5
 	var chest: Vector3 = flight.cargo.torso(body)
 	match String(args[0]):
+		"grab","friend","loose","hands": return flight.storm.run(peer,args)
 		"cable":
 			var source := int(args[1])
 			if plugs.has(peer) or flight.cargo.carried_by(peer) or source<ROCKET or source>2: return ""
@@ -246,6 +262,7 @@ func run(peer: int, args: Array) -> String:
 			if chest.distance_to(_socket(i))>HAND+slack: return "Too far away"
 			var source: int = plugs[peer]
 			if source==i or power[i]!=NONE or not _live(source): return ""
+			if Contracts.base().hurt[i]&KryosBase.LYING: return "Lift it first"
 			jam_in[i] = rng.randf_range(JAM.x,JAM.y)
 			_tell(["plug",peer,i,source,_trail(peer)])
 		"kick":
@@ -292,6 +309,7 @@ func _host(dt: float) -> void:
 			Contracts.set_base(next)
 			_tell(["set",i])
 			return
+	flight.storm.host(dt)
 	# Cables hold as long as both ends do.
 	for i in 3:
 		if power[i]!=NONE and not _live(power[i]): _tell(["off",i])
@@ -314,7 +332,7 @@ func _host(dt: float) -> void:
 	sent += dt/maxf(1.0,Engine.time_scale)
 	if Session.is_host() and sent>.4:
 		sent = 0.0
-		var data := ["s",power.duplicate(),prog.map(func(v): return snappedf(v,.01)),jam.duplicate(),snappedf(lock,.05),plugs.duplicate()]
+		var data := ["s",power.duplicate(),prog.map(func(v): return snappedf(v,.01)),jam.duplicate(),snappedf(lock,.05),plugs.duplicate(),flight.storm.pack()]
 		if data!=last_sent:
 			last_sent = data
 			_tell(data)
@@ -347,6 +365,8 @@ func receive(args: Array) -> void:
 			lock = args[4]
 			for peer in args[5]:
 				if not plugs.has(peer): plugs[peer] = args[5][peer]
+			flight.storm.unpack(args[6])
+		"storm": flight.storm.receive(args.slice(1))
 		"take":
 			plugs[int(args[1])] = int(args[2])
 			trails.erase(int(args[1]))
@@ -415,6 +435,7 @@ func _stand_or_fall() -> void:
 			id = "%s %d" % [Contracts.base().site,Contracts.base().seed]
 	if id!=built:
 		_clear()
+		flight.storm.clear()
 		built = id
 		if id=="": return
 		frame = KryosRegions.frame(KryosBase.site().dir)
@@ -492,11 +513,22 @@ func _raise(i: int) -> void:
 	_place()
 
 
+## A drill the storm threw over lies downwind; four hands bring it back up.
+func _lean(i: int, d: Dictionary, dt: float) -> void:
+	var down: bool = Contracts.base().hurt[i]&KryosBase.LYING
+	var share: float = flight.storm.work[i] if down else 0.0
+	var goal := 1.0-.9*share if down else 0.0
+	var now: float = d.get("lean",goal if d.age<.1 else 0.0)
+	d.lean = move_toward(now,goal,dt*(1.6 if goal>now else 2.4))
+	d.node.global_basis = _turned(i)*Basis(Vector3.RIGHT,-1.36*d.lean*d.lean)
+	d.lift = .26*d.lean
+
+
 ## The world moves under the rocket: everything here is put where it belongs again.
 func _place() -> void:
 	for i in 3:
 		if marks[i]: marks[i].node.global_position = here(i)
-		if drills[i]: drills[i].node.global_position = here(i,-.02)
+		if drills[i]: drills[i].node.global_position = here(i,-.02+drills[i].get("lift",0.0))
 		if cables[i]: cables[i].node.global_position = flight.world.local(cables[i].anchor)
 	for peer in trails:
 		if is_instance_valid(trails[peer].get("node")): trails[peer].node.global_position = flight.world.local(trails[peer].anchor)
@@ -514,9 +546,12 @@ func _process(dt: float) -> void:
 		var d = drills[i]
 		if not d: continue
 		d.age += dt
+		_lean(i,d,dt)
 		var up := minf(1.0,d.age/OPEN)
 		var tall := 1.0-exp(-5.5*up)*cos(up*11.0)*(1.0-up)
 		d.node.scale = Vector3(lerpf(.55,1.0,minf(1.0,up*2.0)),maxf(.2,tall),lerpf(.55,1.0,minf(1.0,up*2.0)))
+		var hurt: int = Contracts.base().hurt[i]
+		d.head.visible = not hurt&KryosBase.HEADLESS
 		var on := running_drill(i)
 		d.speed = lerpf(d.speed,1.0 if on else 0.0,1.0-exp(-3.0*dt))
 		d.turn.rotation.y -= d.speed*7.5*dt
@@ -524,7 +559,6 @@ func _process(dt: float) -> void:
 		d.deep = deep
 		var shake: float = d.speed*.004+(.020 if jam[i] and fmod(clock,.9)<.22 else 0.0)
 		d.head.position = d.home+Vector3(sin(clock*61.0)*shake,-1.02*deep+sin(clock*47.0)*shake,cos(clock*53.0)*shake)
-		d.node.rotation = d.node.rotation
 		if kicked[i]<.7: d.head.position.x += sin(kicked[i]*42.0)*.05*(1.0-kicked[i]/.7)
 		d.lamp.visible = fmod(clock,.5)<.25 if jam[i] else on or fmod(clock,2.4)<.12
 		d.dust.emitting = on
@@ -550,6 +584,7 @@ func _scan(dt: float) -> void:
 			var bar := c.model.find_child("Bar%d" % k,true,false) as Node3D
 			if bar: bar.visible = k<lit
 		if s<0.0 or c.carrier==0: continue
+		if flight.storm.on(): s = clampf(s+(randf()*1.6-.8)*minf(1.0,.35+flight.storm.thick),0.0,1.0)      # it has seen the sky
 		best = maxf(best,s)
 		if c.carrier==Session.me() or best==s: player_beep.global_position = c.global_position
 	if best<0.0:
@@ -656,7 +691,7 @@ func _wire(source: int, path: Array, to: Vector3) -> Dictionary:
 	node.visibility_range_end = 700.0
 	add_child(node)
 	node.global_transform = Transform3D(Basis(),from)
-	return {"node": node, "anchor": w.planet(from)}
+	return {"node": node, "anchor": w.planet(from), "line": round_.map(func(p): return p-from)}
 
 
 static func _tube(points: Array, zero: Vector3) -> ArrayMesh:
@@ -713,7 +748,11 @@ func _look() -> void:
 		return
 	var chest: Vector3 = yard.torso(p)
 	var scanning := _scanner_of(me)!=null
-	if scanning:
+	var weather: Array = flight.storm.offer(p,chest)
+	if weather:
+		what = weather[0]
+		text = weather[1]
+	elif scanning:
 		if 0 in Contracts.base().found:
 			text = "Hold still" if lock>.02 else "Nothing yet. Walk about" if strength<.03 else "Closer" if trend>.004 else "Colder" if trend<-.004 else ""
 		else: text = "All three are found"
@@ -764,7 +803,9 @@ func _input(event: InputEvent) -> void:
 
 
 func act() -> void:
-	if not what.is_empty(): flight.cargo.request("ice",what.duplicate())
+	if what.is_empty(): return
+	if what[0]=="hands": flight.storm.grip(what[1])
+	else: flight.cargo.request("ice",what.duplicate())
 
 
 ## Twelve bars under the sight, and the ring that closes while he stands on a vein.

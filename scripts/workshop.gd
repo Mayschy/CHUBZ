@@ -253,8 +253,14 @@ func flight_stack(for_launch := false) -> RocketStack:
 		for row in rows:
 			if row.id=="garage":      # the Puffin is no delivery; Career takes no more than it owns
 				if Cargo.contents(row)[0]=="puffin": puffins += 1
-				if Career.on() and puffins>Career.puffins(): row.erase("cargo")
+				if Career.on() and puffins>Career.at_hand(): row.erase("cargo")
 			elif Contracts.active(): row.erase("cargo")
+		# This one brings its own Puffin.
+		if KryosBase.stormy() and puffins==0:
+			for row in rows:
+				if row.id=="garage":
+					Cargo.set_slot(row,0,"puffin")
+					break
 	rows.sort_custom(func(a,b): return a.pos.y < b.pos.y)
 	return RocketStack.from_rows(rows,CATALOG)
 

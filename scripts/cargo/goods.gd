@@ -39,6 +39,8 @@ const TABLE := {
 		"tag": "DRILL  wants a cable and now and then a kick", "ruin": ""},
 	"core": {"title": "Block of ice",
 		"tag": "ICE from Kryos, too cold to melt", "ruin": ""},
+	"drillhead": {"title": "Drill head",
+		"tag": "DRILL HEAD  flew off, wants to go home", "ruin": ""},
 	"probes": {"title": "Probe rack",
 		"tag": "SIX PROBES  push them off in orbit of Kryos", "ruin": "The rack is empty."},
 }

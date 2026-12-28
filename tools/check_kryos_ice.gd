@@ -121,6 +121,9 @@ func run():
 	var foot: Vector3 = f.rocket.global_position+(I.here(0)-f.rocket.global_position).slide(up).normalized()*4.2
 	foot -= up*(f.ground.agl(foot)-.2)
 	await stand(foot,way)
+	if not f.puffins.focus.is_empty():        # right under the vehicle bay E is for the deck
+		foot = f.rocket.global_position+(foot-f.rocket.global_position).rotated(up,1.6)
+		await stand(foot,way)
 	check(I.what==["cable",-1],"At the rocket: '%s' %s focus %s" % [I.words.text,I.what,f.puffins.focus])
 	I.act()
 	await ticks(5)

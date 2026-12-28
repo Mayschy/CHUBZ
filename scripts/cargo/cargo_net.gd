@@ -93,7 +93,9 @@ func _valid(kind: String, args: Array) -> bool:
 			if args.is_empty() or not args[0] is String: return false
 			match args[0]:
 				"cable", "plug", "kick": return args.size() == 2 and args[1] is int
-				"drop": return args.size() == 1
+				"drop", "loose": return args.size() == 1
+				"friend", "hands": return args.size() == 2 and args[1] is int
+				"grab": return args.size() == 3 and args[1] is int and args[2] is PackedFloat64Array and args[2].size() == 3
 			return false
 		"probe":
 			if args.is_empty() or not args[0] is String: return false

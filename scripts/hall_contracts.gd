@@ -250,7 +250,7 @@ func _row(parent: Node, i: int) -> void:
 	routes.append(button)
 	var crates := []
 	for kind in c.need: crates.append(Goods.list({kind:c.need[kind]}))
-	for row in [[c.client,25,Desk.WARM,"bold",18],["%s   ·   %s" % [Route.distance_text(c)," + ".join(crates)],19,Desk.MUTED,"",58]]:
+	for row in [[c.client,25,Desk.WARM,"bold",18],["%s   ·   %s" % [Route.distance_text(c)," + ".join(crates) if crates else "nothing to carry"],19,Desk.MUTED,"",58]]:
 		var line := Desk.text(button,row[0],row[1],row[2],row[3])
 		line.position = Vector2(24,row[4])
 	var state := Desk.text(button,"",18,Desk.MUTED,"bold")

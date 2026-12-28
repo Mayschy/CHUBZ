@@ -26,6 +26,7 @@ var sandy := false
 var sand := 0.0
 var storm: float = 0.0      # 0..1 for checks and HUD-free debugging
 var blizzard: float = 0.0
+var base := 0.0             # the storm at the base on Kryos (base_storm.gd)
 var polar_dir := Vector3.BACK
 
 
@@ -151,6 +152,8 @@ func apply(eye: Vector3, dir: Vector3, altitude: float, fresh_light: bool, delta
 		mountain = 0
 		rain.emitting = false
 		blizzard = (.055+.04*sin(clock*.17))*(1.0-smoothstep(800,2800,altitude))
+		base = flight.storm.seen(eye) if flight.launched else 0.0
+		blizzard = maxf(blizzard,base*.95)
 	else:
 		_local(eye,dir,altitude,env)
 	clear_fog = env.fog_light_color
@@ -162,12 +165,17 @@ func apply(eye: Vector3, dir: Vector3, altitude: float, fresh_light: bool, delta
 		return
 	var gust := .78+.22*gusts.get_noise_1d(clock)+.12*gusts.get_noise_1d(clock*3.1+40)
 	# Kryos has almost no air: snow flies, but hills and stars stay sharp.
-	var thick := .18 if flight.world.icy else 1.0
+	# Except when the storm is at the base (v0.0.46): then there is something to see, or nothing.
+	var thick := lerpf(.18,1.35,base*base*base) if flight.world.icy else 1.0
 	env.fog_density += (storm*STORM_FOG+blizzard*BLIZZARD_FOG*thick+sand*.018)*gust
 	env.volumetric_fog_density += (storm*.003+blizzard*.016*thick+sand*.018)*gust
 	env.fog_sky_affect = lerpf(env.fog_sky_affect,1.0,clampf(storm*.6+blizzard*thick+sand,0,1))
 	var bright := clampf(clear_fog.get_luminance()*1.6,.12,1.0)
 	env.fog_light_color = clear_fog.lerp(SNOW_COLOR*bright,clampf(storm*.6+blizzard*.9,0,1))
+	if base>0.0:
+		env.fog_light_color = env.fog_light_color.lerp(Color(.40,.47,.56)*clampf(1.0-flight.site.darkness,.25,1.0),.85*base)
+		env.fog_sky_affect = maxf(env.fog_sky_affect,minf(1.0,base*1.5))
+		flight.site.sun.light_energy *= 1.0-.45*base
 	if sand>0:
 		env.fog_light_color = clear_fog.lerp(Color(.69,.41,.23)*maxf(.38,bright),sand)
 	if fresh_light:
@@ -182,6 +190,7 @@ func apply(eye: Vector3, dir: Vector3, altitude: float, fresh_light: bool, delta
 	var wind := (tangent.normalized()*.85+poleward.normalized()*.35-dir*.08).normalized()
 	if sand>0:
 		wind = Terrain.main().wind.slide(dir).normalized()
+	if base>.1: wind = (flight.storm.way(dir)-dir*.06).normalized()
 	var inside: bool = flight.cockpit.active
 	var flakes := clampf(storm*.3+blizzard+sand,0,1)*(0.0 if inside else 1.0)
 	if sandy != (sand>0):
@@ -199,6 +208,7 @@ func apply(eye: Vector3, dir: Vector3, altitude: float, fresh_light: bool, delta
 	snow_process.initial_velocity_max = 24.0+18.0*blizzard*gust
 	snow_material.albedo_color = Color(.99,.74,.43,.83) if sandy else Color(bright,bright,bright,.42+.18*blizzard)
 	# Buffeting: the chase camera only; the cockpit view stays steady.
-	var shake := 0.0 if inside else (.05*blizzard+.012*storm+.04*sand)*(.6+.8*gust)
+	if base>0.0: gust = .5+.9*flight.storm.wind
+	var shake: float = .012*base*flight.storm.wind if inside else (.05*blizzard+.012*storm+.04*sand)*(.6+.8*gust)
 	flight.camera.h_offset = shake*gusts.get_noise_1d(clock*9.0+100)
 	flight.camera.v_offset = shake*gusts.get_noise_1d(clock*11.0+200)

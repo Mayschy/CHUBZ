@@ -121,7 +121,7 @@ func _at_home() -> void:
 	if flight.launched: return
 	var aboard := garages().filter(func(g): return g.loaded()).size()
 	var way := Basis(Vector3.UP,-.9)
-	for i in Career.puffins()-aboard:
+	for i in Career.at_hand()-aboard:
 		var p: Vector3 = flight.rocket.global_position+Vector3(-14,0,9)-way.x*2.4*i
 		p -= flight.world.up(p)*flight.ground.clearance(p)
 		spawn(Transform3D(way,p+Vector3.UP*.2))

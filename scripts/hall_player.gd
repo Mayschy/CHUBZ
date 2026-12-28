@@ -276,10 +276,10 @@ func _physics_process(delta: float) -> void:
 
 
 func _move(delta: float, level: Basis) -> void:
-	var d := direction()
+	var d := direction() if tumble<=0.0 else Vector2.ZERO       # v0.0.46: the wind has him
 	var unit := 1.0 if hall_mode else .5
 	ladder_cooldown = maxf(0,ladder_cooldown-delta)
-	var jump := active and (Input.is_physical_key_pressed(KEY_SPACE) or forced_jump) or remote and forced_jump
+	var jump := tumble<=0.0 and active and (Input.is_physical_key_pressed(KEY_SPACE) or forced_jump) or remote and forced_jump
 	var rail := reachable_ladder() if climbing or d.y!=0 else null
 	var depth: float = Terrain.tide()-lake_world.altitude(global_position) if lake_world else 0.0
 	swimming = depth>FLOAT_DEPTH-.04 and (not is_on_floor() or depth>FLOAT_DEPTH)

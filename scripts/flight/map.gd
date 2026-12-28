@@ -17,6 +17,7 @@ const PANEL_W := Panels.WIDTH
 var telemetry: Telemetry
 var crew := Callable()          # -> [[planet point, name, colour, is it me]] of everybody outside
 var goal: StringName = &""      # where the running contract wants the ship now (jobs.gd)
+var errand := Callable()        # -> direction of the lost drill head on Kryos, ZERO: none (base_storm.gd)
 var angles: Vector2 = Vector2(0,.38)
 var zoom: float = 1.0
 var focus: bool = false
@@ -436,6 +437,12 @@ func _kryos(c: CanvasItem) -> void:
 		if not Contracts.mapped():
 			c.draw_circle(ring,6.0,Color(Ink.ORANGE,pale))
 			_label(c,ring+Vector2(15,-8),"%s   ·   YOUR BASE" % String(KryosBase.site().title).to_upper(),Color(Ink.ICE,pale),15)
+	var gone: Vector3 = errand.call()*World.radius if errand.is_valid() else Vector3.ZERO
+	if gone!=Vector3.ZERO:
+		var x := project(gone)
+		var pale := .4 if hidden(gone) else 1.0
+		c.draw_circle(x,5.0,Color(Ink.ORANGE,pale))
+		_label(c,x+Vector2(12,26),"DRILL HEAD",Color(Ink.ORANGE,pale),14)
 	if not Contracts.mapped():
 		var n := Contracts.scan().size()
 		if n>0 or Contracts.current().get("map",false): Ink.text(c,Vector2(center.x-150,center.y+scale_px*1.13+40),"MAPPED   %d%%   ·   %d%% are enough" % [roundi(Contracts.coverage()*100.0),roundi(Contracts.ENOUGH*100.0)],Ink.ICE,17,"caps")

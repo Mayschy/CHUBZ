@@ -10,6 +10,7 @@ static var _paints := {}
 static func build(kind: String) -> Node3D:
 	if kind=="probes": return _rack()
 	if ICE.has(kind): return ice_thing(ICE[kind])
+	if kind=="drillhead": return _drill_head()
 	var node: Node3D = load("res://assets/models/goods/%s.glb" % kind).instantiate()
 	for mesh: MeshInstance3D in node.find_children("*","MeshInstance3D",true,false):
 		for i in mesh.mesh.get_surface_count():
@@ -46,6 +47,20 @@ static func ice_thing(id: String) -> Node3D:
 					_: m = Props.lit(Props.paint(Color("ffa63a"),.3),Color("ff8a1a"),2.2)
 				_paints[name] = m
 			mesh.set_surface_override_material(i,_paints[name])
+	return node
+
+
+## The upper part of a drill (ice_works.gd), lying on its side.
+static func _drill_head() -> Node3D:
+	var whole := ice_thing("ice_drill")
+	var head := whole.find_child("Head",true,false) as Node3D
+	head.owner = null
+	for part in head.find_children("*","",true,false): part.owner = null
+	head.get_parent().remove_child(head)
+	whole.free()
+	var node := Node3D.new()
+	node.add_child(head)
+	head.transform = Transform3D(Basis(Vector3.BACK,PI*.5),Vector3(-.46,-.05,0))
 	return node
 
 

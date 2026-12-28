@@ -417,7 +417,7 @@ func _hud(delta: float) -> void:
 	var ours: Dictionary = flight.jobs.job()
 	if not ours.is_empty():
 		line = "%s   ·   %s" % [ours.title.to_upper(), flight.jobs.task()]
-	if not flight.launched and Contracts.active() and (ours.is_empty() or ours.kind == "delivery"):
+	if not flight.launched and Contracts.active() and not contract.need.is_empty() and (ours.is_empty() or ours.kind == "delivery"):
 		var aboard := Cargo.loaded(flight.rocket.stack.entries)
 		var wanted_crates: int = contract.need.values().reduce(func(a, b): return a + b)
 		line = "%s   ·   %d/%d aboard" % [contract.title.to_upper(),aboard,wanted_crates]

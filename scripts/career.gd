@@ -121,6 +121,11 @@ static func puffins() -> int:
 	return puffin_count(Contracts.state().get("puffin",0)) if on() else PUFFINS
 
 
+## What the crew may load: its own, or the one that comes with the contract.
+static func at_hand() -> int:
+	return maxi(puffins(),1 if KryosBase.stormy() else 0)
+
+
 ## Careers of v0.0.43 kept a yes or no here.
 static func puffin_count(value: Variant) -> int:
 	return clampi(int(value),0,PUFFINS) if value is bool or value is int or value is float else 0
